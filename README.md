@@ -60,3 +60,7 @@ Android's limits still apply: a force-stopped app does not run, and some phones 
 - [SDK conventions](docs/SDK.md)
 - [Extensions](docs/EXTENSIONS.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Licence
+
+Autom8 is **not open source**. The source is published so you can read it and check what the app does. You may install and use the official builds for personal, non-commercial use; you may not copy, modify, redistribute or sell the app or its code, or build products from it. The full terms are in [LICENSE](LICENSE). Third-party components keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

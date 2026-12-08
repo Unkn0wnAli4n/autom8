@@ -1,0 +1,81 @@
+Autom8 Licence
+
+Copyright (c) 2026 Unkn0wnAli4n. All rights reserved.
+
+1. Ownership
+
+Autom8, including its source code, design, documentation and compiled
+builds (the "Software"), is the property of the copyright holder. The
+Software is made available for viewing and personal use only. It is not
+open source, and no rights are granted except those stated in section 2.
+
+2. What you may do
+
+a. Read the source code in this repository to learn how the Software
+   works and to check what it does.
+b. Download, install and run the official, unmodified builds published by
+   the copyright holder on this repository's releases page, on devices you
+   own or control, for your own personal, non-commercial use.
+c. Build the Software from this source, unmodified, for the same personal,
+   non-commercial use on your own devices.
+d. Use the features GitHub gives every user of a public repository, to the
+   extent the GitHub Terms of Service require the copyright holder to
+   permit them. This grants nothing beyond that.
+
+3. What you may not do
+
+Without prior written permission from the copyright holder, you may not:
+
+a. copy, redistribute, publish, mirror, sublicense, sell, rent or lend the
+   Software or any part of it, in source or compiled form;
+b. modify the Software, or create or distribute derivative works of it,
+   including ports, forks intended for separate development, and products
+   that reuse its code, user interface or documentation;
+c. use the Software or any part of it in or for a commercial product or
+   service, or to provide a service to others;
+d. publish the Software, or anything built from it, in any app store or
+   download site;
+e. remove or alter any copyright or licence notice;
+f. use the name "Autom8" or its icons and artwork in a way that suggests
+   your product or service is, or is endorsed by, this project;
+g. use the source code to train a machine-learning model that is intended
+   to reproduce it.
+
+4. Contributions
+
+If you send the copyright holder a change, suggestion or other
+contribution, you grant the copyright holder a perpetual, worldwide,
+irrevocable, royalty-free licence to use, modify, distribute and
+relicense it as part of the Software, and you confirm that you have the
+right to grant this.
+
+5. Third-party components
+
+The Software includes or depends on components written by others, listed
+in THIRD_PARTY_NOTICES.md. Those components remain under their own
+licences, and nothing here limits the rights those licences give you over
+them. In particular, for components under the GNU Lesser General Public
+License you may replace the component with a modified version and
+reverse engineer the Software to the extent needed to debug that
+replacement.
+
+6. Termination
+
+Your rights under this licence end automatically if you break any of its
+terms. When they end you must stop using the Software and delete every
+copy you hold.
+
+7. No warranty
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+8. Other permissions
+
+For anything not allowed above, ask the copyright holder through this
+repository: https://github.com/Unkn0wnAli4n/autom8
