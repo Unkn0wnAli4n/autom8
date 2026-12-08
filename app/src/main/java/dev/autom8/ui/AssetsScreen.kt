@@ -73,7 +73,7 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
     LazyVerticalGrid(GridCells.Adaptive(150.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Callout("Import sounds, images, text, video and documents, then use them in automations as assets.Name: play sounds, show pictures, clone voices, give AI a persona, share files and more.")
+                Callout("Import sounds, images, text, video and documents; they are linked where they are in phone storage, not copied. Then use them in automations as assets.Name: play sounds, show pictures, clone voices, give AI a persona, share files and more.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton(onClick = { import.launch(arrayOf("*/*")) }, enabled = !busy) { if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(6.dp)); Text("Import files") }
                     OutlinedButton(onClick = { cloning = Asset("", "", "audio", "", 0, "", 0) }) { Icon(Icons.Outlined.RecordVoiceOver, null); Spacer(Modifier.width(6.dp)); Text("Clone a voice") }
@@ -92,10 +92,9 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
     val bitmap by produceState<ImageBitmap?>(null, a.id) {
         if (a.kind == "image") value = withContext(Dispatchers.IO) {
             runCatching {
-                val path = app.assets.file(a).path
-                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }; android.graphics.BitmapFactory.decodeFile(path, o)
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }; app.assets.bitmap(a, o)
                 var s = 1; while (maxOf(o.outWidth, o.outHeight) / s > size) s *= 2
-                android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
+                app.assets.bitmap(a, android.graphics.BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
             }.getOrNull()
         }
     }
@@ -115,7 +114,7 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
                 Thumbnail(app, a, Modifier.fillMaxWidth().aspectRatio(1.4f))
                 Column(Modifier.padding(10.dp)) {
                     Text(a.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${a.label} · ${sizeLabel(a.size)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${a.label} · ${sizeLabel(a.size)}${if (a.linked) " · linked" else ""}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -133,7 +132,7 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
 @Composable private fun AssetSheet(app: Autom8App, a: Asset, onDismiss: () -> Unit, onClone: () -> Unit, onMessage: (String) -> Unit) {
     var name by remember { mutableStateOf(a.name) }
     var description by remember { mutableStateOf(a.description) }
-    EditorDialog(a.name, onDismiss, applyLabel = "Save", icon = kindIcon(a.kind), color = kindColor(a.kind), subtitle = "${a.label} · ${sizeLabel(a.size)}",
+    EditorDialog(a.name, onDismiss, applyLabel = "Save", icon = kindIcon(a.kind), color = kindColor(a.kind), subtitle = "${a.label} · ${sizeLabel(a.size)}${if (a.linked) " · linked" else ""}",
         secondary = { if (a.kind == "audio") TextButton(onClick = onClone) { Icon(Icons.Outlined.RecordVoiceOver, null); Spacer(Modifier.width(4.dp)); Text("Clone voice") } },
         onApply = {
             if (name != a.name) app.assets.rename(a.id, name)
@@ -142,10 +141,11 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
         }) {
         when (a.kind) {
             "image" -> Thumbnail(app, a, Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(1.3f).clip(MaterialTheme.shapes.medium), size = 1200)
-            "audio", "video" -> AudioPreview(app.assets.file(a))
-            "text" -> { val text = remember(a.id) { runCatching { app.assets.file(a).readText().take(3000) }.getOrDefault("") }; CodeBox(text.ifBlank { "(empty)" }) }
+            "audio", "video" -> AudioPreview(a.id) { app.assets.source(it, a) }
+            "text" -> { val text = remember(a.id) { runCatching { app.assets.text(a).take(3000) }.getOrDefault("") }; CodeBox(text.ifBlank { "(empty)" }) }
             else -> Thumbnail(app, a, Modifier.fillMaxWidth().height(120.dp).clip(MaterialTheme.shapes.medium))
         }
+        if (a.linked) { val there = remember(a.id) { app.assets.present(a) }; Callout(if (there) "Linked to the file in phone storage, so it takes no extra space here. If you move or delete that file, this asset stops working." else "The file this was linked to has been moved or deleted. Delete this asset and import the file again.") }
         OutlinedTextField(name, { name = it }, label = { Text("Name") }, supportingText = { Text("Used in Lua as assets.${dev.autom8.data.AssetStore.identifier(name)}") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(description, { description = it.take(300) }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
         FieldGroup("Ideas", "Tap to copy the Lua, or build the same thing with blocks.") {
@@ -159,16 +159,16 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
 }
 
 /** Play/stop button with a progress bar for a sound file. */
-@Composable internal fun AudioPreview(file: java.io.File) {
+@Composable internal fun AudioPreview(key: Any, source: (MediaPlayer) -> Unit) {
     var player by remember { mutableStateOf<MediaPlayer?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
-    DisposableEffect(file) { onDispose { player?.release(); player = null } }
+    DisposableEffect(key) { onDispose { player?.release(); player = null } }
     LaunchedEffect(player) { while (player != null) { player?.let { p -> runCatching { progress = p.currentPosition / p.duration.coerceAtLeast(1).toFloat() } }; delay(100) } }
     Surface(shape = MaterialTheme.shapes.medium, color = Accent.Speech.copy(alpha = .12f)) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledIconButton(onClick = {
                 if (player != null) { player?.release(); player = null; progress = 0f }
-                else player = runCatching { MediaPlayer().apply { setDataSource(file.path); prepare(); setOnCompletionListener { release(); player = null; progress = 0f }; start() } }.getOrNull()
+                else player = runCatching { MediaPlayer().apply { source(this); prepare(); setOnCompletionListener { release(); player = null; progress = 0f }; start() } }.getOrNull()
             }) { Icon(if (player != null) Icons.Outlined.Stop else Icons.Outlined.PlayArrow, if (player != null) "Stop" else "Play") }
             LinearProgressIndicator({ progress }, Modifier.weight(1f).padding(horizontal = 12.dp), color = Accent.Speech)
         }
@@ -207,7 +207,7 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
         FieldGroup("Clip") {
             if (sounds.isNotEmpty()) Choice("Sound asset", clip?.id ?: "", sounds.map { it.id to it.name }) { id -> clip = sounds.first { it.id == id }; name = clip!!.name.take(40); transcript = "" }
             OutlinedButton(onClick = { import.launch(arrayOf("audio/*", "video/*")) }) { Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(6.dp)); Text("Import a clip") }
-            clip?.let { AudioPreview(app.assets.file(it)) }
+            clip?.let { c -> AudioPreview(c.id) { app.assets.source(it, c) } }
         }
         OutlinedTextField(name, { name = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(40) }, label = { Text("Voice name") }, supportingText = { Text("Used as tts.voices.$name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         FieldGroup("What is said in the clip", "The model needs the exact words to learn the voice.") {

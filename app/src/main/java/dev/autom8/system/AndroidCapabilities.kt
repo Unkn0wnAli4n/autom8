@@ -66,12 +66,12 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "shizuku.launchApp"->{val pkg=symbol(args["app"]);val launch=context.packageManager.getLaunchIntentForPackage(pkg) ?: error("Application has no visible launcher");val component=launch.component?.flattenToShortString() ?: error("Launcher component is unavailable");ShizukuClient.call(context,"launchApp",mapOf("component" to component))}
         "shizuku.forceStop"->ShizukuClient.call(context,"forceStop",mapOf("package" to symbol(args["app"])))
         "assets.info"->context.autom8.assets.resolve(registry,args["asset"]).view()
-        "assets.read"->{val a=context.autom8.assets.resolve(registry,args["asset"]);require(a.kind=="text") {"${a.name} is a ${a.label.lowercase()}, not text"};require(a.size<=1_048_576) {"Text assets are read up to 1 MB"};context.autom8.assets.file(a).readText()}
+        "assets.read"->{val a=context.autom8.assets.resolve(registry,args["asset"]);require(a.kind=="text") {"${a.name} is a ${a.label.lowercase()}, not text"};require(a.size<=1_048_576) {"Text assets are read up to 1 MB"};context.autom8.assets.text(a)}
         "assets.list"->context.autom8.assets.all().filter {k->(args["kind"] as? String).let {it==null || it==k.kind}}.map {mapOf("name" to it.name,"kind" to it.kind,"id" to it.id)}
         "system.setWallpaper"->{
             val a=context.autom8.assets.resolve(registry,args["image"]);require(a.kind=="image") {"${a.name} is not an image"}
             val which=when(args["screen"]?.let {symbol(it)} ?: "both") {"home"->android.app.WallpaperManager.FLAG_SYSTEM;"lock"->android.app.WallpaperManager.FLAG_LOCK;else->android.app.WallpaperManager.FLAG_SYSTEM or android.app.WallpaperManager.FLAG_LOCK}
-            context.autom8.assets.file(a).inputStream().use {android.app.WallpaperManager.getInstance(context).setStream(it,null,true,which)};mapOf("set" to true)
+            context.autom8.assets.open(a).use {android.app.WallpaperManager.getInstance(context).setStream(it,null,true,which)};mapOf("set" to true)
         }
         "assets.save"->{
             val store=context.autom8.assets;val name=args["name"]?.toString()?.trim().orEmpty();require(name.isNotEmpty()) {"Give the asset a name"}
@@ -81,7 +81,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
             val format=(args["format"] as? String)?.lowercase()?.takeIf {it in setOf("txt","md","json","csv","lua","html")}
             val (fileName,mime,bytes)=when {
                 speech!=null->Triple("$name.wav","audio/wav",speech.readBytes())
-                m!=null && (m["id"] is String || m["__symbol"] is String)->{val a=store.resolve(registry,value);Triple(name+"."+a.fileName.substringAfterLast('.',"bin"),a.mime,store.file(a).readBytes())}
+                m!=null && (m["id"] is String || m["__symbol"] is String)->{val a=store.resolve(registry,value);Triple(name+"."+a.fileName.substringAfterLast('.',"bin"),a.mime,store.bytes(a))}
                 value is String->{val ext=format ?: "txt";Triple("$name.$ext",when(ext) {"json"->"application/json";"md"->"text/markdown";"csv"->"text/csv";"html"->"text/html";else->"text/plain"},value.toByteArray())}
                 m!=null || value is List<*>->Triple("$name.json","application/json",Json.encode(value).toByteArray())
                 value is Number || value is Boolean->Triple("$name.txt","text/plain",value.toString().toByteArray())
@@ -95,7 +95,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
             val line=args["text"].toString().removeSuffix("\n")+"\n"
             val a=store.byName(name)
             if(a==null) store.create(name,"$name.txt","text/plain",line.toByteArray(),"saved").also {context.autom8.refreshRegistry()}.let {mapOf("name" to it.name,"size" to it.size)}
-            else {require(a.kind=="text") {"${a.name} isn't a text asset"};val f=store.file(a);require(f.length()+line.length<=dev.autom8.data.AssetStore.MAX_BYTES);f.appendText(line);store.save(a.copy(size=f.length()));mapOf("name" to a.name,"size" to f.length())}
+            else {require(a.kind=="text") {"${a.name} isn't a text asset"};val own=store.own(a);val f=store.file(own);require(f.length()+line.length<=dev.autom8.data.AssetStore.MAX_BYTES);f.appendText(line);store.save(own.copy(size=f.length()));mapOf("name" to a.name,"size" to f.length())}
         }
         "assets.download"->{
             val url=args["url"].toString();require(url.startsWith("https://")) {"Use an https:// address"}
@@ -118,7 +118,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
             val collection=when(folder) {"Music","Recordings"->android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI;"Pictures"->android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI;"Movies"->android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI;"Download"->android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;else->android.provider.MediaStore.Files.getContentUri("external")}
             val values=ContentValues().apply {put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,fileName);put(android.provider.MediaStore.MediaColumns.MIME_TYPE,a.mime);put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,"$folder/Autom8");put(android.provider.MediaStore.MediaColumns.IS_PENDING,1)}
             val uri=try {context.contentResolver.insert(collection,values)} catch(e:Exception) {error("${a.kind.replaceFirstChar {it.uppercase()}} files can't go in $folder; try assets.Folder.Downloads")} ?: error("Android refused to create the file")
-            context.contentResolver.openOutputStream(uri)!!.use {o->store.file(a).inputStream().use {it.copyTo(o)}}
+            context.contentResolver.openOutputStream(uri)!!.use {o->store.open(a).use {it.copyTo(o)}}
             context.contentResolver.update(uri,ContentValues().apply {put(android.provider.MediaStore.MediaColumns.IS_PENDING,0)},null,null)
             mapOf("uri" to uri.toString(),"path" to "$folder/Autom8/$fileName")
         }
@@ -130,7 +130,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
             val intent=Intent(Intent.ACTION_SEND).apply {
                 type=asset?.mime ?: "text/plain"
                 (args["text"] as? String)?.let {putExtra(Intent.EXTRA_TEXT,it)}
-                asset?.let {putExtra(Intent.EXTRA_STREAM,androidx.core.content.FileProvider.getUriForFile(context,"${context.packageName}.files",context.autom8.assets.file(it)));addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
+                asset?.let {putExtra(Intent.EXTRA_STREAM,context.autom8.assets.shareUri(it));addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)}
                 args["app"]?.let {setPackage(symbol(it))}
             }
             context.startActivity((if(args["app"]==null)Intent.createChooser(intent,"Share").apply {addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)} else intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));mapOf("requested" to true)
@@ -230,7 +230,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
             store.create(assetName,"${dev.autom8.data.AssetStore.identifier(assetName).lowercase()}.png","image/png",png,"render").also {context.autom8.refreshRegistry()}.view()
         }
         "render.show"->{
-            val image=args["image"]?.let {v->context.autom8.assets.resolve(registry,v).also {require(it.kind=="image") {"${it.name} is not an image"}}.let {context.autom8.assets.file(it).readBytes()}}
+            val image=args["image"]?.let {v->context.autom8.assets.resolve(registry,v).also {require(it.kind=="image") {"${it.name} is not an image"}}.let {context.autom8.assets.bytes(it)}}
             val c=RenderActivity.Content(args["title"] as? String,image,args["scene"] as? Map<*,*>,args["html"] as? String,args["markdown"] as? String)
             require(image!=null || c.scene!=null || c.html!=null || c.markdown!=null) {"Give render.show an image, scene, html or markdown"}
             RenderActivity.show(context,c,((args["wait"] as? Number)?.toInt() ?: 0).coerceIn(0,3600)) {check(dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()!=true) {"Execution cancelled"}}

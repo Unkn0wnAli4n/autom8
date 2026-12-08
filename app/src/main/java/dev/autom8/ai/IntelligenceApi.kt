@@ -119,9 +119,9 @@ class IntelligenceApi(private val context:Context,private val registry:Registry,
         val maxSide=if(low)768 else 1568;val quality=if(low)70 else 88
         return list.map {v->
             val a=app.assets.resolve(registry,v);require(a.kind=="image") {"${a.name} is not an image"}
-            val opts=android.graphics.BitmapFactory.Options().apply {inJustDecodeBounds=true};android.graphics.BitmapFactory.decodeFile(app.assets.file(a).path,opts)
+            val opts=android.graphics.BitmapFactory.Options().apply {inJustDecodeBounds=true};app.assets.bitmap(a,opts)
             var sample=1;while(maxOf(opts.outWidth,opts.outHeight)/(sample*2)>=maxSide)sample*=2
-            var bmp=android.graphics.BitmapFactory.decodeFile(app.assets.file(a).path,android.graphics.BitmapFactory.Options().apply {inSampleSize=sample}) ?: error("Can't read image ${a.name}")
+            var bmp=app.assets.bitmap(a,android.graphics.BitmapFactory.Options().apply {inSampleSize=sample}) ?: error("Can't read image ${a.name}")
             val long=maxOf(bmp.width,bmp.height)
             if(long>maxSide) {val k=maxSide.toFloat()/long;bmp=android.graphics.Bitmap.createScaledBitmap(bmp,(bmp.width*k).toInt().coerceAtLeast(1),(bmp.height*k).toInt().coerceAtLeast(1),true)}
             val out=java.io.ByteArrayOutputStream();bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG,quality,out)

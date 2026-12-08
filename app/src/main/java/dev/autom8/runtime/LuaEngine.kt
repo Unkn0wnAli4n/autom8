@@ -105,7 +105,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                                         args["color"]?.let {setColor(dev.autom8.system.Renderer.color(it));setColorized(args["colorized"]==true)}
                                         args["image"]?.let {v->val asset=context.autom8.assets.resolve(registry,v);require(asset.kind=="image") {"${asset.name} is not an image"}
                                             val opts=android.graphics.BitmapFactory.Options().apply {inSampleSize=4.takeIf {asset.size>3_000_000} ?: 1}
-                                            android.graphics.BitmapFactory.decodeFile(context.autom8.assets.file(asset).path,opts)?.let {bmp->setLargeIcon(bmp);setStyle(NotificationCompat.BigPictureStyle().bigPicture(bmp).setSummaryText(args["message"].toString()))}}
+                                            context.autom8.assets.bitmap(asset,opts)?.let {bmp->setLargeIcon(bmp);setStyle(NotificationCompat.BigPictureStyle().bigPicture(bmp).setSummaryText(args["message"].toString()))}}
                                     }.build())
                                     (args["wait"] as? Number)?.toInt()?.let {secs->
                                         require(buttons.isNotEmpty()) {"wait needs buttons"}
@@ -145,10 +145,10 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                                 "automations.list" -> db.automations().map {mapOf("name" to it.name,"enabled" to it.enabled,"group" to it.group)}
                                 "notifications.cancel" -> {val raw=args["id"];val id=(raw as? Number)?.toInt() ?: (a.id+":"+raw).hashCode();context.getSystemService(NotificationManager::class.java).cancel(id);null}
                                 "audio.play" -> {
-                                    val file=args["asset"].let {v->if(v is String && !v.startsWith("assets.") && java.io.File(context.filesDir,"speech/$v.wav").isFile)java.io.File(context.filesDir,"speech/$v.wav") else context.autom8.assets.resolve(registry,v).also {require(it.kind=="audio" || it.kind=="video") {"${it.name} is not a sound"}}.let {context.autom8.assets.file(it)}}
+                                    val sound:Any=args["asset"].let {v->if(v is String && !v.startsWith("assets.") && java.io.File(context.filesDir,"speech/$v.wav").isFile)java.io.File(context.filesDir,"speech/$v.wav") else context.autom8.assets.resolve(registry,v).also {require(it.kind=="audio" || it.kind=="video") {"${it.name} is not a sound"}}}
                                     val player=android.media.MediaPlayer().apply {
                                         setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                                        setDataSource(file.path);prepare()
+                                        if(sound is java.io.File)setDataSource(sound.path) else context.autom8.assets.source(this,sound as dev.autom8.data.Asset);prepare()
                                         (args["volume"] as? Number)?.toFloat()?.let {v->require(v in 0f..100f) {"Volume must be 0–100"};setVolume(v/100f,v/100f)}
                                     }
                                     Players.replace(player);player.start()
@@ -199,7 +199,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
         (args["query"] as? Map<*,*>)?.forEach { (k,v)->builder.addQueryParameter(k.toString(),v.toString()) }
         val method=args["method"]?.let {symbol(it)} ?: profile?.optString("method","GET") ?: "GET"
         val type=args["contentType"]?.let {symbol(it)} ?: "application/json"
-        val fileBody=args["file"]?.let {v->val asset=context.autom8.assets.resolve(registry,v);require(asset.size<=10_000_000) {"Uploads are limited to 10 MB"};context.autom8.assets.file(asset).readBytes().toRequestBody(asset.mime.toMediaType())}
+        val fileBody=args["file"]?.let {v->val asset=context.autom8.assets.resolve(registry,v);require(asset.size<=10_000_000) {"Uploads are limited to 10 MB"};context.autom8.assets.bytes(asset).toRequestBody(asset.mime.toMediaType())}
         require(fileBody==null || args["body"]==null) {"Send either body or file, not both"}
         val body=fileBody ?: args["body"]?.let { v ->
             val text=when(type) { "application/json" -> Json.encode(v);"application/x-www-form-urlencoded" -> (v as? Map<*,*> ?: error("Form body expects table")).entries.joinToString("&") { java.net.URLEncoder.encode(it.key.toString(),"UTF-8")+"="+java.net.URLEncoder.encode(it.value.toString(),"UTF-8") };else -> v.toString() }

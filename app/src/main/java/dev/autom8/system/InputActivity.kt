@@ -103,9 +103,9 @@ class InputActivity : ComponentActivity() {
     val photoFile = remember { File(context.cacheDir, "input/photo-$tag.jpg").apply { parentFile?.mkdirs() } }
     val photoUri = remember { FileProvider.getUriForFile(context, "${context.packageName}.files", photoFile) }
     val takePhoto = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) sendFile(Uri.fromFile(photoFile), "Photo") }
-    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { sendFile(it, "Image") }
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { sendFile(it, "Audio") }
-    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { sendFile(it, "Video") }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { sendFile(it, "Image") }
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { sendFile(it, "Audio") }
+    val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { sendFile(it, "Video") }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { sendFile(it, "File") }
     fun startRecording() {
         recording.parentFile?.mkdirs()
@@ -181,13 +181,13 @@ class InputActivity : ComponentActivity() {
                 val tiles = buildList {
                     if (kind in setOf("image", "photo", "any")) {
                         add(Tile("Take photo", Icons.Outlined.PhotoCamera) { if (granted(Manifest.permission.CAMERA)) takePhoto.launch(photoUri) else cameraPermission.launch(Manifest.permission.CAMERA) })
-                        add(Tile("Choose image", Icons.Outlined.Image) { pickImage.launch("image/*") })
+                        add(Tile("Choose image", Icons.Outlined.Image) { pickImage.launch(arrayOf("image/*")) })
                     }
                     if (kind in setOf("audio", "any")) {
                         add(Tile("Record audio", Icons.Outlined.Mic) { if (granted(Manifest.permission.RECORD_AUDIO)) startRecording() else micPermission.launch(Manifest.permission.RECORD_AUDIO) })
-                        add(Tile("Audio file", Icons.Outlined.AudioFile) { pickAudio.launch("audio/*") })
+                        add(Tile("Audio file", Icons.Outlined.AudioFile) { pickAudio.launch(arrayOf("audio/*")) })
                     }
-                    if (kind in setOf("video", "any")) add(Tile("Video", Icons.Outlined.Movie) { pickVideo.launch("video/*") })
+                    if (kind in setOf("video", "any")) add(Tile("Video", Icons.Outlined.Movie) { pickVideo.launch(arrayOf("video/*")) })
                     if (kind in setOf("file", "any")) add(Tile("Any file", Icons.Outlined.AttachFile) { pickFile.launch(arrayOf("*/*")) })
                 }
                 if (kind == "any" && tiles.isNotEmpty()) Text("Or send something", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

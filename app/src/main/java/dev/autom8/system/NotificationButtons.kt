@@ -88,7 +88,7 @@ object NotificationIcons {
     private fun asset(context: Context, value: Any?, registry: dev.autom8.core.Registry, size: Int): android.graphics.Bitmap? = runCatching {
         val store = context.autom8.assets
         val a = store.resolve(registry, value); require(a.kind == "image") { "${a.name} is not an image" }
-        android.graphics.BitmapFactory.decodeFile(store.file(a).path)?.let { android.graphics.Bitmap.createScaledBitmap(it, size, size * it.height / it.width.coerceAtLeast(1), true) }
+        store.bitmap(a)?.let { android.graphics.Bitmap.createScaledBitmap(it, size, size * it.height / it.width.coerceAtLeast(1), true) }
     }.getOrNull()
 
     /** Small status-bar icon: "none" (blank), an emoji/character, an image asset, or null for the Autom8 icon. */

@@ -124,7 +124,7 @@ object Renderer {
             "image" -> {
                 val a = context.autom8.assets.resolve(context.autom8.registry, s["asset"])
                 require(a.kind == "image") { "${a.name} is not an image" }
-                val bmp = BitmapFactory.decodeFile(context.autom8.assets.file(a).path) ?: error("Can't read ${a.name}")
+                val bmp = context.autom8.assets.bitmap(a) ?: error("Can't read ${a.name}")
                 val x = num(s, "x").toFloat(); val y = num(s, "y").toFloat()
                 val w = num(s, "w", bmp.width.toDouble()).toFloat(); val h = num(s, "h", bmp.height * (w / bmp.width).toDouble()).toFloat()
                 c.drawBitmap(bmp, null, RectF(x, y, x + w, y + h), Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { alpha = (opacity * 255).toInt() })
@@ -153,7 +153,7 @@ object Renderer {
                         val ref = java.net.URLDecoder.decode(path.removePrefix("/asset/"), "utf-8")
                         val store = context.autom8.assets
                         val a = store.byName(ref.removePrefix("assets.")) ?: store.get(ref)
-                        WebResourceResponse(a.mime, null, store.file(a).inputStream()).apply { responseHeaders = mapOf("Access-Control-Allow-Origin" to "*") }
+                        WebResourceResponse(a.mime, null, store.open(a)).apply { responseHeaders = mapOf("Access-Control-Allow-Origin" to "*") }
                     }
                     else -> null
                 }
