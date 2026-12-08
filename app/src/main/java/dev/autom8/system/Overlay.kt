@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
  * Overlays a run opened close when the run ends (unless keep = true).
  */
 object Overlay {
-    class Shown(val id: String, val run: String?, val view: WebView, val wm: WindowManager, val events: LinkedBlockingQueue<Map<String, Any?>>, val keep: Boolean) {
+    class Shown(val id: String, val run: String?, val view: WebView, val wm: WindowManager, val events: LinkedBlockingQueue<Map<String, Any?>>, val keep: Boolean, val owner: String? = null) {
         @Volatile var closed = false
         var display: android.hardware.display.DisplayManager.DisplayListener? = null
         var sensors: android.hardware.SensorEventListener? = null
@@ -58,11 +58,11 @@ object Overlay {
         s.sensors = listener
     }
     /**
-     * The square around the front camera hole, in screen pixels for the current rotation, grown by [padding] and nudged by [dx], [dy].
+     * The square around the front camera hole, in screen pixels for the current rotation, grown by [padding] (or exactly [size] wide) and nudged by [dx], [dy].
      * The cutout's outline is exact where the phone gives one; its bounding box often runs up to the screen edge, so for that
      * the hole is taken to be a circle as wide as the box's short side, at the end away from the edge.
      */
-    fun cameraArea(context: Context, padding: Int, dx: Int, dy: Int): android.graphics.Rect {
+    fun cameraArea(context: Context, padding: Int, dx: Int, dy: Int, size: Int? = null): android.graphics.Rect {
         check(Build.VERSION.SDK_INT >= 30) { "area = \"camera\" needs Android 11 or newer" }
         val wm = context.getSystemService(WindowManager::class.java)
         val cutout = wm.currentWindowMetrics.windowInsets.displayCutout ?: error("This screen has no camera cutout")
@@ -78,7 +78,7 @@ object Overlay {
             cx = when { box.width() <= box.height() -> box.exactCenterX(); box.left <= 0 -> box.right - r; box.right >= screen.width() -> box.left + r; else -> box.exactCenterX() }
             cy = when { box.height() <= box.width() -> box.exactCenterY(); box.top <= 0 -> box.bottom - r; box.bottom >= screen.height() -> box.top + r; else -> box.exactCenterY() }
         }
-        val half = (r + padding).toInt().coerceIn(8, 600)
+        val half = (size?.let { it / 2f } ?: (r + padding)).toInt().coerceIn(4, 600)
         return android.graphics.Rect(cx.toInt() - half + dx, cy.toInt() - half + dy, cx.toInt() + half + dx, cy.toInt() + half + dy)
     }
 
@@ -92,7 +92,7 @@ object Overlay {
     }
 
     /** Shows an overlay; returns its id. args: html, script, effect, options, touch, seconds, closeButton, keep, id. */
-    fun show(context: Context, args: Map<*, *>, run: String?): String {
+    fun show(context: Context, args: Map<*, *>, run: String?, owner: String? = null): String {
         val id = (args["id"] as? String)?.take(60) ?: java.util.UUID.randomUUID().toString().take(8)
         close(id)
         val touch = args["touch"] == true
@@ -100,7 +100,7 @@ object Overlay {
         val config = JSONObject().put("sensors", args["sensors"] == true).put("html", args["html"] as? String).put("script", args["script"] as? String).put("effect", args["effect"] as? String)
             .put("options", (args["options"] as? Map<*, *>)?.let { JSONObject(Json.encode(it)) }).put("closeButton", args["closeButton"] ?: touch)
         val area = (args["area"] as? String)?.also { require(it == "camera") { "area can be \"camera\"" } }
-        val padding = (args["padding"] as? Number)?.toInt()?.coerceIn(0, 400) ?: 12; val dx = (args["dx"] as? Number)?.toInt()?.coerceIn(-500, 500) ?: 0; val dy = (args["dy"] as? Number)?.toInt()?.coerceIn(-500, 500) ?: 0
+        val padding = (args["padding"] as? Number)?.toInt()?.coerceIn(-300, 400) ?: 12; val size = (args["size"] as? Number)?.toInt()?.coerceIn(8, 1200); val dx = (args["dx"] as? Number)?.toInt()?.coerceIn(-500, 500) ?: 0; val dy = (args["dy"] as? Number)?.toInt()?.coerceIn(-500, 500) ?: 0
         if (area != null) config.put("still", true).put("closeButton", false)
         val (host, type) = windowType(context)
         val events = LinkedBlockingQueue<Map<String, Any?>>()
@@ -126,11 +126,11 @@ object Overlay {
                 val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type, flags, PixelFormat.TRANSLUCENT).apply {
                     if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
                     if (Build.VERSION.SDK_INT >= 31 && !touch) alpha = 0.8f   // Android 12+ only lets touches pass through overlays at ≤ 0.8 opacity
-                    if (area != null) { val r = cameraArea(host, padding, dx, dy); gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = r.left; y = r.top; width = r.width(); height = r.height() }
+                    if (area != null) { val r = cameraArea(host, padding, dx, dy, size); gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = r.left; y = r.top; width = r.width(); height = r.height() }
                 }
                 wm.addView(view, lp)
                 view.loadUrl(Renderer.ORIGIN + "/render/overlay.html")
-                entry = Shown(id, run, view, wm, events, args["keep"] == true || seconds != null)
+                entry = Shown(id, run, view, wm, events, args["keep"] == true || seconds != null, owner)
                 shown[id] = entry
                 if (area != null) {
                     // The hole moves when the phone turns: follow it.
@@ -140,7 +140,7 @@ object Overlay {
                         override fun onDisplayRemoved(displayId: Int) {}
                         override fun onDisplayChanged(displayId: Int) {
                             if (entry.closed || displayId != android.view.Display.DEFAULT_DISPLAY) return
-                            runCatching { val r = cameraArea(host, padding, dx, dy); if (lp.x != r.left || lp.y != r.top) { lp.x = r.left; lp.y = r.top; lp.width = r.width(); lp.height = r.height(); wm.updateViewLayout(view, lp) } }
+                            runCatching { val r = cameraArea(host, padding, dx, dy, size); if (lp.x != r.left || lp.y != r.top) { lp.x = r.left; lp.y = r.top; lp.width = r.width(); lp.height = r.height(); wm.updateViewLayout(view, lp) } }
                         }
                     }
                     dm.registerDisplayListener(l, main); entry.display = l
@@ -184,6 +184,9 @@ object Overlay {
 
     /** Called when a run ends: closes its overlays unless they were shown with keep = true or are timed. */
     fun finishRun(run: String) = shown.values.filter { it.run == run && !it.keep }.forEach { close(it.id) }
+
+    /** Closes what an automation left on screen: when it is turned off, deleted, stopped or its script changes. */
+    fun closeOwned(owner: String) = shown.values.filter { it.owner == owner }.forEach { close(it.id) }
 
     fun ids(): List<String> = shown.keys.toList()
 }

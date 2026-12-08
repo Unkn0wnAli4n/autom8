@@ -78,6 +78,7 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
     fun save(a: Automation) {
         require(a.name.isNotBlank() && a.name.length<=120 && a.source.length<=200_000) {"Name must be 1–120 characters and script at most 200 KB"}
         require(a.timeoutSeconds in 1..600) {"Execution timeout must be 1–600 seconds"}
+        if(automation(a.id)?.let {it.source!=a.source}==true)dev.autom8.system.Overlay.closeOwned(a.id)   // an edited script redraws what it left on screen
         val db=writableDatabase;db.beginTransaction()
         try {
             if(!isDeleted(a.id))db.insertWithOnConflict("automations",null,ContentValues().apply {

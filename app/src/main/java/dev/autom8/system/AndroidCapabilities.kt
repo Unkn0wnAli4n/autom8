@@ -170,7 +170,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "sensors.read"->Sensors.read(context,args["type"].toString())
         "sensors.sample"->Sensors.sample(context,args["type"].toString(),(args["seconds"] as? Number)?.toDouble() ?: 1.0,(args["max"] as? Number)?.toInt() ?: 600) {check(dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()!=true) {"Execution cancelled"}}
         "sensors.waitFor"->Sensors.waitFor(context,args["type"].toString(),args["field"]?.toString() ?: "magnitude",(args["above"] as? Number)?.toDouble(),(args["below"] as? Number)?.toDouble(),(args["seconds"] as? Number)?.toDouble() ?: 30.0) {check(dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()!=true) {"Execution cancelled"}}
-        "overlay.show"->mapOf("id" to Overlay.show(context,args,dev.autom8.runtime.LuaEngine.RunContext.run.get()))
+        "overlay.show"->mapOf("id" to Overlay.show(context,args,dev.autom8.runtime.LuaEngine.RunContext.run.get(),automation.id))
         "overlay.wait"->Overlay.waitEvent(args["id"].toString(),(args["seconds"] as? Number)?.toDouble()) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
         "overlay.send"->{Overlay.send(args["id"].toString(),args["data"]);null}
         "overlay.close"->{(args["id"] as? String)?.let {Overlay.close(it)} ?: Overlay.closeAll();null}
