@@ -1,0 +1,187 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}canvas{display:block;touch-action:none;position:fixed;left:0;top:0}</style>
+<script type="importmap">{"imports":{"three":"./three.module.min.js","three/addons/":"./addons/"}}</script>
+</head><body>
+<script type="module">
+// Autom8 3D: builds a three.js scene from a Lua table (sent as JSON by the app). mode=capture renders one frame and returns
+// a PNG; mode=live keeps animating with touch orbit controls.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+const host = window.Autom8;
+const fail = (e) => { try { host.fail(String(e && e.stack || e)); } catch (_) {} };
+window.addEventListener('error', (e) => fail(e.message));
+window.addEventListener('unhandledrejection', (e) => fail(e.reason));
+
+try {
+  const spec = JSON.parse(host.scene());
+  const live = new URLSearchParams(location.search).get('mode') === 'live';
+  const W = live ? innerWidth : (spec.width || 1080), H = live ? innerHeight : (spec.height || 1080);
+  const deg = (d) => (d || 0) * Math.PI / 180;
+  const v3 = (a, d = [0, 0, 0]) => Array.isArray(a) ? new THREE.Vector3(a[0] ?? d[0], a[1] ?? d[1], a[2] ?? d[2]) : (a && typeof a === 'object' ? new THREE.Vector3(a.x ?? d[0], a.y ?? d[1], a.z ?? d[2]) : new THREE.Vector3(...d));
+  const color = (c, d) => new THREE.Color(c ?? d);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(live ? devicePixelRatio : 1);
+  renderer.setSize(W, H);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.shadowMap.enabled = spec.shadows !== false;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  if (!spec.transparent) scene.background = color(spec.background, '#14171c');
+  if (spec.fog) scene.fog = new THREE.Fog(color(spec.fog.color, spec.background || '#14171c'), spec.fog.near ?? 5, spec.fog.far ?? 30);
+
+  const cam = spec.camera || {};
+  const camera = cam.orthographic
+    ? new THREE.OrthographicCamera(-(cam.size ?? 5) * W / H, (cam.size ?? 5) * W / H, cam.size ?? 5, -(cam.size ?? 5), 0.01, 1000)
+    : new THREE.PerspectiveCamera(cam.fov ?? 50, W / H, 0.01, 1000);
+  camera.position.copy(v3(cam.position, [4, 3, 6]));
+  const target = v3(cam.lookAt, [0, 0, 0]);
+  camera.lookAt(target);
+
+  // Lights: a sensible default rig when none are given.
+  const lights = spec.lights || [{ type: 'hemisphere', intensity: 0.8 }, { type: 'directional', position: [5, 8, 4], intensity: 2.2, shadows: true }];
+  for (const l of lights) {
+    let light;
+    const c = color(l.color, '#ffffff');
+    if (l.type === 'ambient') light = new THREE.AmbientLight(c, l.intensity ?? 0.5);
+    else if (l.type === 'hemisphere') light = new THREE.HemisphereLight(color(l.sky, '#ffffff'), color(l.ground, '#444455'), l.intensity ?? 1);
+    else if (l.type === 'point') light = new THREE.PointLight(c, l.intensity ?? 20, l.distance ?? 0);
+    else if (l.type === 'spot') { light = new THREE.SpotLight(c, l.intensity ?? 40, 0, deg(l.angle ?? 30), l.penumbra ?? 0.3); light.target.position.copy(v3(l.target)); scene.add(light.target); }
+    else light = new THREE.DirectionalLight(c, l.intensity ?? 2);
+    if (light.position && l.type !== 'ambient' && l.type !== 'hemisphere') light.position.copy(v3(l.position, [5, 8, 4]));
+    if (l.shadows && light.shadow) { light.castShadow = true; light.shadow.mapSize.set(2048, 2048); if (light.shadow.camera.left !== undefined) Object.assign(light.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10 }); }
+    scene.add(light);
+  }
+  if (spec.grid) scene.add(new THREE.GridHelper(typeof spec.grid === 'number' ? spec.grid : 10, typeof spec.grid === 'number' ? spec.grid : 10, 0x666a75, 0x33363d));
+  if (spec.axes) scene.add(new THREE.AxesHelper(typeof spec.axes === 'number' ? spec.axes : 2));
+
+  const textures = new THREE.TextureLoader();
+  const pending = [];
+  const animated = [];
+
+  function material(o) {
+    const opts = {
+      color: color(o.color, '#9aa7ff'), metalness: o.metalness ?? 0.1, roughness: o.roughness ?? 0.5,
+      wireframe: !!o.wireframe, transparent: (o.opacity ?? 1) < 1, opacity: o.opacity ?? 1,
+      emissive: color(o.emissive, '#000000'), emissiveIntensity: o.emissiveIntensity ?? 1, flatShading: !!o.flat,
+      side: o.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
+    };
+    const m = new THREE.MeshStandardMaterial(opts);
+    if (o.texture) pending.push(new Promise((ok) => textures.load('/asset/' + encodeURIComponent(o.texture), (t) => { t.colorSpace = THREE.SRGBColorSpace; m.map = t; m.color.set('#ffffff'); m.needsUpdate = true; ok(); }, undefined, () => ok())));
+    return m;
+  }
+
+  function geometry(o) {
+    const s = o.size;
+    switch (o.shape) {
+      case 'box': case 'cube': { const a = Array.isArray(s) ? s : [s ?? 1, s ?? 1, s ?? 1]; return new THREE.BoxGeometry(a[0], a[1] ?? a[0], a[2] ?? a[0]); }
+      case 'sphere': return new THREE.SphereGeometry(o.radius ?? 0.5, o.segments ?? 48, Math.max(8, Math.floor((o.segments ?? 48) / 2)));
+      case 'cylinder': return new THREE.CylinderGeometry(o.radiusTop ?? o.radius ?? 0.5, o.radiusBottom ?? o.radius ?? 0.5, o.height ?? 1, o.segments ?? 48);
+      case 'cone': return new THREE.ConeGeometry(o.radius ?? 0.5, o.height ?? 1, o.segments ?? 48);
+      case 'torus': return new THREE.TorusGeometry(o.radius ?? 0.6, o.tube ?? 0.2, 32, o.segments ?? 96);
+      case 'torusKnot': return new THREE.TorusKnotGeometry(o.radius ?? 0.6, o.tube ?? 0.18, 200, 24);
+      case 'capsule': return new THREE.CapsuleGeometry(o.radius ?? 0.4, o.height ?? 1, 8, 24);
+      case 'plane': { const a = Array.isArray(s) ? s : [s ?? 10, s ?? 10]; return new THREE.PlaneGeometry(a[0], a[1] ?? a[0]); }
+      case 'ring': return new THREE.RingGeometry(o.inner ?? 0.3, o.radius ?? 0.6, o.segments ?? 64);
+      case 'tetrahedron': return new THREE.TetrahedronGeometry(o.radius ?? 0.6);
+      case 'octahedron': return new THREE.OctahedronGeometry(o.radius ?? 0.6);
+      case 'icosahedron': return new THREE.IcosahedronGeometry(o.radius ?? 0.6, o.detail ?? 0);
+      case 'dodecahedron': return new THREE.DodecahedronGeometry(o.radius ?? 0.6);
+      default: throw new Error('Unknown 3D shape "' + o.shape + '"');
+    }
+  }
+
+  function label(o) {
+    const c = document.createElement('canvas'); const px = 128; const ctx = c.getContext('2d');
+    ctx.font = `${o.bold ? 'bold ' : ''}${px}px sans-serif`; const w = Math.ceil(ctx.measureText(o.text).width) + 40;
+    c.width = w; c.height = px * 1.4; ctx.font = `${o.bold ? 'bold ' : ''}${px}px sans-serif`;
+    if (o.background) { ctx.fillStyle = o.background; ctx.fillRect(0, 0, c.width, c.height); }
+    ctx.fillStyle = o.color || '#ffffff'; ctx.textBaseline = 'middle'; ctx.fillText(o.text, 20, c.height / 2);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthTest: o.onTop ? false : true }));
+    const h = o.size ?? 0.4; sprite.scale.set(h * c.width / c.height, h, 1);
+    return sprite;
+  }
+
+  function place(obj, o) {
+    obj.position.copy(v3(o.position));
+    const r = v3(o.rotation); obj.rotation.set(deg(r.x), deg(r.y), deg(r.z));
+    if (o.scale !== undefined) { const sc = typeof o.scale === 'number' ? [o.scale, o.scale, o.scale] : o.scale; obj.scale.copy(v3(sc, [1, 1, 1])); }
+    obj.traverse?.((m) => { if (m.isMesh) { m.castShadow = o.castShadow !== false; m.receiveShadow = o.receiveShadow !== false; } });
+    if (o.spin) animated.push({ obj, spin: v3(o.spin) });
+    if (o.bob) animated.push({ obj, bob: o.bob, y: obj.position.y });
+  }
+
+  function build(o, parent) {
+    let obj;
+    if (o.shape === 'group') { obj = new THREE.Group(); (o.children || []).forEach((c) => build(c, obj)); }
+    else if (o.shape === 'label' || o.shape === 'text') obj = label(o);
+    else if (o.shape === 'line') {
+      const pts = (o.points || []).map((p) => v3(p));
+      obj = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: color(o.color, '#ffffff') }));
+    } else if (o.shape === 'model') {
+      obj = new THREE.Group();
+      const url = '/asset/' + encodeURIComponent(o.asset);
+      const ext = (o.format || o.file || '').toLowerCase();
+      pending.push(new Promise((ok, bad) => {
+        const done = (m) => {
+          if (o.color) m.traverse((c) => { if (c.isMesh) c.material = material(o); });
+          if (o.fit !== false) { const box = new THREE.Box3().setFromObject(m); const size = box.getSize(new THREE.Vector3()).length() || 1; const k = (o.fit ?? 2) / size; m.scale.multiplyScalar(k); const b2 = new THREE.Box3().setFromObject(m); m.position.sub(b2.getCenter(new THREE.Vector3())); }
+          obj.add(m); place(obj, o); ok();
+        };
+        if (ext.endsWith('obj')) new OBJLoader().load(url, done, undefined, bad);
+        else if (ext.endsWith('stl')) new STLLoader().load(url, (g) => done(new THREE.Mesh(g, material(o))), undefined, bad);
+        else new GLTFLoader().load(url, (g) => done(g.scene), undefined, bad);
+      }));
+      parent.add(obj); return;
+    } else {
+      obj = new THREE.Mesh(geometry(o), material(o));
+      if (o.shape === 'plane' && o.rotation === undefined) obj.rotation.x = -Math.PI / 2;
+    }
+    if (o.shape !== 'plane' || o.rotation !== undefined) place(obj, o); else { obj.position.copy(v3(o.position)); obj.receiveShadow = true; }
+    parent.add(obj);
+  }
+  (spec.objects || []).forEach((o) => build(o, scene));
+
+  const clock = new THREE.Clock();
+  function step() {
+    const t = clock.getElapsedTime(), dt = clock.getDelta() || 1 / 60;
+    for (const a of animated) {
+      if (a.spin) { a.obj.rotation.x += deg(a.spin.x) * (1 / 60); a.obj.rotation.y += deg(a.spin.y) * (1 / 60); a.obj.rotation.z += deg(a.spin.z) * (1 / 60); }
+      if (a.bob) a.obj.position.y = a.y + Math.sin(t * 2) * a.bob;
+    }
+  }
+
+  Promise.all(pending).then(() => {
+    if (live) {
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.copy(target); controls.enableDamping = true; controls.autoRotate = !!spec.autoRotate; controls.update();
+      // The view may get its real size after this script runs: follow it every frame.
+      let lastW = 0, lastH = 0;
+      const fit = () => {
+        const w = innerWidth || document.documentElement.clientWidth, h = innerHeight || document.documentElement.clientHeight;
+        if (w > 0 && h > 0 && (w !== lastW || h !== lastH)) {
+          lastW = w; lastH = h; renderer.setSize(w, h);
+          if (camera.isPerspectiveCamera) { camera.aspect = w / h; camera.zoom = Math.min(1, (w / h) * 1.5); }  // tall screens: pull back so the scene fits
+          else { const s = cam.size ?? 5; Object.assign(camera, { left: -s * w / h, right: s * w / h, top: s, bottom: -s }); }
+          camera.updateProjectionMatrix();
+        }
+      };
+      renderer.setAnimationLoop(() => { fit(); step(); controls.update(); renderer.render(scene, camera); });
+      host.ready();
+    } else {
+      renderer.render(scene, camera);
+      host.done(renderer.domElement.toDataURL('image/png'));
+    }
+  }).catch(fail);
+} catch (e) { fail(e); }
+</script>
+</body></html>

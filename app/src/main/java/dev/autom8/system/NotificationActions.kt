@@ -1,0 +1,106 @@
+package dev.autom8.system
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.RemoteInput
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.service.notification.StatusBarNotification
+import dev.autom8.messaging.MessageNotificationAccess
+
+/**
+ * Acting on other apps' notifications (needs Notification access): list them, reply through their reply box, press
+ * one of their buttons, open, dismiss or snooze them. Notifications are addressed by key (event.key in a
+ * Notification received trigger, or from notifications.list).
+ */
+object NotificationActions {
+    /** The connected listener; after an update or restart Android may not have reconnected it yet, so ask it to and wait a moment. */
+    private fun listener(): android.service.notification.NotificationListenerService {
+        MessageNotificationAccess.current?.let { return it }
+        val ctx = appContext ?: error("Turn on Notification access for Autom8 (Settings → Notifications) to act on notifications")
+        val granted = android.provider.Settings.Secure.getString(ctx.contentResolver, "enabled_notification_listeners").orEmpty().contains(ctx.packageName)
+        check(granted) { "Turn on Notification access for Autom8 (Settings → Notifications) to act on notifications" }
+        runCatching { android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(ctx, dev.autom8.runtime.NotificationEvents::class.java)) }
+        repeat(40) { MessageNotificationAccess.current?.let { return it }; Thread.sleep(100) }
+        error("Android hasn't reconnected Autom8's notification access yet; try again in a moment (or toggle it off and on in Settings → Notifications)")
+    }
+    fun ensureConnected(context: Context) {
+        if (MessageNotificationAccess.current != null) return
+        val granted = android.provider.Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners").orEmpty().contains(context.packageName)
+        if (granted) runCatching { android.service.notification.NotificationListenerService.requestRebind(android.content.ComponentName(context, dev.autom8.runtime.NotificationEvents::class.java)) }
+    }
+    @Volatile private var appContext: Context? = null
+    fun init(context: Context) { appContext = context.applicationContext }
+
+    private fun find(key: String): StatusBarNotification = listener().activeNotifications.orEmpty().firstOrNull { it.key == key }
+        ?: error("That notification is gone (it was dismissed or replaced)")
+
+    fun describe(context: Context, sbn: StatusBarNotification): Map<String, Any?> {
+        val n = sbn.notification; val e = n.extras
+        val label = runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
+        // A conversation: who said what (the last few lines), whether it's a group, and whether the newest line is the user's own.
+        val style = runCatching { androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()
+        val lines = style?.messages.orEmpty().filter { !it.text.isNullOrBlank() }.takeLast(8)
+        val title0 = e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val group = style?.isGroupConversation == true || e.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false) || lines.mapNotNull { it.person?.name?.toString() }.distinct().size > 1 || Regex(".+ @ .+|.+: .+").matches(title0) && style?.conversationTitle != null
+        return mapOf(
+            "conversation" to (style != null), "group" to group, "groupName" to (if (group) (style?.conversationTitle?.toString() ?: title0) else null),
+            "sender" to lines.lastOrNull()?.person?.name?.toString(), "lastFromMe" to (lines.isNotEmpty() && lines.last().person == null),
+            "thread" to lines.map { (it.person?.name?.toString() ?: "Me") + ": " + it.text.toString().take(300) },
+            "summary" to (n.flags and Notification.FLAG_GROUP_SUMMARY != 0),
+            "key" to sbn.key, "package" to sbn.packageName, "appName" to label,
+            "title" to e.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
+            "text" to (e.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: e.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty().take(2000),
+            "time" to sbn.postTime, "ongoing" to sbn.isOngoing, "clearable" to sbn.isClearable,
+            "actions" to n.actions.orEmpty().map { it.title?.toString().orEmpty() },
+            "canReply" to n.actions.orEmpty().any { a -> a.remoteInputs.orEmpty().any { it.allowFreeFormInput } },
+        )
+    }
+
+    /** Active notifications from other apps, newest first; [app] narrows to one package. */
+    fun list(context: Context, app: String?): List<Map<String, Any?>> = also { init(context) }.listener().activeNotifications.orEmpty()
+        .filter { it.packageName != context.packageName && (app == null || it.packageName == app) }
+        .sortedByDescending { it.postTime }.map { describe(context, it) }
+
+    /** Types [text] into the notification's reply box (the action called [action], else the first that takes text) and sends it. */
+    fun reply(context: Context, key: String, text: String, action: String?): Map<String, Any?> {
+        init(context)
+        require(text.isNotBlank()) { "Nothing to reply" }
+        val sbn = find(key)
+        val a = sbn.notification.actions.orEmpty().filter { it.remoteInputs.orEmpty().any { r -> r.allowFreeFormInput } }
+            .let { list -> action?.let { want -> list.firstOrNull { it.title?.toString().equals(want, true) } } ?: list.firstOrNull() }
+            ?: error("This notification has no reply box")
+        val intent = Intent(); val results = Bundle()
+        a.remoteInputs.orEmpty().forEach { results.putCharSequence(it.resultKey, text) }
+        RemoteInput.addResultsToIntent(a.remoteInputs, intent, results)
+        a.actionIntent.send(context, 0, intent)
+        return mapOf("sent" to true, "action" to a.title?.toString())
+    }
+
+    /** Presses one of the notification's buttons by its label ("Mark as read", "Archive", "Snooze"…). */
+    fun press(context: Context, key: String, label: String): Map<String, Any?> {
+        init(context)
+        val sbn = find(key)
+        val a = sbn.notification.actions.orEmpty().let { list -> list.firstOrNull { it.title?.toString().equals(label, true) } ?: list.firstOrNull { it.title?.toString()?.contains(label, true) == true } }
+            ?: error("No “$label” button. It has: ${sbn.notification.actions.orEmpty().joinToString { it.title.toString() }.ifEmpty { "no buttons" }}")
+        a.actionIntent.send()
+        return mapOf("pressed" to a.title?.toString())
+    }
+
+    /** Opens what the notification opens when tapped. */
+    fun open(key: String) {
+        val sbn = find(key)
+        val pi = sbn.notification.contentIntent ?: error("Tapping this notification does nothing")
+        if (android.os.Build.VERSION.SDK_INT >= 34) pi.send(null, 0, null, null, null, null,
+            android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle())
+        else pi.send()
+        if (sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0) runCatching { listener().cancelNotification(key) }
+    }
+
+    fun dismiss(key: String) = listener().cancelNotification(key)
+    fun dismissAll(app: String?) { val l = listener(); l.activeNotifications.orEmpty().filter { it.isClearable && (app == null || it.packageName == app) }.forEach { l.cancelNotification(it.key) } }
+    fun snooze(key: String, minutes: Int) = listener().snoozeNotification(key, minutes.coerceIn(1, 24 * 60) * 60_000L)
+
+    @Suppress("unused") private fun PendingIntent.sendQuietly() = runCatching { send() }
+}

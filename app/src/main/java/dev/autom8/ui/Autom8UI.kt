@@ -1,0 +1,169 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package dev.autom8.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.AccountTree
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import dev.autom8.Autom8App
+import dev.autom8.data.*
+import kotlinx.coroutines.*
+
+private data class Destination(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
+private val destinations = listOf(
+    Destination("Automations", Icons.Outlined.AccountTree, Icons.Filled.AccountTree),
+    Destination("Activity", Icons.Outlined.History, Icons.Filled.History),
+    Destination("Data", Icons.Outlined.Storage, Icons.Filled.Storage),
+)
+
+/** Full-screen pages that sit above the tab shell. */
+internal sealed interface Overlay {
+    data class Editor(val id: String) : Overlay
+    data class Docs(val topic: String? = null) : Overlay
+    data object Settings : Overlay
+}
+
+@Composable fun Autom8UI(app: Autom8App) {
+    var theme by remember { mutableStateOf(app.db.get("settings", "theme") as? String ?: "system") }
+    var dynamic by remember { mutableStateOf(app.db.get("settings", "dynamicColor") as? Boolean ?: false) }
+    Autom8Theme(theme, dynamic) {
+        var page by rememberSaveable { mutableIntStateOf(0) }
+        var editing by rememberSaveable { mutableStateOf<String?>(null) }
+        var docs by rememberSaveable { mutableStateOf<String?>(null) }
+        var settings by rememberSaveable { mutableStateOf<String?>(null) }
+        var creating by remember { mutableStateOf(false) }
+        var aiBuilder by remember { mutableStateOf(false) }
+        var message by remember { mutableStateOf<String?>(null) }
+        var revision by remember { mutableIntStateOf(0) }
+        val scope = rememberCoroutineScope()
+        val snack = remember { SnackbarHostState() }
+        LaunchedEffect(message) { message?.let { snack.showSnackbar(it); message = null } }
+        LaunchedEffect(Unit) { while (true) { delay(1000); revision++ } }
+        val flows = remember(revision) { app.db.automations() }
+        val runs = remember(revision) { app.db.runs() }
+        val openDocs: (String?) -> Unit = { docs = it ?: "" }
+        val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                try {
+                    val source = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(uri)!!.use { val bytes = it.readBounded(220000); require(bytes.size <= 220000) { "File exceeds 220 KB" }; String(bytes) } }
+                    val a = app.db.import(source); editing = a.id; revision++; message = "Imported paused, without access grants"
+                } catch (e: Exception) { message = e.message }
+            }
+        }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            // Screens slide in from the right when going deeper and back out to the left.
+            val screen = when { docs != null -> "docs"; editing != null && app.db.automation(editing!!) != null -> "editor:$editing"; settings != null -> "settings"; else -> "main" }
+            androidx.compose.animation.AnimatedContent(screen, label = "screen", transitionSpec = {
+                val back = targetState == "main"
+                val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.spring(stiffness = 400f, dampingRatio = .9f)) { if (back) -it / 5 else it / 4 }
+                val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(220)) { if (back) it / 4 else -it / 5 }
+                enter togetherWith exit
+            }) { key ->
+            val a = if (key.startsWith("editor:")) app.db.automation(key.removePrefix("editor:")) else null
+            when {
+                key == "docs" -> { BackHandler { docs = null }; DocsScreen(app, docs.orEmpty().ifBlank { null }, onBack = { docs = null }) }
+                a != null -> AutomationEditor(app, a, onBack = { editing = null; revision++ }, onActivity = { editing = null; page = 1; revision++ }, onDocs = openDocs)
+                key == "settings" -> {
+                    SettingsScreen(app, settings.orEmpty().ifBlank { null }, theme, { theme = it; app.db.set("settings", "theme", it) }, dynamic, { dynamic = it; app.db.set("settings", "dynamicColor", it) },
+                        onBack = { settings = null }, onDocs = openDocs, onMessage = { message = it }, onOpen = { settings = null; editing = it.id })
+                }
+                else -> { BackHandler(page != 0) { page = 0 }; Scaffold(
+                    topBar = {
+                        TopAppBar(
+                            title = { Text(destinations[page].label, fontWeight = FontWeight.SemiBold) },
+                            actions = {
+                                IconButton(onClick = { openDocs(null) }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Docs") }
+                                IconButton(onClick = { settings = "" }) { Icon(Icons.Outlined.Settings, "Settings") }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                        )
+                    },
+                    bottomBar = {
+                        NavigationBar {
+                            destinations.forEachIndexed { i, d ->
+                                NavigationBarItem(page == i, { page = i }, icon = { Icon(if (page == i) d.selectedIcon else d.icon, d.label) }, label = { Text(d.label, style = MaterialTheme.typography.labelSmall) })
+                            }
+                        }
+                    },
+                    floatingActionButton = {
+                        androidx.compose.animation.AnimatedVisibility(page == 0, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
+                            ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.pressScale())
+                        }
+                    },
+                    snackbarHost = { SnackbarHost(snack) },
+                    containerColor = MaterialTheme.colorScheme.background
+                ) { padding ->
+                    val m = Modifier.padding(padding)
+                    androidx.compose.animation.AnimatedContent(page, label = "tab", transitionSpec = {
+                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                    }) { tab ->
+                    when (tab) {
+                        0 -> AutomationsScreen(m, app, flows, runs, onOpen = { editing = it.id }, onCreate = { creating = true }, onChanged = { revision++ }, onMessage = { message = it }, onSettings = { settings = "" })
+                        1 -> Column(m) {
+                            var insights by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                                SegmentedButton(!insights, { insights = false }, SegmentedButtonDefaults.itemShape(0, 2), icon = { Icon(Icons.Outlined.History, null, Modifier.size(18.dp)) }) { Text("Runs") }
+                                SegmentedButton(insights, { insights = true }, SegmentedButtonDefaults.itemShape(1, 2), icon = { Icon(Icons.Outlined.Insights, null, Modifier.size(18.dp)) }) { Text("Insights") }
+                            }
+                            if (insights) InsightsScreen(Modifier, app, flows, revision, onOpenAutomation = { editing = it.id })
+                            else ActivityScreen(Modifier, app, runs, flows, onChanged = { revision++ }, onOpenAutomation = { editing = it })
+                        }
+                        2 -> DataScreen(m, app, onChanged = { revision++ }, onMessage = { message = it })
+                    }
+                    }
+                } }
+            }
+            }
+        }
+        // Background screen agent: a pill to open the live view, opened directly from its notification too.
+        var watching by remember { mutableStateOf(false) }
+        LaunchedEffect(dev.autom8.system.HiddenScreen.watchRequest.value) { if (dev.autom8.system.HiddenScreen.watchRequest.value > 0) watching = true }
+        if (!watching) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { AgentPill { watching = true } }
+        if (watching) AgentViewer(app) { watching = false }
+        dev.autom8.system.InAppInputHost()
+        if (aiBuilder) AiBuilderDialog(app, { aiBuilder = false }) { aiBuilder = false; editing = it.id }
+        if (creating) CreateAutomationSheet(app,
+            onDismiss = { creating = false },
+            onCreated = { creating = false; editing = it.id; revision++ },
+            onAi = { creating = false; aiBuilder = true },
+            onImport = { creating = false; import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
+    }
+}
+
+@Composable private fun CreateAutomationSheet(app: Autom8App, onDismiss: () -> Unit, onCreated: (Automation) -> Unit, onAi: () -> Unit, onImport: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
+        LazyColumnSheet {
+            Text("New automation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text("Every automation has a trigger and steps. You can switch between Blocks and Lua at any time.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+            ActionCard("Start with blocks", "Pick a trigger, then add steps visually.", Icons.Outlined.Widgets, Accent.Logic) { val a = Automation(name = "New automation", source = ""); app.db.save(a); onCreated(a) }
+            ActionCard("Start with Lua", "Open the code editor with a starter script.", Icons.Outlined.Code, Accent.Lua) { val a = Automation(name = "New script", source = "-- Runs when the trigger fires.\nlog.info(\"Hello from Autom8\")\n"); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
+            ActionCard("New module", "Shared functions other automations load with require(\"Name\").", Icons.Outlined.Extension, Accent.Lua) { val a = Automation(name = "MyModule", trigger = dev.autom8.runtime.Modules.TRIGGER, source = dev.autom8.runtime.Modules.STARTER.replace("NAME", "MyModule")); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
+            ActionCard("Describe it to AI", "Get a paused draft you can review first.", Icons.Outlined.AutoAwesome, Accent.Ai, onAi)
+            ActionCard("Import a file", "Open an exported .autom8.json file.", Icons.Outlined.FileOpen, Accent.Data, onImport)
+            SectionHeader("Templates")
+            Templates.all.forEach { t -> ActionCard(t.title, t.description, if (t.lua) Icons.Outlined.SmartToy else triggerInfo(t.trigger).icon, if (t.lua) Accent.Ai else Accent.Trigger) { val a = t.create(app); app.db.save(a); if (t.lua) app.db.set("settings", "editorMode.${a.id}", "lua"); if (t.triggerOptions.isNotEmpty()) dev.autom8.runtime.TriggerOptions.set(app, a.id, t.triggerOptions); onCreated(a) } }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
+@Composable private fun LazyColumnSheet(content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.padding(horizontal = 20.dp).verticalScroll(rememberScrollState()), content = content)
+}

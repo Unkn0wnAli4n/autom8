@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+**/build/
+**/.cxx/
+local.properties
+keystore.properties
+*.jks
+*.keystore
+*.iml
+.idea/
+.local-tools
+.local-backups/
+backups/
+luac.out

@@ -1,0 +1,244 @@
+{
+  "schema": 1,
+  "audio8Revision": "dcf477032785f2dda4af08c89a0de8509e511c6f",
+  "artifacts": [
+    {
+      "bundle": "audio8",
+      "path": "slow_ar_int8.tflite",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/slow_ar_int8.tflite",
+      "bytes": 558303696,
+      "sha256": "8a54c2a1d331e0bb9efa42c98506672ab7739a1d9a77cf54f7d383c8903d882e"
+    },
+    {
+      "bundle": "audio8",
+      "path": "fast_ar_int8.tflite",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/fast_ar_int8.tflite",
+      "bytes": 67780320,
+      "sha256": "0a0bc9f0a969c09f9b2af69231a677db3cb93852b2b8a04609413096b5e48ac0"
+    },
+    {
+      "bundle": "audio8",
+      "path": "codec_decoder_fp16_T128.tflite",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/codec_decoder_fp16_T128.tflite",
+      "bytes": 261633152,
+      "sha256": "e1f187dcf29d3caef749af2aaca68039020220c6cb491c2a780faba62f232a79"
+    },
+    {
+      "bundle": "audio8",
+      "path": "codec_decoder_fp16_T192.tflite",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/codec_decoder_fp16_T192.tflite",
+      "bytes": 261829760,
+      "sha256": "21c04bd04ed27c42ec6fc92cf26a854850fc7c8d746fb766cca04bc3640d1b68"
+    },
+    {
+      "bundle": "audio8",
+      "path": "tokenizer.json",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/tokenizer.json",
+      "bytes": 12217872,
+      "sha256": "f24e08099d45a8adf3f52f5f0b03276e433bb9d689bb15fcbcc48ce58744588b"
+    },
+    {
+      "bundle": "audio8",
+      "path": "voices/en_librispeech_1272/codes.npy",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/voices/en_librispeech_1272/codes.npy",
+      "bytes": 3188,
+      "sha256": "fb61a206bd78ee559702d9b1bab8f6f15d1a1e4ce60985a2e6922e56b6b9ffb7"
+    },
+    {
+      "bundle": "audio8",
+      "path": "voices/en_librispeech_1272/meta.json",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/voices/en_librispeech_1272/meta.json",
+      "bytes": 428,
+      "sha256": "37912431a5ff36b97645167950d045b93808119b9f6b8d3cb89dbd7f30700b3f"
+    },
+    {
+      "bundle": "audio8",
+      "path": "voices/ja_funasr_example/codes.npy",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/voices/ja_funasr_example/codes.npy",
+      "bytes": 3248,
+      "sha256": "5860590236e08def6f65cf1ea5a8451e263e0a0b9d99bd761a6933eb0a2cb922"
+    },
+    {
+      "bundle": "audio8",
+      "path": "voices/ja_funasr_example/meta.json",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/voices/ja_funasr_example/meta.json",
+      "bytes": 446,
+      "sha256": "6b3991a6665001c113e7bc1b8ae45560c63c7834806bafa148203433d634f765"
+    },
+    {
+      "bundle": "chat",
+      "path": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "bytes": 491400032,
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+    },
+    {
+      "bundle": "audio8clone",
+      "path": "codec_encoder_fp16_10s.tflite",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/codec_encoder_fp16_10s.tflite",
+      "bytes": 419269280,
+      "sha256": "e27deb6663e25919d2149c63ff70e10418f0f341df963d2ae458d1466359a977"
+    },
+    {
+      "bundle": "whisper-base",
+      "path": "ggml-base-q5_1.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base-q5_1.bin",
+      "bytes": 59707625,
+      "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"
+    },
+    {
+      "bundle": "whisper-turbo",
+      "path": "ggml-large-v3-turbo-q5_0.bin",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo-q5_0.bin",
+      "bytes": 574041195,
+      "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "slow_ar_int8.onnx",
+      "url": "https://huggingface.co/Edge0/audio8-TTS-0.1B-ONNX-INT8/resolve/317c12d4e0da83847b594fcf8bd74bf2c76615ec/slow_ar_int8.onnx",
+      "bytes": 4820700,
+      "sha256": "5aa5263d5c7e94cc58c81c969710045d313b4de87deae847f5388c126722bd3a"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "slow_ar_int8.onnx.data",
+      "url": "https://huggingface.co/Edge0/audio8-TTS-0.1B-ONNX-INT8/resolve/317c12d4e0da83847b594fcf8bd74bf2c76615ec/slow_ar_int8.onnx.data",
+      "bytes": 133471232,
+      "sha256": "4cf0f7ee7d5a9e817caaed310cc2f62dc08ebd37a1b87300dd4255ff0c45dace"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "fast_ar_int8.onnx",
+      "url": "https://huggingface.co/Edge0/audio8-TTS-0.1B-ONNX-INT8/resolve/317c12d4e0da83847b594fcf8bd74bf2c76615ec/fast_ar_int8.onnx",
+      "bytes": 511306,
+      "sha256": "6cfc5c8e85d83d27d508d11351d8ca7d2749d6ff2990dc9efd048f86c27ff371"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "fast_ar_int8.onnx.data",
+      "url": "https://huggingface.co/Edge0/audio8-TTS-0.1B-ONNX-INT8/resolve/317c12d4e0da83847b594fcf8bd74bf2c76615ec/fast_ar_int8.onnx.data",
+      "bytes": 36718592,
+      "sha256": "cef092e658d8daad329117f9e9c3b09730deb3e39ea6f6634cd4d1ec8426eb9d"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "codec_decoder_fp16_T128.tflite",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/codec_decoder_fp16_T128.tflite",
+      "bytes": 261633152,
+      "sha256": "e1f187dcf29d3caef749af2aaca68039020220c6cb491c2a780faba62f232a79"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "reference_codes.npy",
+      "url": "https://huggingface.co/Edge0/audio8-TTS-0.1B-ONNX-INT8/resolve/317c12d4e0da83847b594fcf8bd74bf2c76615ec/reference_codes.npy",
+      "bytes": 8928,
+      "sha256": "7a4fbf777804d88df906982b2b055f579229b0a2044208a4c9bc7680948c4471"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "runtime_manifest.json",
+      "url": "https://huggingface.co/Edge0/audio8-TTS-0.1B-ONNX-INT8/resolve/317c12d4e0da83847b594fcf8bd74bf2c76615ec/runtime_manifest.json",
+      "bytes": 1424,
+      "sha256": "c7dc8c2490bcad21739ac01994f0ed2dfc71f76e8e9695239c9606eac03e6b62"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "tokenizer/tokenizer.json",
+      "url": "https://huggingface.co/Edge0/audio8-TTS-0.1B-ONNX-INT8/resolve/317c12d4e0da83847b594fcf8bd74bf2c76615ec/tokenizer/tokenizer.json",
+      "bytes": 5852397,
+      "sha256": "f1c5ac4973f74a007635d81dafcb2cf0e5c4578c7426f48f53ab0ebf5b978bef"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "voices/en_librispeech_1272/codes.npy",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/voices/en_librispeech_1272/codes.npy",
+      "bytes": 3188,
+      "sha256": "fb61a206bd78ee559702d9b1bab8f6f15d1a1e4ce60985a2e6922e56b6b9ffb7"
+    },
+    {
+      "bundle": "audio8mini",
+      "path": "voices/en_librispeech_1272/meta.json",
+      "url": "https://huggingface.co/litert-community/Audio8-TTS-Realistic-0.6b/resolve/dcf477032785f2dda4af08c89a0de8509e511c6f/voices/en_librispeech_1272/meta.json",
+      "bytes": 428,
+      "sha256": "37912431a5ff36b97645167950d045b93808119b9f6b8d3cb89dbd7f30700b3f"
+    },
+    {
+      "bundle": "llm-lfm25-350m",
+      "path": "LFM2.5-350M-Q4_0.gguf",
+      "url": "https://huggingface.co/LiquidAI/LFM2.5-350M-GGUF/resolve/657e078c94084481950a2d555a941481f715536b/LFM2.5-350M-Q4_0.gguf",
+      "bytes": 219309792,
+      "sha256": "85e32858daafad55b7bcd6b97a1343ee0661188e8036f9862d14d6b563142f50"
+    },
+    {
+      "bundle": "llm-lfm25-1.2b",
+      "path": "LFM2.5-1.2B-Instruct-Q4_0.gguf",
+      "url": "https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/8ed288026e23958ad9dfa92d53ed773a8eee7125/LFM2.5-1.2B-Instruct-Q4_0.gguf",
+      "bytes": 695751488,
+      "sha256": "2ea801949d760cdf1a2cc04a54262c22c3c0c54f0769d57760c9adeb0e59233f"
+    },
+    {
+      "bundle": "llm-llama32-1b",
+      "path": "Llama-3.2-1B-Instruct-Q4_0.gguf",
+      "url": "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/067b946cf014b7c697f3654f621d577a3e3afd1c/Llama-3.2-1B-Instruct-Q4_0.gguf",
+      "bytes": 773025920,
+      "sha256": "fa0390e7c043f89ae1847bd6682d748041a99d4ef3de0e0b27d33b6af97a8be8"
+    },
+    {
+      "bundle": "llm-qwen35-2b",
+      "path": "Qwen3.5-2B-Q4_0.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_0.gguf",
+      "bytes": 1214873856,
+      "sha256": "cd70221bebaee0503e0f6717e174250cd7825aa88438b3aabec9ad55731d9bb1"
+    },
+    {
+      "bundle": "llm-granite4-micro",
+      "path": "granite-4.0-h-micro-Q4_0.gguf",
+      "url": "https://huggingface.co/ibm-granite/granite-4.0-h-micro-GGUF/resolve/dc1dd2585fac18a78001c677d33ef8a7bbb7eb68/granite-4.0-h-micro-Q4_0.gguf",
+      "bytes": 1855516320,
+      "sha256": "a7879163f9fdd4bc61d3f7d377c41ae3309b983fb70a11db57b02bf7237a209b"
+    },
+    {
+      "bundle": "llm-llama32-3b",
+      "path": "Llama-3.2-3B-Instruct-Q4_0.gguf",
+      "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/Llama-3.2-3B-Instruct-Q4_0.gguf",
+      "bytes": 1921909280,
+      "sha256": "4d491003bf6b470e4d04233824c5c939b76d6c81974ba17a3ff207343e1d8e85"
+    },
+    {
+      "bundle": "llm-phi4-mini",
+      "path": "microsoft_Phi-4-mini-instruct-Q4_0.gguf",
+      "url": "https://huggingface.co/bartowski/microsoft_Phi-4-mini-instruct-GGUF/resolve/7ff82c2aaa4dde30121698a973765f39be5288c0/microsoft_Phi-4-mini-instruct-Q4_0.gguf",
+      "bytes": 2331442560,
+      "sha256": "2124412a2d3410dd05c5d01796457283812210633165a2a86c909f815971518e"
+    },
+    {
+      "bundle": "llm-qwen35-4b",
+      "path": "Qwen3.5-4B-Q4_0.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_0.gguf",
+      "bytes": 2583221408,
+      "sha256": "298fcb5fe7a77ccc79745ae24751560c5ac56874caff4bb39b1f2055bd72b8bb"
+    },
+    {
+      "bundle": "llm-gemma4-e2b",
+      "path": "gemma-4-E2B-it-Q4_0.gguf",
+      "url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/gemma-4-E2B-it-Q4_0.gguf",
+      "bytes": 3041378400,
+      "sha256": "31d3a3c630d4e71a7416498c42660dd3805066948acaec76a47e1ffac7010132"
+    },
+    {
+      "bundle": "llm-gemma4-e4b",
+      "path": "gemma-4-E4B_q4_0-it.gguf",
+      "url": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf",
+      "bytes": 5154941280,
+      "sha256": "676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee"
+    },
+    {
+      "bundle": "llm-qwen35-9b",
+      "path": "Qwen3.5-9B-Q4_0.gguf",
+      "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_0.gguf",
+      "bytes": 5379417312,
+      "sha256": "17670346b4260ddcb0173965145155885024f3c9a4a24389a3370751edbcde24"
+    }
+  ]
+}

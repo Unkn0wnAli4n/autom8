@@ -1,0 +1,30 @@
+{
+  "repository": "Cactus-Compute/needle3",
+  "revision": "d6c7d6a2e9655505e0f8e23339356dd1705900eb",
+  "artifacts": [
+    {
+      "upstream": "android-arm64/libneedle.a",
+      "path": "third_party/needle/libneedle.a",
+      "bytes": 2177676,
+      "sha256": "7aa6de6132a22bf45f5e903425feb66f159ad46f47fa558921bc4fd02c3a2fa0"
+    },
+    {
+      "upstream": "android-arm64/needle.h",
+      "path": "third_party/needle/needle.h",
+      "bytes": 4528,
+      "sha256": "a27dac4b3239eead91d124b7f7dbce5495c13019903fd817b68c16d39b055a99"
+    },
+    {
+      "upstream": "LICENSE",
+      "path": "third_party/needle/LICENSE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "upstream": "needle3.cact",
+      "path": "app/src/main/assets/needle3.cact",
+      "bytes": 35335380,
+      "sha256": "c9d915eca282ed42d1a09b143b592adb4cc6744ffe2d294adf5cfc5548170c38"
+    }
+  ]
+}

@@ -1,0 +1,442 @@
+package dev.autom8.ui
+
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.composed
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.*
+
+// ---------------------------------------------------------------- Theme
+
+internal val Autom8Dark = darkColorScheme(
+    primary = Color(0xFFB4B8FF), onPrimary = Color(0xFF1C1F6B), primaryContainer = Color(0xFF34388A), onPrimaryContainer = Color(0xFFE0E0FF),
+    secondary = Color(0xFF8ED6C8), onSecondary = Color(0xFF00382F), secondaryContainer = Color(0xFF1F4D45), onSecondaryContainer = Color(0xFFAAF2E4),
+    tertiary = Color(0xFFF2BF6C), onTertiary = Color(0xFF432C00), tertiaryContainer = Color(0xFF5F4100), onTertiaryContainer = Color(0xFFFFDDAE),
+    background = Color(0xFF0F1116), onBackground = Color(0xFFE3E2EA), surface = Color(0xFF0F1116), onSurface = Color(0xFFE3E2EA),
+    surfaceVariant = Color(0xFF2A2C36), onSurfaceVariant = Color(0xFFB6B7C6), outline = Color(0xFF5E6070), outlineVariant = Color(0xFF34363F),
+    surfaceContainerLowest = Color(0xFF0A0B0F), surfaceContainerLow = Color(0xFF15171D), surfaceContainer = Color(0xFF1A1C23),
+    surfaceContainerHigh = Color(0xFF22242C), surfaceContainerHighest = Color(0xFF2B2D36),
+    error = Color(0xFFFFB4AB), errorContainer = Color(0xFF7A1F1A), onErrorContainer = Color(0xFFFFDAD6)
+)
+internal val Autom8Light = lightColorScheme(
+    primary = Color(0xFF4C50C4), onPrimary = Color.White, primaryContainer = Color(0xFFE1E0FF), onPrimaryContainer = Color(0xFF13166B),
+    secondary = Color(0xFF136B5E), onSecondary = Color.White, secondaryContainer = Color(0xFFA6F2E2), onSecondaryContainer = Color(0xFF00201B),
+    tertiary = Color(0xFF7D5800), onTertiary = Color.White, tertiaryContainer = Color(0xFFFFDEA8), onTertiaryContainer = Color(0xFF271900),
+    background = Color(0xFFFBF8FF), onBackground = Color(0xFF1B1B21), surface = Color(0xFFFBF8FF), onSurface = Color(0xFF1B1B21),
+    surfaceVariant = Color(0xFFE3E1EC), onSurfaceVariant = Color(0xFF46464F), outline = Color(0xFF777680), outlineVariant = Color(0xFFC7C5D0),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFF5F2FA), surfaceContainer = Color(0xFFEFEDF4),
+    surfaceContainerHigh = Color(0xFFE9E7EF), surfaceContainerHighest = Color(0xFFE4E1E9)
+)
+
+@Composable internal fun Autom8Theme(theme: String, dynamic: Boolean, content: @Composable () -> Unit) {
+    val dark = theme == "dark" || (theme == "system" && androidx.compose.foundation.isSystemInDarkTheme())
+    val context = LocalContext.current
+    val scheme = when {
+        dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark -> Autom8Dark
+        else -> Autom8Light
+    }
+    MaterialTheme(colorScheme = scheme, shapes = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp)), content = content)
+}
+
+/** Category accent colours, shared by blocks, triggers and the palette so a colour always means the same thing. */
+internal object Accent {
+    val Trigger = Color(0xFFE9A23B)
+    val Logic = Color(0xFF8E7CF0)
+    val Loop = Color(0xFFD873B5)
+    val Variable = Color(0xFFE58A4E)
+    val Messages = Color(0xFF3FB6A8)
+    val Ai = Color(0xFFA77BE3)
+    val Device = Color(0xFF4E9BE8)
+    val Data = Color(0xFFD9A441)
+    val Web = Color(0xFF5DA6C9)
+    val Speech = Color(0xFF5DBB82)
+    val Note = Color(0xFF8C8F9E)
+    val Lua = Color(0xFF7E8798)
+    val Function = Color(0xFF4FB0C6)
+}
+
+// ---------------------------------------------------------------- Formatting helpers
+
+internal fun date(t: Long): String = SimpleDateFormat("dd MMM, HH:mm:ss", Locale.getDefault()).format(Date(t))
+internal fun relativeTime(t: Long, now: Long = System.currentTimeMillis()): String {
+    if (t <= 0) return "never"
+    val s = (now - t) / 1000
+    return when {
+        s < 5 -> "just now"
+        s < 60 -> "${s}s ago"
+        s < 3600 -> "${s / 60}m ago"
+        s < 86400 -> "${s / 3600}h ago"
+        s < 7 * 86400 -> "${s / 86400}d ago"
+        else -> SimpleDateFormat("dd MMM", Locale.getDefault()).format(Date(t))
+    }
+}
+internal fun duration(start: Long, end: Long): String {
+    if (end <= 0 || end < start) return ""
+    val ms = end - start
+    return if (ms < 1000) "${ms} ms" else if (ms < 60000) "%.1f s".format(ms / 1000.0) else "${ms / 60000}m ${(ms % 60000) / 1000}s"
+}
+
+// ---------------------------------------------------------------- Triggers
+
+internal data class TriggerInfo(val canonical: String, val label: String, val description: String, val icon: ImageVector, val requirement: String? = null, val group: String = "Phone")
+
+internal val Triggers = listOf(
+    TriggerInfo("manual", "Manually", "Runs only when you tap Run, or from another automation.", Icons.Outlined.TouchApp, group = "Basics"),
+    TriggerInfo("interval", "Every…", "Repeats on an interval you choose: every few minutes, hours or days.", Icons.Outlined.Update, group = "Time"),
+    TriggerInfo("time.daily", "At a time of day", "At a set time, every day or on chosen days.", Icons.Outlined.Alarm, group = "Time"),
+    TriggerInfo("sun.rise", "Sunrise", "At sunrise where you are (optionally before or after).", Icons.Outlined.WbTwilight, "Location", group = "Time"),
+    TriggerInfo("sun.set", "Sunset", "At sunset where you are (optionally before or after).", Icons.Outlined.NightsStay, "Location", group = "Time"),
+    TriggerInfo("calendar.before", "Before a calendar event", "A set number of minutes before an event (optionally only events with certain words, like “shift”).", Icons.Outlined.EventNote, "Calendar", group = "Time"),
+    TriggerInfo("calendar.start", "Calendar event starts", "When an event starts (optionally only matching events).", Icons.Outlined.Event, "Calendar", group = "Time"),
+    TriggerInfo("scheduled", "Every 15 minutes (classic)", "Repeats roughly every 15 minutes, even with the engine off. Android may delay it when idle.", Icons.Outlined.Schedule, group = "Time"),
+    TriggerInfo("location.enter", "Arrive at a place", "When you arrive somewhere (home, work…).", Icons.Outlined.Place, "Location (all the time)", group = "Places & connections"),
+    TriggerInfo("location.exit", "Leave a place", "When you leave somewhere.", Icons.Outlined.WrongLocation, "Location (all the time)", group = "Places & connections"),
+    TriggerInfo("wifi.connected", "Wi-Fi connected", "When the phone joins a Wi-Fi network (optionally a particular one).", Icons.Outlined.Wifi, "Location (for the network name)", group = "Places & connections"),
+    TriggerInfo("wifi.disconnected", "Wi-Fi disconnected", "When the phone leaves a Wi-Fi network.", Icons.Outlined.WifiOff, "Location (for the network name)", group = "Places & connections"),
+    TriggerInfo("vpn.connected", "VPN connected", "When any VPN comes up (yours or one an automation started).", Icons.Outlined.VpnLock, group = "Places & connections"),
+    TriggerInfo("vpn.disconnected", "VPN disconnected", "When the VPN goes down.", Icons.Outlined.VpnKeyOff, group = "Places & connections"),
+    TriggerInfo("bluetooth.connected", "Bluetooth device connected", "When a Bluetooth device connects (car, earbuds, watch…).", Icons.Outlined.BluetoothConnected, "Nearby devices", group = "Places & connections"),
+    TriggerInfo("bluetooth.disconnected", "Bluetooth device disconnected", "When a Bluetooth device disconnects.", Icons.Outlined.BluetoothDisabled, "Nearby devices", group = "Places & connections"),
+    TriggerInfo("headphones.connected", "Headphones plugged in", "Wired, USB or Bluetooth headphones.", Icons.Outlined.Headphones, group = "Places & connections"),
+    TriggerInfo("headphones.disconnected", "Headphones removed", "When headphones disconnect.", Icons.Outlined.HeadsetOff, group = "Places & connections"),
+    TriggerInfo("connectivity.changed", "Network changes", "When Wi-Fi, mobile data or offline state changes.", Icons.Outlined.NetworkCheck, group = "Places & connections"),
+    TriggerInfo("car.parked", "Car parked", "When the car's Bluetooth disconnects: where you are is saved (event.lat, event.lon, event.address).", Icons.Outlined.LocalParking, "Nearby devices + Location", group = "Places & connections"),
+    TriggerInfo("nfc.tag", "NFC tag scanned", "When you tap the phone on an NFC tag written with autom8://tag/<name>.", Icons.Outlined.Nfc, group = "Places & connections"),
+    TriggerInfo("power.connected", "Charger connected", "When a charger or USB power source is plugged in.", Icons.Outlined.Power),
+    TriggerInfo("power.disconnected", "Charger disconnected", "When the device is unplugged.", Icons.Outlined.PowerOff),
+    TriggerInfo("battery.changed", "Battery level changes", "Whenever the battery percentage changes.", Icons.Outlined.BatteryStd),
+    TriggerInfo("screen.on", "Screen turns on", "When the display turns on.", Icons.Outlined.LightMode),
+    TriggerInfo("screen.off", "Screen turns off", "When the display turns off.", Icons.Outlined.DarkMode),
+    TriggerInfo("flashlight.on", "Flashlight turns on", "When the torch is switched on (by you, an app or an automation).", Icons.Outlined.FlashlightOn),
+    TriggerInfo("flashlight.off", "Flashlight turns off", "When the torch is switched off.", Icons.Outlined.FlashlightOff),
+    TriggerInfo("device.shake", "Shake the phone", "Shake it firmly a few times.", Icons.Outlined.Vibration),
+    TriggerInfo("device.faceDown", "Phone turned face down", "When you put the phone face down.", Icons.Outlined.FlipToBack),
+    TriggerInfo("device.faceUp", "Phone turned face up", "When you turn it back over.", Icons.Outlined.FlipToFront),
+    TriggerInfo("gesture.drawn", "Gesture drawn", "When you draw one of your saved gestures on the edge handle or the gesture pad.", Icons.Outlined.Gesture, "Record gestures in Settings → Gestures"),
+    TriggerInfo("fingerprint.swipe", "Fingerprint sensor swipe", "A swipe on the fingerprint sensor (only phones whose sensor reports swipes; not in-display ones).", Icons.Outlined.Fingerprint, "Autom8 UI automation"),
+    TriggerInfo("steps.goal", "Step goal reached", "Once a day, when your steps pass a number.", Icons.Outlined.DirectionsWalk, "Physical activity"),
+    TriggerInfo("call.ringing", "Phone ringing", "When a call comes in.", Icons.Outlined.RingVolume, "Phone"),
+    TriggerInfo("call.answered", "Call answered", "When you answer a call.", Icons.Outlined.Call, "Phone"),
+    TriggerInfo("call.ended", "Call ended", "When a call ends (event.missed says if it was missed).", Icons.Outlined.CallEnd, "Phone"),
+    TriggerInfo("device.boot", "Device restarts", "After the phone finishes booting.", Icons.Outlined.RestartAlt),
+    TriggerInfo("notification.received", "Notification arrives", "When an app posts a notification (optionally only one app's, or ones with certain words).", Icons.Outlined.NotificationsActive, "Notification access", group = "Apps & screen"),
+    TriggerInfo("notification.words", "Notification with certain words", "When a notification contains any of your words, e.g. “delivered” or a name. Reply to it with notifications.reply and event.key.", Icons.Outlined.MarkChatUnread, "Notification access", group = "Apps & screen"),
+    TriggerInfo("messages.received", "Message received", "When a new message arrives in an approved conversation.", Icons.Outlined.Forum, "Notification access + approved conversations", group = "Apps & screen"),
+    TriggerInfo("app.foreground", "App opened", "When a chosen app comes to the foreground.", Icons.Outlined.OpenInNew, "Usage access", group = "Apps & screen"),
+    TriggerInfo("app.closed", "App closed", "When you leave an app (optionally a particular one).", Icons.Outlined.ExitToApp, "Usage access", group = "Apps & screen"),
+    TriggerInfo("app.used", "App used for a while", "When a chosen app has been open for a number of minutes in one go.", Icons.Outlined.HourglassTop, "Usage access", group = "Apps & screen"),
+    TriggerInfo("screentime.limit", "Screen time over a limit", "Once a day, when the phone (or one app) has been used for longer than you set.", Icons.Outlined.Timelapse, "Usage access", group = "Apps & screen"),
+    TriggerInfo("clipboard.changed", "Something is copied", "When the clipboard changes (optionally only text containing something).", Icons.Outlined.ContentPaste, "Shizuku", group = "Apps & screen"),
+    TriggerInfo("qr.scanned", "QR code scanned", "When you scan a code with Autom8's scanner (the Scan QR tile, or autom8://scan).", Icons.Outlined.QrCodeScanner, group = "Apps & screen"),
+    TriggerInfo("screen.text", "Text appears on screen", "When some text shows up in any app (or one app), e.g. “Delivered”.", Icons.Outlined.TextFields, "Autom8 UI automation", group = "Apps & screen"),
+    TriggerInfo("voice.command", "Voice command", "When a shortcut (or an assistant) sends Autom8 a command. The words are in event.text.", Icons.Outlined.KeyboardVoice, "an autom8://voice shortcut", group = "Apps & screen"),
+    TriggerInfo("webhook", "Webhook (from the internet)", "When a message is sent to your private ntfy.sh topic, from any website, script, IFTTT or Home Assistant.", Icons.Outlined.Webhook, "Internet", group = "Apps & screen"),
+    TriggerInfo("data.changed", "Shared data changes", "When a shared value in Data is updated.", Icons.Outlined.Storage, group = "Apps & screen"),
+    TriggerInfo("email.received", "New email", "When an email arrives in your inbox (looked for every few minutes). event.from, event.subject, event.text.", Icons.Outlined.Email, "Email set up in Settings → Email", group = "Apps & screen"),
+    TriggerInfo("share.received", "Shared to Autom8", "When you share text, a link or a picture to Autom8 from any app's Share menu. event.text, event.url (the link in it), event.uri (a picture).", Icons.Outlined.Share, group = "Apps & screen"),
+    TriggerInfo("custom", "Custom trigger", "Your own named trigger: another automation fires it with triggers.fire (other apps can too, if you allow it).", Icons.Outlined.Bolt, group = "Basics"),
+)
+/** Triggers that have settings (TriggerSettingsDialog). */
+internal val TriggersWithOptions = setOf("interval", "time.daily", "sun.rise", "sun.set", "calendar.before", "calendar.start", "location.enter", "location.exit", "wifi.connected", "wifi.disconnected",
+    "bluetooth.connected", "bluetooth.disconnected", "nfc.tag", "app.closed", "screen.text", "webhook", "custom",
+    "notification.received", "notification.words", "app.foreground", "app.used", "screentime.limit", "steps.goal", "car.parked", "gesture.drawn", "qr.scanned", "clipboard.changed", "fingerprint.swipe")
+internal fun triggerInfo(canonical: String) = Triggers.firstOrNull { it.canonical == canonical }
+    ?: if (canonical == dev.autom8.runtime.Modules.TRIGGER) TriggerInfo(canonical, "Module", "Shared functions: other automations load it with require. It never runs by itself.", Icons.Outlined.Extension) else TriggerInfo(canonical, canonical, "", Icons.Outlined.Bolt)
+internal fun triggerLabel(s: String) = triggerInfo(s).label
+
+// ---------------------------------------------------------------- Components
+
+@Composable internal fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+        action?.let { TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(it) } }
+    }
+}
+
+/** Legacy alias kept for older call sites. */
+@Composable internal fun Section(title: String, action: String? = null, onClick: () -> Unit = {}) = SectionHeader(title, action = action, onAction = onClick)
+
+@Composable internal fun IconBadge(icon: ImageVector, tint: Color, size: Int = 40) {
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape((size / 3.2).dp)).background(tint.copy(alpha = .16f)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size((size * .55).dp))
+    }
+}
+
+/** A single list row inside a grouped card: icon, title, subtitle and an optional trailing slot. */
+@Composable internal fun ListRow(
+    title: String, subtitle: String? = null, icon: ImageVector? = null, tint: Color = MaterialTheme.colorScheme.primary,
+    onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        icon?.let { IconBadge(it, tint, 36); Spacer(Modifier.width(14.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
+        else if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Groups rows into one rounded surface, iOS/Material settings style. */
+@Composable internal fun RowGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(content = content)
+    }
+}
+@Composable internal fun RowDivider() = HorizontalDivider(Modifier.padding(start = 66.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+
+@Composable internal fun StatusPill(text: String, target: Color, modifier: Modifier = Modifier) {
+    val color by androidx.compose.animation.animateColorAsState(target, label = "pill")
+    Row(modifier.clip(CircleShape).background(color.copy(alpha = .14f)).padding(horizontal = 8.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(5.dp))
+        Text(text, style = MaterialTheme.typography.labelSmall, color = color)
+    }
+}
+
+@Composable internal fun runColor(state: String): Color = when (state) {
+    "succeeded" -> Color(0xFF3FAF6C)
+    "failed" -> MaterialTheme.colorScheme.error
+    "running", "queued" -> MaterialTheme.colorScheme.primary
+    "cancelled", "interrupted" -> Color(0xFFD99A2B)
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+internal fun runLabel(state: String) = state.replaceFirstChar { it.uppercase() }
+
+@Composable internal fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
+    Column(modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        IconBadge(icon, MaterialTheme.colorScheme.primary, 64)
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp), textAlign = TextAlign.Center)
+        Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        action?.let { FilledTonalButton(onClick = onAction, modifier = Modifier.padding(top = 16.dp)) { Text(it) } }
+    }
+}
+
+/** Hint shown above content; tinted, with an optional action. */
+@Composable internal fun Callout(text: String, modifier: Modifier = Modifier, icon: ImageVector = Icons.Outlined.Info, color: Color = MaterialTheme.colorScheme.primary, action: String? = null, onAction: () -> Unit = {}) {
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, color = color.copy(alpha = .10f)) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+            action?.let { TextButton(onClick = onAction) { Text(it) } }
+        }
+    }
+}
+
+/** Card used for "pick one of these" choices in creation sheets. */
+@Composable internal fun ActionCard(title: String, body: String, icon: ImageVector, tint: Color = MaterialTheme.colorScheme.primary, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).pressScale(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(icon, tint)
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+            }
+            Icon(Icons.Outlined.ChevronRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Compact tab strip used for sub-sections inside a destination. */
+@Composable internal fun SubTabs(tabs: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    PrimaryScrollableTabRow(selectedTabIndex = selected, edgePadding = 16.dp, containerColor = Color.Transparent, divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f)) }) {
+        tabs.forEachIndexed { i, label -> Tab(selected = selected == i, onClick = { onSelect(i) }, text = { Text(label) }) }
+    }
+}
+
+/** A labelled dropdown chooser. */
+@Composable internal fun Choice(label: String, value: String, options: List<Pair<String, String>>, onChoose: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        OutlinedCard(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(options.find { it.first == value }?.second ?: value.ifBlank { "Choose…" }, maxLines = 2, style = MaterialTheme.typography.bodyMedium)
+                }
+                Icon(Icons.Outlined.ExpandMore, null)
+            }
+        }
+        AppMenu(expanded, { expanded = false }) { options.forEach { (id, title) -> AppMenuItem(title, null, onClick = { onChoose(id); expanded = false }, selected = id == value) } }
+    }
+}
+
+/** Two-line text pair used in confirmation dialogs. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun ConfirmDialog(title: String, body: String, confirm: String, destructive: Boolean = true, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val accent = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    AppDialog(onDismissRequest = onDismiss, accent = accent, icon = { Icon(if (destructive) Icons.Outlined.DeleteOutline else Icons.Outlined.HelpOutline, null) }, title = { Text(title) }, text = { Text(body) },
+        confirmButton = { Button(onClick = onConfirm, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = if (destructive) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary)) { Text(confirm) } },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+// ---------------------------------------------------------------- Dialogs and sheets
+
+/**
+ * App-wide dialog. Same parameters as Material's AlertDialog, so every popup shares one look:
+ * rounded tonal surface, optional tinted icon, scrollable body and right-aligned actions.
+ */
+@Composable internal fun AppDialog(
+    onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null, icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null, accent: Color = MaterialTheme.colorScheme.primary
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        val shape = RoundedCornerShape(28.dp)
+        Surface(modifier.fillMaxWidth(.92f).widthIn(max = 560.dp).imePadding().shadow(24.dp, shape, ambientColor = accent.copy(alpha = .25f), spotColor = accent.copy(alpha = .25f)),
+            shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))) {
+            // A soft wash of the accent colour behind the header, like the app's cards and banners.
+            Box(Modifier.background(Brush.verticalGradient(listOf(accent.copy(alpha = .10f), Color.Transparent), endY = 420f))) {
+                Column(Modifier.padding(top = 24.dp, bottom = 14.dp)) {
+                    icon?.let { Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(17.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .26f), accent.copy(alpha = .12f)))), contentAlignment = Alignment.Center) {
+                            CompositionLocalProvider(LocalContentColor provides accent) { it() } } } }
+                    title?.let { Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp).align(if (icon != null) Alignment.CenterHorizontally else Alignment.Start)) { ProvideTextStyle(MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold, textAlign = if (icon != null) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start)) { it() } } }
+                    text?.let { Box(Modifier.weight(1f, fill = false).padding(horizontal = 24.dp)) { ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) { it() } } }
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)) { dismissButton?.invoke(); Spacer(Modifier.width(8.dp)); confirmButton() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Bottom sheet used for editing: coloured header with icon, scrollable body, sticky actions.
+ * Works with the keyboard and in landscape, where a centred dialog would be cramped.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun EditSheet(
+    title: String, onDismiss: () -> Unit, icon: ImageVector? = null, color: Color = MaterialTheme.colorScheme.primary, subtitle: String? = null,
+    primary: String = "Apply", onPrimary: (() -> Unit)? = null, secondary: (@Composable RowScope.() -> Unit)? = null, error: String? = null, dismissLabel: String = "Cancel",
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = color.copy(alpha = .6f)) }) {
+        Column(Modifier.fillMaxWidth().widthIn(max = 720.dp).align(Alignment.CenterHorizontally).imePadding()) {
+            Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                icon?.let { IconBadge(it, color, 44); Spacer(Modifier.width(14.dp)) }
+                Column(Modifier.weight(1f)) {
+                    subtitle?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.SemiBold) }
+                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            HorizontalDivider(color = color.copy(alpha = .25f))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+            error?.let { Callout(it, Modifier.padding(horizontal = 20.dp), icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).navigationBarsPadding(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                secondary?.invoke(this)
+                Spacer(Modifier.weight(1f))
+                OutlinedButton(onClick = onDismiss) { Text(dismissLabel) }
+                if (onPrimary != null) Button(onClick = onPrimary, colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = if (color.luminanceValue() > .5f) Color.Black else Color.White)) { Text(primary) }
+            }
+        }
+    }
+}
+private fun Color.luminanceValue() = .299f * red + .587f * green + .114f * blue
+
+/** A labelled group inside an edit sheet. */
+@Composable internal fun FieldGroup(label: String, hint: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        content()
+    }
+}
+
+/** Long-press menu entry. */
+internal data class MenuAction(val label: String, val icon: ImageVector, val destructive: Boolean = false, val enabled: Boolean = true, val onClick: () -> Unit)
+
+/** The app's dropdown container: rounded, tonal, with a hairline border and soft shadow (every menu uses it). */
+@Composable internal fun AppMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(expanded, onDismiss, modifier.widthIn(min = 220.dp).padding(horizontal = 6.dp), shape = RoundedCornerShape(22.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = 4.dp, shadowElevation = 12.dp, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f)), content = content)
+}
+
+/** One row of an [AppMenu]: a small tinted icon badge (like the cards), label and optional hint. */
+@Composable internal fun AppMenuItem(label: String, icon: ImageVector?, onClick: () -> Unit, tint: Color = MaterialTheme.colorScheme.primary, destructive: Boolean = false, enabled: Boolean = true, hint: String? = null, selected: Boolean = false) {
+    val color = if (destructive) MaterialTheme.colorScheme.error else tint
+    DropdownMenuItem(
+        text = { Column { Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified)
+            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
+        onClick = onClick, enabled = enabled,
+        leadingIcon = icon?.let { { Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = if (enabled) .14f else .06f)), contentAlignment = Alignment.Center) { Icon(it, null, tint = color.copy(alpha = if (enabled) 1f else .4f), modifier = Modifier.size(18.dp)) } } },
+        trailingIcon = if (selected) ({ Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }) else null,
+        modifier = Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(14.dp)),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp))
+}
+
+/** A dropdown of MenuActions, used by long-press and ⋮ buttons alike. */
+@Composable internal fun ActionMenu(expanded: Boolean, onDismiss: () -> Unit, actions: List<MenuAction>, title: String? = null) {
+    AppMenu(expanded, onDismiss) {
+        title?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp)) }
+        actions.forEach { a ->
+            if (a.label == "-") HorizontalDivider(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+            else AppMenuItem(a.label, a.icon, onClick = { onDismiss(); a.onClick() }, destructive = a.destructive, enabled = a.enabled)
+        }
+    }
+}
+internal val MenuDivider = MenuAction("-", Icons.Outlined.Remove) {}
+
+// ---------------------------------------------------------------- Motion
+
+/** Springy shrink while pressed. Observes touches without consuming them, so clicks and long-presses still work. */
+internal fun Modifier.pressScale(pressed: Float = .97f): Modifier = composed {
+    var down by remember { mutableStateOf(false) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (down) pressed else 1f, androidx.compose.animation.core.spring(dampingRatio = .55f, stiffness = 600f), label = "press")
+    this.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            down = true
+            waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            down = false
+        }
+    }.graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
+/** Standard enter/exit used for banners and callouts that come and go. */
+internal val AppearEnter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.expandVertically(androidx.compose.animation.core.spring(stiffness = 500f))
+internal val AppearExit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(200))
+
+
+/** Shown where it matters when a cloud AI provider is refusing requests (spending cap, billing, quota): otherwise things just seem to get worse for no reason. */
+@Composable internal fun AiProblemBanner(app: dev.autom8.Autom8App, modifier: Modifier = Modifier) {
+    val problem = remember { mutableStateOf(dev.autom8.ai.AiClient.problem(app)) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(5000); problem.value = dev.autom8.ai.AiClient.problem(app) } }
+    val p = problem.value ?: return
+    Callout(p.second, modifier, icon = Icons.Outlined.Warning, color = MaterialTheme.colorScheme.error, action = if (p.third != null) "Fix it" else null) {
+        p.third?.let { runCatching { app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+}

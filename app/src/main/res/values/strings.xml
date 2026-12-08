@@ -1,0 +1,2 @@
+<resources><string name="accessibility_description">Allows automations you explicitly grant UI control to inspect visible text, click controls and perform navigation gestures. Enable only if you want to automate other apps.</string>    <string name="widget_run_about">Run your automations with a tap</string>
+</resources>
