@@ -615,7 +615,7 @@ internal val DocTopics: List<DocTopic> = listOf(
     DocTopic("limits", "Features", "Conditions, budgets & tiles", "Only run when…, AI spending limits, Insights and Quick Settings tiles", Icons.Outlined.Rule, Accent.Logic, listOf(
         p("**Only when…** (automation settings): conditions every automatic run must meet: time of day, days, a named Wi-Fi, mobile data, no internet, charging, battery above / below, screen on, headphones, VPN, ringer mode, Do Not Disturb, or a shared value. Choose whether all or any must match, or reverse one. When they aren't met the run quietly doesn't happen."),
         p("**AI budget** (automation settings): a daily and / or monthly limit in dollars. Over it, the automation carries on with free models (on device, or your Gemini app), or its AI steps stop, your choice. Costs are estimated from list prices."),
-        p("**Insights** (Activity → Insights): runs, success rate, a runs-per-day chart, average time, the most common error and AI cost, overall and per automation, for today, 7 or 30 days."),
+        p("**Insights** (Activity → Insights): runs, success rate, a runs-per-day chart, average time and the most common error, overall and per automation, for today, 7 or 30 days."),
         p("**Quick Settings tiles**: pick a tile (1–5) in an automation's settings; tapping it in the pull-down panel runs the automation, or switches it on and off."),
     ), related = listOf("phone")),
 

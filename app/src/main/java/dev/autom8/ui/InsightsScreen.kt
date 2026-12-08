@@ -27,16 +27,13 @@ import dev.autom8.ai.Spend
 import dev.autom8.data.Automation
 import dev.autom8.data.Database
 
-/** How automations are doing: runs, success rate, time, data and AI cost, for everything and per automation. */
+/** How automations are doing: runs, success rate and time, for everything and per automation. */
 @Composable internal fun InsightsScreen(modifier: Modifier, app: Autom8App, flows: List<Automation>, revision: Int, onOpenAutomation: (Automation) -> Unit) {
     var days by remember { mutableIntStateOf(7) }
     val since = System.currentTimeMillis() - days * 86_400_000L
     val stats = remember(days, revision) { app.db.runStats(since) }
     val perDay = remember(days, revision) { app.db.runsPerDay(since) }
-    val spend = remember(days, revision) { Spend.owners(app, days).toMap() }
-    val names = flows.associate { it.id to it.name } + mapOf(Spend.APP to "Autom8 itself", dev.autom8.ai.GeminiApp.RUNS to "Autom8 itself")
     val total = stats.fold(Database.RunStat("", "", 0, 0, 0, 0, 0, 0, 0)) { a, s -> a.copy(runs = a.runs + s.runs, succeeded = a.succeeded + s.succeeded, failed = a.failed + s.failed, cancelled = a.cancelled + s.cancelled, skipped = a.skipped + s.skipped) }
-    val cost = spend.values.sumOf { it.usd }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -48,21 +45,10 @@ import dev.autom8.data.Database
                 Stat(Modifier.weight(1f), "Runs", total.runs.toString(), Icons.Outlined.PlayCircleOutline, Accent.Trigger)
                 val rate = if (total.succeeded + total.failed == 0) "–" else "${total.succeeded * 100 / (total.succeeded + total.failed)}%"
                 Stat(Modifier.weight(1f), "Succeeded", rate, Icons.Outlined.CheckCircleOutline, runColor("succeeded"))
-                Stat(Modifier.weight(1f), "AI cost", Spend.usd(cost), Icons.Outlined.Payments, Accent.Ai)
+                Stat(Modifier.weight(1f), "Failed", total.failed.toString(), Icons.Outlined.ErrorOutline, runColor("failed"))
             }
         }
         if (perDay.size > 1) item { RunsChart(perDay) }
-        if (spend.isNotEmpty()) item {
-            SectionHeader("AI spending")
-            RowGroup {
-                spend.entries.sortedByDescending { it.value.usd }.take(8).forEachIndexed { i, (owner, t) ->
-                    if (i > 0) RowDivider()
-                    ListRow(names[owner] ?: "Deleted automation", "${t.calls} calls · ${tokens(t.input + t.output)} tokens", if (owner == Spend.APP) Icons.Outlined.AutoAwesome else Icons.Outlined.AccountTree, Accent.Ai,
-                        onClick = flows.find { it.id == owner }?.let { a -> { onOpenAutomation(a) } }, trailing = { Text(Spend.usd(t.usd), fontWeight = FontWeight.SemiBold) })
-                }
-            }
-            Text("Estimated from list prices. On-device models and the Gemini app are free. Set budgets per automation in its settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-        }
         if (stats.isEmpty()) item { EmptyState(Icons.Outlined.Insights, "Nothing ran yet", "Insights appear once automations have run.") }
         else {
             item { SectionHeader("Automations") }
@@ -76,7 +62,7 @@ import dev.autom8.data.Database
                             if (done > 0) StatusPill("${s.succeeded * 100 / done}% ok", if (s.failed == 0) runColor("succeeded") else if (s.failed * 3 > done) runColor("failed") else Accent.Trigger)
                         }
                         Text(listOfNotNull("${s.runs} runs", if (s.failed > 0) "${s.failed} failed" else null, if (s.skipped > 0) "${s.skipped} skipped" else null,
-                            if (s.avgMs > 0) "avg ${duration(s.avgMs)}" else null, spend[s.automationId]?.takeIf { it.calls > 0 }?.let { "AI ${Spend.usd(it.usd)}" }, "last ${relativeTime(s.last)}").joinToString(" · "),
+                            if (s.avgMs > 0) "avg ${duration(s.avgMs)}" else null, "last ${relativeTime(s.last)}").joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (done > 0) Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(runColor("failed").copy(alpha = .35f))) {
                             Box(Modifier.fillMaxWidth(s.succeeded.toFloat() / done).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(runColor("succeeded")))
