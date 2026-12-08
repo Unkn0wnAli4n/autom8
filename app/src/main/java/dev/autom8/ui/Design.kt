@@ -215,6 +215,8 @@ internal val Triggers = listOf(
     TriggerInfo("screen.off", "Screen turns off", "When the display turns off.", Icons.Outlined.DarkMode),
     TriggerInfo("flashlight.on", "Flashlight turns on", "When the torch is switched on (by you, an app or an automation).", Icons.Outlined.FlashlightOn),
     TriggerInfo("flashlight.off", "Flashlight turns off", "When the torch is switched off.", Icons.Outlined.FlashlightOff),
+    TriggerInfo("camera.inUse", "Camera in use", "When any app starts using a camera (including face unlock).", Icons.Outlined.Videocam),
+    TriggerInfo("camera.released", "Camera released", "When no app is using a camera any more.", Icons.Outlined.VideocamOff),
     TriggerInfo("device.shake", "Shake the phone", "Shake it firmly a few times.", Icons.Outlined.Vibration),
     TriggerInfo("device.faceDown", "Phone turned face down", "When you put the phone face down.", Icons.Outlined.FlipToBack),
     TriggerInfo("device.faceUp", "Phone turned face up", "When you turn it back over.", Icons.Outlined.FlipToFront),

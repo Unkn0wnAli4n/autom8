@@ -217,11 +217,31 @@ object PhoneFeatures {
         }.onFailure { torchWatched = false }
     }
 
+    /** Whether any app has a camera open right now. */
+    val cameraInUse: Boolean get() = camerasOpen.isNotEmpty()
+    private val camerasOpen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var cameraWatched = false
+    /** Follows every camera (no camera permission needed) for device.state().cameraInUse and the Camera in use / Camera released triggers. */
+    fun watchCamera(context: Context) {
+        if (cameraWatched) return; cameraWatched = true
+        runCatching {
+            val app = context.applicationContext
+            app.getSystemService(CameraManager::class.java).registerAvailabilityCallback(object : CameraManager.AvailabilityCallback() {
+                private fun changed(was: Boolean, camera: String) {
+                    val now = cameraInUse
+                    if (now != was) runCatching { dev.autom8.runtime.Scheduler.dispatch(app, if (now) "camera.inUse" else "camera.released", mapOf("inUse" to now, "camera" to camera)) }
+                }
+                override fun onCameraUnavailable(cameraId: String) { val was = cameraInUse; camerasOpen.add(cameraId); changed(was, cameraId) }
+                override fun onCameraAvailable(cameraId: String) { val was = cameraInUse; camerasOpen.remove(cameraId); changed(was, cameraId) }
+            }, main)
+        }.onFailure { cameraWatched = false }
+    }
+
     private fun global(context: Context, key: String, d: Int = 0) = runCatching { android.provider.Settings.Global.getInt(context.contentResolver, key, d) }.getOrDefault(d)
     private fun system(context: Context, key: String, d: Int = 0) = runCatching { android.provider.Settings.System.getInt(context.contentResolver, key, d) }.getOrDefault(d)
 
     fun state(context: Context): Map<String, Any?> {
-        watchTorch(context)
+        watchTorch(context); watchCamera(context)
         val pm = context.getSystemService(PowerManager::class.java); val km = context.getSystemService(KeyguardManager::class.java)
         val am = context.getSystemService(AudioManager::class.java); val nm = context.getSystemService(NotificationManager::class.java)
         val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
@@ -239,7 +259,7 @@ object PhoneFeatures {
             "orientation" to if (context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) "landscape" else "portrait",
             "thermal" to if (Build.VERSION.SDK_INT >= 29) pm.currentThermalStatus else null, "model" to Build.MODEL, "android" to Build.VERSION.RELEASE,
             // Switches
-            "flashlight" to torchOn,
+            "flashlight" to torchOn, "cameraInUse" to cameraInUse,
             "wifi" to (wifi?.isWifiEnabled == true), "wifiConnected" to (caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true), "wifiName" to dev.autom8.runtime.RuntimeService.currentSsid,
             "bluetooth" to runCatching { bluetooth?.isEnabled == true }.getOrDefault(false),
             "bluetoothAudio" to outputs.any { it == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET || it == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO },

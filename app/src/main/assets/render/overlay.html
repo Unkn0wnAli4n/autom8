@@ -234,7 +234,9 @@ function step(){
   g.globalAlpha = 1; parts = next;
   requestAnimationFrame(step);
 }
-addEventListener('resize', size); size(); requestAnimationFrame(step);
+// A small fixed overlay (area = "camera") stays up for hours, so it doesn't run the 60-a-second effects loop.
+const still = (() => { try { return !!JSON.parse(bridge ? bridge.config() : '{}').still } catch (e) { return false } })();
+addEventListener('resize', size); size(); if (!still) requestAnimationFrame(step);
 // Taps reach Lua as {type="tap", data={x, y}} when the overlay takes touches.
 addEventListener('click', e => { if (e.target.id !== 'close') autom8.send('tap', {x:e.clientX, y:e.clientY}); });
 const cfg = JSON.parse(bridge ? bridge.config() : '{}');

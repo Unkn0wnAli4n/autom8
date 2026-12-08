@@ -33,7 +33,7 @@ class Autom8App: Application(), androidx.appfunctions.service.AppFunctionConfigu
         // Questions from a run that didn't survive (the app was closed) can't be answered any more.
         runCatching {getSystemService(android.app.NotificationManager::class.java).let {nm->nm.activeNotifications.filter {it.notification.channelId==dev.autom8.system.InputRequests.CHANNEL || it.notification.channelId=="agent"}.forEach {n->nm.cancel(n.tag,n.id)}}}
         dev.autom8.system.NotificationActions.init(this)
-        dev.autom8.system.PhoneFeatures.watchTorch(this)
+        dev.autom8.system.PhoneFeatures.watchTorch(this); dev.autom8.system.PhoneFeatures.watchCamera(this)
         runCatching {dev.autom8.system.Updater.started(this)}
         // UI automation: reconnect it if Android left it switched on but disconnected (after the app was fully closed).
         dev.autom8.system.ScreenAdapter.appContext=this

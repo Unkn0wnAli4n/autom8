@@ -27,7 +27,7 @@ object AutomationComposer {
         "call.ended" to "missed (boolean)", "app.foreground" to "app, package", "app.closed" to "app, package", "app.used" to "app, package, minutes", "voice.command" to "text, source",
         "webhook" to "text, title, topic", "custom" to "name, data", "nfc.tag" to "tag", "screen.text" to "text, package", "calendar.before" to "title, start (ms), event", "calendar.start" to "title, start (ms), event",
         "time.daily" to "time", "interval" to "every (minutes)", "data.changed" to "key, origin", "gesture.drawn" to "gesture (its name), score", "clipboard.changed" to "text", "qr.scanned" to "text", "share.received" to "text, url, subject, uri, type, from", "email.received" to "id, from, fromAddress, subject, text, time",
-        "steps.goal" to "steps, goal", "screentime.limit" to "minutes, limit, app (if it's for one app)", "car.parked" to "lat, lon, device", "flashlight.on" to "on", "flashlight.off" to "on",
+        "steps.goal" to "steps, goal", "screentime.limit" to "minutes, limit, app (if it's for one app)", "car.parked" to "lat, lon, device", "flashlight.on" to "on", "flashlight.off" to "on", "camera.inUse" to "inUse, camera", "camera.released" to "inUse, camera",
         "notification.words" to "app, package, title, text, key, canReply, word (the one that matched)")
 
     private const val OPTIONS = """Trigger settings ("options"), only for these triggers (others: {}):
