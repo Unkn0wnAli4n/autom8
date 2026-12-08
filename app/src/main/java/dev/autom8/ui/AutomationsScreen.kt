@@ -330,15 +330,15 @@ internal val EngineTriggers = Triggers.map { it.canonical }.toSet() - setOf("man
 }
 
 /** Choose an existing group, make a new one, or remove the automation from its group. */
-@Composable internal fun GroupPicker(groups: List<String>, current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+@Composable internal fun GroupPicker(groups: List<String>, current: String, onDismiss: () -> Unit, noun: String = "group", about: String = "Groups bundle related automations so you can collapse them and turn them all on or off together.", example: String = "e.g. Home, Work, Messages", onPick: (String) -> Unit) {
     var newName by remember { mutableStateOf("") }
-    EditSheet("Group", onDismiss, Icons.Outlined.Folder, MaterialTheme.colorScheme.primary, "Organise", primary = "Create & move", onPrimary = if (newName.isBlank()) null else ({ onPick(newName.trim()) })) {
-        Text("Groups bundle related automations so you can collapse them and turn them all on or off together.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    EditSheet(noun.replaceFirstChar { it.uppercase() }, onDismiss, Icons.Outlined.Folder, MaterialTheme.colorScheme.primary, "Organise", primary = "Create & move", onPrimary = if (newName.isBlank()) null else ({ onPick(newName.trim()) })) {
+        Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (groups.isNotEmpty() || current.isNotEmpty()) RowGroup {
-            groups.forEachIndexed { i, g -> if (i > 0) RowDivider(); ListRow(g, if (g == current) "Current group" else null, Icons.Outlined.Folder, onClick = { onPick(g) }, trailing = { if (g == current) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }) }
-            if (current.isNotEmpty()) { RowDivider(); ListRow("No group", "Remove from “$current”", Icons.Outlined.FolderOff, onClick = { onPick("") }) }
+            groups.forEachIndexed { i, g -> if (i > 0) RowDivider(); ListRow(g, if (g == current) "Current $noun" else null, Icons.Outlined.Folder, onClick = { onPick(g) }, trailing = { if (g == current) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }) }
+            if (current.isNotEmpty()) { RowDivider(); ListRow("No $noun", "Remove from “$current”", Icons.Outlined.FolderOff, onClick = { onPick("") }) }
         }
-        OutlinedTextField(newName, { newName = it.take(60) }, label = { Text("New group") }, placeholder = { Text("e.g. Home, Work, Messages") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(newName, { newName = it.take(60) }, label = { Text("New $noun") }, placeholder = { Text(example) }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
 }
 

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
@@ -53,11 +54,17 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
 @Composable internal fun AssetsTab(modifier: Modifier, app: Autom8App, onMessage: (String) -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     var kind by rememberSaveable { mutableStateOf("all") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by remember { mutableStateOf(app.db.get("settings", "assets.sort") as? String ?: "name") }
+    var collapsed by remember { mutableStateOf((app.db.get("settings", "assets.collapsed") as? List<*>).orEmpty().map { it.toString() }.toSet()) }
     var open by remember { mutableStateOf<Asset?>(null) }
     var cloning by remember { mutableStateOf<Asset?>(null) }
+    var moving by remember { mutableStateOf<Asset?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val assets = remember(tick) { app.assets.all() }
+    val folders = remember(assets) { assets.map { it.folder }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() } }
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         busy = true
@@ -69,23 +76,86 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
         }
     }
     val kinds = listOf("all" to "All", "image" to "Images", "audio" to "Sounds", "text" to "Text", "video" to "Video", "document" to "Documents", "file" to "Other").filter { (k, _) -> k == "all" || assets.any { it.kind == k } }
-    val shown = assets.filter { kind == "all" || it.kind == kind }
+    val shown = assets.filter { (kind == "all" || it.kind == kind) && (query.isBlank() || it.name.contains(query.trim(), true) || it.fileName.contains(query.trim(), true) || it.description.contains(query.trim(), true)) }.let { list ->
+        when (sort) { "newest" -> list.sortedByDescending { it.created }; "largest" -> list.sortedByDescending { it.size }; "kind" -> list.sortedWith(compareBy({ it.kind }, { it.name.lowercase() })); else -> list }
+    }
+    // Folders first (A–Z), then whatever isn't in one.
+    val sections = shown.groupBy { it.folder }.toSortedMap(compareBy<String> { it.isEmpty() }.thenBy { it.lowercase() })
+    val unfiled = assets.filter { it.folder.isEmpty() }
     LazyVerticalGrid(GridCells.Adaptive(150.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Callout("Import sounds, images, text, video and documents; they are linked where they are in phone storage, not copied. Then use them in automations as assets.Name: play sounds, show pictures, clone voices, give AI a persona, share files and more.")
+                if (assets.size < 4) Callout("Import sounds, images, text, video and documents; they are linked where they are in phone storage, not copied. Then use them in automations as assets.Name: play sounds, show pictures, clone voices, give AI a persona, share files and more.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton(onClick = { import.launch(arrayOf("*/*")) }, enabled = !busy) { if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(6.dp)); Text("Import files") }
                     OutlinedButton(onClick = { cloning = Asset("", "", "audio", "", 0, "", 0) }) { Icon(Icons.Outlined.RecordVoiceOver, null); Spacer(Modifier.width(6.dp)); Text("Clone a voice") }
+                    Spacer(Modifier.weight(1f))
+                    if (assets.size > 1) AssetSort(sort) { sort = it; app.db.set("settings", "assets.sort", it) }
                 }
+                if (assets.size >= 6) OutlinedTextField(query, { query = it }, placeholder = { Text("Search assets") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } })
                 if (kinds.size > 2) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { (k, l) -> FilterChip(kind == k, { kind = k }, label = { Text(l) }) } }
+                // Only offered while it would help: a pile of loose files of more than one kind.
+                if (folders.isEmpty() && unfiled.size >= 6 && unfiled.map { it.kind }.distinct().size > 1) Callout("Tidy these into folders by type: Images, Sounds, Text and so on. Scripts keep working; assets.Name doesn't change.", icon = Icons.Outlined.CreateNewFolder, action = "Sort into folders") {
+                    unfiled.forEach { app.assets.move(it.id, kindFolder(it.kind)) }; tick++; onMessage("Sorted ${unfiled.size} assets into folders")
+                }
             }
         }
-        if (assets.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { EmptyState(Icons.Outlined.PermMedia, "No assets yet", "Import a sound to play when your charger connects, a picture for notifications, or a text file with an AI persona.") }
-        items(shown, key = { it.id }) { a -> AssetTile(app, a, Modifier.animateItem(), onOpen = { open = a }, onClone = { cloning = a }, onDeleted = { app.assets.delete(a.id); app.refreshRegistry(); tick++ }, onMessage = onMessage) }
+        if (assets.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyState(Icons.Outlined.PermMedia, "No assets yet", "Import a sound to play when your charger connects, a picture for notifications, or a text file with an AI persona.") }
+        else if (shown.isEmpty()) item(key = "nomatch", span = { GridItemSpan(maxLineSpan) }) { EmptyState(Icons.Outlined.SearchOff, "Nothing matches", "Try another name or type.") }
+        sections.forEach { (folder, members) ->
+            val hidden = folder in collapsed && query.isBlank()
+            if (folders.isNotEmpty()) item(key = "folder:$folder", span = { GridItemSpan(maxLineSpan) }) {
+                FolderHeader(folder, members, hidden, Modifier.animateItem(),
+                    onToggle = { collapsed = if (folder in collapsed) collapsed - folder else collapsed + folder; app.db.set("settings", "assets.collapsed", collapsed.toList()) },
+                    onRename = { renaming = folder })
+            }
+            if (!hidden) items(members, key = { it.id }) { a -> AssetTile(app, a, Modifier.animateItem(), onOpen = { open = a }, onClone = { cloning = a }, onMove = { moving = a }, onDeleted = { app.assets.delete(a.id); app.refreshRegistry(); tick++ }, onMessage = onMessage) }
+        }
     }
     open?.let { a -> AssetSheet(app, a, onDismiss = { open = null; tick++ }, onClone = { open = null; cloning = a }, onMessage = onMessage) }
     cloning?.let { a -> VoiceCloneSheet(app, a.takeIf { it.id.isNotEmpty() }, onDismiss = { cloning = null; tick++ }, onMessage = onMessage) }
+    moving?.let { a ->
+        GroupPicker(folders, a.folder, onDismiss = { moving = null }, noun = "folder", about = "Folders keep the Assets page tidy. Moving an asset doesn't change its name, so scripts that use assets.${a.name} keep working.", example = "e.g. Sounds, Wallpapers, Personas") { f -> app.assets.move(a.id, f); moving = null; tick++ }
+    }
+    renaming?.let { f ->
+        var text by remember(f) { mutableStateOf(f) }
+        AppDialog(onDismissRequest = { renaming = null }, icon = { Icon(Icons.Outlined.Folder, null) }, title = { Text("Rename folder") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { OutlinedTextField(text, { text = it.take(40) }, singleLine = true, label = { Text("Folder name") }); Text("Leave it empty to take these assets out of the folder. Nothing is deleted.", style = MaterialTheme.typography.bodySmall) } },
+            confirmButton = { TextButton(onClick = { app.assets.renameFolder(f, text); if (f in collapsed) { collapsed = collapsed - f + listOfNotNull(text.trim().takeIf { it.isNotEmpty() }); app.db.set("settings", "assets.collapsed", collapsed.toList()) }; renaming = null; tick++ }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } })
+    }
+}
+
+private fun kindFolder(kind: String) = when (kind) { "image" -> "Images"; "audio" -> "Sounds"; "video" -> "Videos"; "text" -> "Text"; "document" -> "Documents"; else -> "Other files" }
+
+@Composable private fun AssetSort(sort: String, onSort: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilledTonalIconButton(onClick = { open = true }) { Icon(Icons.Outlined.Sort, "Sort assets") }
+        AppMenu(open, { open = false }) {
+            listOf(Triple("name", "Name", Icons.Outlined.SortByAlpha), Triple("newest", "Newest first", Icons.Outlined.Schedule), Triple("largest", "Largest first", Icons.Outlined.Storage), Triple("kind", "Type", Icons.Outlined.Category)).forEach { (id, l, i) ->
+                AppMenuItem(l, i, onClick = { onSort(id); open = false }, selected = sort == id) }
+        }
+    }
+}
+
+/** A folder's name, how much is in it, and a chevron to fold it away. "" is everything not in a folder. */
+@Composable private fun FolderHeader(folder: String, members: List<Asset>, collapsed: Boolean, modifier: Modifier, onToggle: () -> Unit, onRename: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val rotation by androidx.compose.animation.core.animateFloatAsState(if (collapsed) -90f else 0f, label = "chevron")
+    Row(modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).combinedClickable(onClick = onToggle, onLongClick = { if (folder.isNotEmpty()) menu = true }).padding(top = 8.dp, bottom = 2.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.ExpandMore, if (collapsed) "Expand ${folder.ifEmpty { "Not in a folder" }}" else "Collapse ${folder.ifEmpty { "Not in a folder" }}", Modifier.size(20.dp).graphicsLayer { rotationZ = rotation }, tint = MaterialTheme.colorScheme.primary)
+        Icon(if (folder.isEmpty()) Icons.Outlined.Inbox else Icons.Outlined.Folder, null, Modifier.padding(start = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(folder.ifEmpty { "Not in a folder" }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false))
+            Text("  ${members.size} · ${sizeLabel(members.sumOf { it.size })}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        if (folder.isNotEmpty()) Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.MoreVert, "Options for folder $folder", Modifier.size(20.dp)) }
+            ActionMenu(menu, { menu = false }, listOf(MenuAction("Rename or remove folder", Icons.Outlined.DriveFileRenameOutline, onClick = onRename)))
+        }
+    }
 }
 
 @Composable private fun Thumbnail(app: Autom8App, a: Asset, modifier: Modifier, size: Int = 320) {
@@ -103,7 +173,7 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
     }
 }
 
-@Composable private fun AssetTile(app: Autom8App, a: Asset, modifier: Modifier, onOpen: () -> Unit, onClone: () -> Unit, onDeleted: () -> Unit, onMessage: (String) -> Unit) {
+@Composable private fun AssetTile(app: Autom8App, a: Asset, modifier: Modifier, onOpen: () -> Unit, onClone: () -> Unit, onMove: () -> Unit, onDeleted: () -> Unit, onMessage: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -122,6 +192,7 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
             MenuAction("Open", Icons.Outlined.OpenInFull, onClick = onOpen),
             MenuAction("Copy Lua reference", Icons.Outlined.ContentCopy) { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("asset", "assets.${a.name}")); onMessage("Copied assets.${a.name}") },
             if (a.kind == "audio") MenuAction("Clone this voice", Icons.Outlined.RecordVoiceOver, onClick = onClone) else null,
+            MenuAction(if (a.folder.isEmpty()) "Add to folder…" else "Move to folder…", Icons.Outlined.DriveFileMove, onClick = onMove),
             MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = true },
         ))
     }

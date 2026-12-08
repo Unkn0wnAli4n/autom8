@@ -8,13 +8,13 @@ import java.io.File
 import java.util.UUID
 
 /** A file the user imported (or an automation created) that automations can use: sounds, images, text, video, documents. */
-data class Asset(val id: String, val name: String, val kind: String, val mime: String, val size: Long, val fileName: String, val created: Long, val description: String = "", val source: String = "imported", val uri: String = "") {
+data class Asset(val id: String, val name: String, val kind: String, val mime: String, val size: Long, val fileName: String, val created: Long, val description: String = "", val source: String = "imported", val uri: String = "", val folder: String = "") {
     /** Linked assets read a file in phone storage in place; nothing is copied into the app. */
     val linked get() = uri.isNotEmpty()
-    fun toJson() = JSONObject().put("id", id).put("name", name).put("kind", kind).put("mime", mime).put("size", size).put("fileName", fileName).put("created", created).put("description", description).put("source", source).apply { if (uri.isNotEmpty()) put("uri", uri) }
+    fun toJson() = JSONObject().put("id", id).put("name", name).put("kind", kind).put("mime", mime).put("size", size).put("fileName", fileName).put("created", created).put("description", description).put("source", source).apply { if (uri.isNotEmpty()) put("uri", uri); if (folder.isNotEmpty()) put("folder", folder) }
     val label get() = when (kind) { "image" -> "Image"; "audio" -> "Sound"; "video" -> "Video"; "text" -> "Text"; "document" -> "Document"; else -> "File" }
     companion object {
-        fun fromJson(o: JSONObject) = Asset(o.getString("id"), o.getString("name"), o.getString("kind"), o.getString("mime"), o.getLong("size"), o.getString("fileName"), o.getLong("created"), o.optString("description"), o.optString("source", "imported"), o.optString("uri"))
+        fun fromJson(o: JSONObject) = Asset(o.getString("id"), o.getString("name"), o.getString("kind"), o.getString("mime"), o.getLong("size"), o.getString("fileName"), o.getLong("created"), o.optString("description"), o.optString("source", "imported"), o.optString("uri"), o.optString("folder"))
         fun kindOf(mime: String, fileName: String): String {
             val ext = fileName.substringAfterLast('.', "").lowercase()
             return when {
@@ -130,6 +130,10 @@ class AssetStore(private val context: Context, private val db: Database) {
 
     fun save(a: Asset): Asset { db.set(NS, a.id, a.toJson().toString()); return a }
     fun rename(id: String, name: String): Asset { val a = get(id); val n = identifier(name); require(n == a.name || byName(n) == null) { "Another asset is called $n" }; return save(a.copy(name = n)) }
+    /** Folders only organise the Assets page; scripts keep using assets.Name whatever folder it is in. */
+    fun folders(): List<String> = all().map { it.folder }.filter { it.isNotEmpty() }.distinct().sortedBy { it.lowercase() }
+    fun move(id: String, folder: String) = save(get(id).copy(folder = folder.trim().take(40)))
+    fun renameFolder(from: String, to: String) = all().filter { it.folder == from }.forEach { save(it.copy(folder = to.trim().take(40))) }
     fun describe(id: String, description: String) = save(get(id).copy(description = description.take(300)))
     /** Removes the asset. A linked file in phone storage is left where it is; only the link goes. */
     fun delete(id: String) { val uri = runCatching { get(id).uri }.getOrDefault(""); File(root, id).deleteRecursively(); File(links, id).deleteRecursively(); db.removeValue(NS, id); if (uri.isNotEmpty()) unlink(uri) }
@@ -160,4 +164,4 @@ fun AssetStore.resolve(registry: dev.autom8.core.Registry, value: Any?): Asset {
     (value as? String)?.let { s -> return byName(s) ?: get(s) }
     error("Expected an asset, such as assets.Name")
 }
-fun Asset.view() = mapOf("id" to id, "name" to name, "kind" to kind, "mime" to mime, "size" to size, "description" to description, "linked" to linked)
+fun Asset.view() = mapOf("id" to id, "name" to name, "kind" to kind, "mime" to mime, "size" to size, "description" to description, "linked" to linked, "folder" to folder)

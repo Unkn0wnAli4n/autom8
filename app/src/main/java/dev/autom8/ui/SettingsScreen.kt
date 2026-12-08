@@ -112,14 +112,12 @@ internal val SettingsKeywords = mapOf(
 
             SectionHeader("Appearance")
             RowGroup {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Theme", style = MaterialTheme.typography.bodyLarge)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        val options = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
-                        options.forEachIndexed { i, (v, label) -> SegmentedButton(theme == v, { setTheme(v) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label) } }
-                    }
+                Column(Modifier.padding(vertical = 16.dp)) {
+                    Text("Theme", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 16.dp))
+                    Text(when (theme) { "black" -> "True black: on an OLED screen the background pixels are switched off."; "system" -> "Follows your phone's light or dark mode."; else -> "Swipe for more." }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp))
+                    ThemePicker(theme, setTheme)
                 }
-                if (Build.VERSION.SDK_INT >= 31) {
+                if (Build.VERSION.SDK_INT >= 31 && Themes.firstOrNull { it.id == theme }?.wallpaper != false) {
                     RowDivider()
                     ListRow("Wallpaper colours", "Use Material You colours from your wallpaper", Icons.Outlined.Palette, Accent.Logic, trailing = { Switch(dynamic, setDynamic) })
                 }

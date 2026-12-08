@@ -2,6 +2,10 @@ package dev.autom8.ui
 
 import android.os.Build
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -55,15 +59,89 @@ internal val Autom8Light = lightColorScheme(
     surfaceContainerHigh = Color(0xFFE9E7EF), surfaceContainerHighest = Color(0xFFE4E1E9)
 )
 
+/** True black for OLED screens: the page is #000000, so those pixels are off; cards sit just above it. */
+internal fun ColorScheme.onBlack() = copy(
+    background = Color.Black, surface = Color.Black, surfaceDim = Color.Black, surfaceBright = Color(0xFF1C1C20),
+    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF0A0A0C), surfaceContainer = Color(0xFF101013),
+    surfaceContainerHigh = Color(0xFF17171B), surfaceContainerHighest = Color(0xFF1F1F24), surfaceVariant = Color(0xFF1C1C21), outlineVariant = Color(0xFF26262C)
+)
+private fun dark(bg: Color, low: Color, mid: Color, high: Color, highest: Color, line: Color, primary: Color, onPrimary: Color, primaryBox: Color, onPrimaryBox: Color, secondary: Color, secondaryBox: Color, tertiary: Color, tertiaryBox: Color, ink: Color, soft: Color) = Autom8Dark.copy(
+    primary = primary, onPrimary = onPrimary, primaryContainer = primaryBox, onPrimaryContainer = onPrimaryBox,
+    secondary = secondary, secondaryContainer = secondaryBox, onSecondaryContainer = ink, tertiary = tertiary, tertiaryContainer = tertiaryBox, onTertiaryContainer = ink,
+    background = bg, surface = bg, surfaceDim = bg, onBackground = ink, onSurface = ink, onSurfaceVariant = soft, surfaceVariant = high, outline = soft.copy(alpha = .55f).compositeOver(bg), outlineVariant = line,
+    surfaceContainerLowest = bg, surfaceContainerLow = low, surfaceContainer = mid, surfaceContainerHigh = high, surfaceContainerHighest = highest
+)
+internal val Autom8Black = Autom8Dark.onBlack()
+internal val Autom8Midnight = dark(Color(0xFF0A1022), Color(0xFF0F1730), Color(0xFF141D3A), Color(0xFF1B2646), Color(0xFF243052), Color(0xFF2A3658),
+    Color(0xFF9CC2FF), Color(0xFF062B5E), Color(0xFF1D3F7A), Color(0xFFD8E6FF), Color(0xFF7FD6E8), Color(0xFF12485A), Color(0xFFC9B6FF), Color(0xFF3D2E7A), Color(0xFFE2E7F5), Color(0xFFAEB8D2))
+internal val Autom8Forest = dark(Color(0xFF0B140F), Color(0xFF111C16), Color(0xFF16231C), Color(0xFF1D2C24), Color(0xFF26372E), Color(0xFF2C3D33),
+    Color(0xFF8EDBA9), Color(0xFF00391C), Color(0xFF14522F), Color(0xFFC9F5D6), Color(0xFFBBCF8C), Color(0xFF3B4A16), Color(0xFFEBC57C), Color(0xFF5A4100), Color(0xFFE1E8E2), Color(0xFFAFBDB3))
+internal val Autom8Ember = dark(Color(0xFF17100D), Color(0xFF1F1612), Color(0xFF271C17), Color(0xFF30241E), Color(0xFF3B2D26), Color(0xFF41322A),
+    Color(0xFFFFB695), Color(0xFF55200A), Color(0xFF74331A), Color(0xFFFFDBCD), Color(0xFFE9BE9E), Color(0xFF5B4130), Color(0xFFE2C77E), Color(0xFF574500), Color(0xFFF0E3DD), Color(0xFFCBB8AE))
+internal val Autom8Sand = Autom8Light.copy(
+    primary = Color(0xFF8A5316), primaryContainer = Color(0xFFFFDDB9), onPrimaryContainer = Color(0xFF2C1700),
+    secondary = Color(0xFF5E6B2B), secondaryContainer = Color(0xFFE2F0A4), onSecondaryContainer = Color(0xFF1A2000),
+    tertiary = Color(0xFF8C4A3C), tertiaryContainer = Color(0xFFFFDAD2), onTertiaryContainer = Color(0xFF390C04),
+    background = Color(0xFFFBF5E9), surface = Color(0xFFFBF5E9), onBackground = Color(0xFF211A12), onSurface = Color(0xFF211A12),
+    surfaceVariant = Color(0xFFEDE1CF), onSurfaceVariant = Color(0xFF50453A), outline = Color(0xFF837567), outlineVariant = Color(0xFFD5C7B4),
+    surfaceContainerLowest = Color(0xFFFFFBF4), surfaceContainerLow = Color(0xFFF6EFE1), surfaceContainer = Color(0xFFF0E8D8), surfaceContainerHigh = Color(0xFFEAE1D0), surfaceContainerHighest = Color(0xFFE4DBC9)
+)
+internal val Autom8Sky = Autom8Light.copy(
+    primary = Color(0xFF1E62A8), primaryContainer = Color(0xFFD3E4FF), onPrimaryContainer = Color(0xFF001C3A),
+    secondary = Color(0xFF14696B), secondaryContainer = Color(0xFFB0EEEF), onSecondaryContainer = Color(0xFF002021),
+    background = Color(0xFFF6F9FE), surface = Color(0xFFF6F9FE), onBackground = Color(0xFF171C22), onSurface = Color(0xFF171C22),
+    surfaceVariant = Color(0xFFDDE3EC), onSurfaceVariant = Color(0xFF41474F), outline = Color(0xFF717780), outlineVariant = Color(0xFFC1C7D0),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color(0xFFEFF4FA), surfaceContainer = Color(0xFFE9EEF5), surfaceContainerHigh = Color(0xFFE3E9F0), surfaceContainerHighest = Color(0xFFDDE3EA)
+)
+
+/** A theme the user can pick. [wallpaper]: whether wallpaper colours can be laid over it. */
+internal class ThemeChoice(val id: String, val label: String, val scheme: ColorScheme?, val wallpaper: Boolean = false)
+internal val Themes = listOf(
+    ThemeChoice("system", "System", null, wallpaper = true), ThemeChoice("light", "Light", Autom8Light, wallpaper = true), ThemeChoice("dark", "Dark", Autom8Dark, wallpaper = true),
+    ThemeChoice("black", "Black", Autom8Black, wallpaper = true), ThemeChoice("midnight", "Midnight", Autom8Midnight), ThemeChoice("forest", "Forest", Autom8Forest),
+    ThemeChoice("ember", "Ember", Autom8Ember), ThemeChoice("sand", "Sand", Autom8Sand), ThemeChoice("sky", "Sky", Autom8Sky))
+
 @Composable internal fun Autom8Theme(theme: String, dynamic: Boolean, content: @Composable () -> Unit) {
-    val dark = theme == "dark" || (theme == "system" && androidx.compose.foundation.isSystemInDarkTheme())
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val context = LocalContext.current
+    val choice = Themes.firstOrNull { it.id == theme } ?: Themes.first()
+    val wallpaper = dynamic && choice.wallpaper && Build.VERSION.SDK_INT >= 31
     val scheme = when {
-        dynamic && Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> Autom8Dark
-        else -> Autom8Light
+        wallpaper && choice.id == "black" -> dynamicDarkColorScheme(context).onBlack()
+        wallpaper -> if (choice.id == "dark" || (choice.id == "system" && systemDark)) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        else -> choice.scheme ?: if (systemDark) Autom8Dark else Autom8Light
+    }
+    // Status and navigation bar icons follow the theme in use, not the phone's own light or dark mode.
+    val view = androidx.compose.ui.platform.LocalView.current
+    val lightBars = scheme.background.luminance() > 0.5f
+    if (!view.isInEditMode) SideEffect {
+        var c = view.context; while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+        (c as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = lightBars; isAppearanceLightNavigationBars = lightBars } }
     }
     MaterialTheme(colorScheme = scheme, shapes = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(24.dp)), content = content)
+}
+
+/** A row of themes to pick from, each drawn in its own colours. */
+@Composable internal fun ThemePicker(current: String, onPick: (String) -> Unit) {
+    val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Themes.forEach { t ->
+            val s = t.scheme ?: if (systemDark) Autom8Dark else Autom8Light
+            val chosen = t.id == current
+            Column(Modifier.width(76.dp).clip(RoundedCornerShape(14.dp)).clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClickLabel = "Use the ${t.label} theme") { onPick(t.id) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(68.dp, 84.dp).clip(RoundedCornerShape(12.dp)).background(s.background)
+                    .border(if (chosen) 2.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp)).padding(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Box(Modifier.size(22.dp, 6.dp).clip(CircleShape).background(s.onSurface))
+                        Box(Modifier.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(5.dp)).background(s.surfaceContainerHigh))
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { listOf(s.primary, s.secondary, s.tertiary).forEach { Box(Modifier.size(11.dp).clip(CircleShape).background(it)) } }
+                    }
+                    if (chosen) Icon(Icons.Outlined.CheckCircle, null, Modifier.align(Alignment.BottomEnd).size(18.dp), tint = s.primary)
+                }
+                Text(t.label, style = MaterialTheme.typography.labelMedium, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal, color = if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
 }
 
 /** Category accent colours, shared by blocks, triggers and the palette so a colour always means the same thing. */
