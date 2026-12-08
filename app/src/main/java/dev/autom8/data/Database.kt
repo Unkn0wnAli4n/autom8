@@ -164,12 +164,6 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
     fun document(table: String,name: String,source: String) { require(table in setOf("profiles","extensions")); writableDatabase.insertWithOnConflict(table,null,ContentValues().apply {put("name",name);put("document",source)},SQLiteDatabase.CONFLICT_REPLACE) }
     fun recover() { writableDatabase.execSQL("UPDATE runs SET state='interrupted',error='Process ended before completion. Run was not automatically retried.',ended=? WHERE state='running'", arrayOf(System.currentTimeMillis())) }
     fun acceptEvent(id: String): Boolean { writableDatabase.delete("event_receipts","time<?", arrayOf((System.currentTimeMillis()-86_400_000).toString())); return writableDatabase.insertWithOnConflict("event_receipts",null,ContentValues().apply {put("id",id);put("time",System.currentTimeMillis())},SQLiteDatabase.CONFLICT_IGNORE)!=-1L }
-    fun export(a: Automation) = JSONObject().put("schema",1).put("name",a.name).put("source",a.source).put("trigger",a.trigger).put("timeoutSeconds",a.timeoutSeconds).put("group",a.group).toString(2)
-    fun import(source: String): Automation {
-        require(source.length<=220_000) { "Import too large" }
-        val o=JSONObject(source);require(o.getInt("schema")==1) { "Unsupported automation schema" }
-        val a=Automation(name=o.getString("name"),source=o.getString("source"),trigger=o.optString("trigger","manual"),timeoutSeconds=o.optInt("timeoutSeconds",120),group=o.optString("group",""))
-        require(a.trigger.matches(Regex("[a-z][A-Za-z.]{0,40}"))) {"Unknown trigger"}
-        save(a);return a // imported automations are paused and have no grants
-    }
+    fun export(a: Automation) = AutomationPack.one(this,a).toString(2)
+    fun import(source: String): Automation = AutomationPack.add(this,source) ?: error("That automation is already here")
 }

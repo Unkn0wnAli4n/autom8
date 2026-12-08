@@ -62,8 +62,9 @@ internal sealed interface Overlay {
         val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) scope.launch {
                 try {
-                    val source = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(uri)!!.use { val bytes = it.readBounded(220000); require(bytes.size <= 220000) { "File exceeds 220 KB" }; String(bytes) } }
-                    val a = app.db.import(source); editing = a.id; revision++; message = "Imported paused, without access grants"
+                    val result = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(uri)!!.use { dev.autom8.data.AutomationPack.read(app.db, it) } }
+                    if (result.added.size == 1 && result.failed.isEmpty()) editing = result.added.first().id
+                    revision++; message = result.summary
                 } catch (e: Exception) { message = e.message }
             }
         }
@@ -143,7 +144,7 @@ internal sealed interface Overlay {
             onDismiss = { creating = false },
             onCreated = { creating = false; editing = it.id; revision++ },
             onAi = { creating = false; aiBuilder = true },
-            onImport = { creating = false; import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) })
+            onImport = { creating = false; import.launch(arrayOf("application/json", "application/zip", "application/x-zip-compressed", "text/plain", "application/octet-stream")) })
     }
 }
 
@@ -156,7 +157,7 @@ internal sealed interface Overlay {
             ActionCard("Start with Lua", "Open the code editor with a starter script.", Icons.Outlined.Code, Accent.Lua) { val a = Automation(name = "New script", source = "-- Runs when the trigger fires.\nlog.info(\"Hello from Autom8\")\n"); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
             ActionCard("New module", "Shared functions other automations load with require(\"Name\").", Icons.Outlined.Extension, Accent.Lua) { val a = Automation(name = "MyModule", trigger = dev.autom8.runtime.Modules.TRIGGER, source = dev.autom8.runtime.Modules.STARTER.replace("NAME", "MyModule")); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
             ActionCard("Describe it to AI", "Get a paused draft you can review first.", Icons.Outlined.AutoAwesome, Accent.Ai, onAi)
-            ActionCard("Import a file", "Open an exported .autom8.json file.", Icons.Outlined.FileOpen, Accent.Data, onImport)
+            ActionCard("Import a file", "Open an exported .autom8.json file, or a .zip of several.", Icons.Outlined.FileOpen, Accent.Data, onImport)
             SectionHeader("Templates")
             Templates.all.forEach { t -> ActionCard(t.title, t.description, if (t.lua) Icons.Outlined.SmartToy else triggerInfo(t.trigger).icon, if (t.lua) Accent.Ai else Accent.Trigger) { val a = t.create(app); app.db.save(a); if (t.lua) app.db.set("settings", "editorMode.${a.id}", "lua"); if (t.triggerOptions.isNotEmpty()) dev.autom8.runtime.TriggerOptions.set(app, a.id, t.triggerOptions); onCreated(a) } }
             Spacer(Modifier.height(24.dp))

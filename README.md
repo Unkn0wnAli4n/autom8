@@ -31,6 +31,7 @@ The only thing the updater contacts is GitHub.
 - **AI, if you want it**: on-device models (Gemini Nano, downloaded GGUF models) or your own keys for cloud providers. Automations can call a model, and the builder can draft an automation from a description. Nothing uses AI unless you set it up.
 - **By the way**: a card on the home screen for things worth knowing that are not worth a notification, such as an automation that keeps failing and why. Your own scripts can add to it with `btw.add(...)`.
 - **Backup**: one encrypted file with everything, by hand or weekly into a folder you pick.
+- **Share automations**: export one, a group or all of them as a zip and import it on another phone. Imports arrive switched off and without access grants.
 
 The full guide and API reference are inside the app, under **Docs**.
 

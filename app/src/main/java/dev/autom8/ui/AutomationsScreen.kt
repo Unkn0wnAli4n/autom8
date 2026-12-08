@@ -36,6 +36,21 @@ import kotlinx.coroutines.launch
     var deleting by remember { mutableStateOf<Automation?>(null) }
     var moving by remember { mutableStateOf<Automation?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
+    // Export: remember what was asked for while the system "save as" screen is open.
+    var exporting by remember { mutableStateOf<List<Automation>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    val saveZip = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val list = exporting; exporting = emptyList()
+        if (uri != null && list.isNotEmpty()) scope.launch {
+            runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.contentResolver.openOutputStream(uri)!!.use { dev.autom8.data.AutomationPack.write(app.db, list, it, dev.autom8.BuildConfig.VERSION_NAME) } } }
+                .onSuccess { onMessage("Exported ${list.size} automation${if (list.size == 1) "" else "s"}") }.onFailure { onMessage(it.message ?: "Export failed") }
+        }
+    }
+    fun export(list: List<Automation>, label: String) {
+        if (list.isEmpty()) return
+        exporting = list
+        saveZip.launch("autom8-" + label.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40).ifEmpty { "automations" } + ".zip")
+    }
     var collapsed by remember { mutableStateOf((app.db.get("settings", "collapsedGroups") as? List<*>).orEmpty().map { it.toString() }.toSet()) }
     var view by remember { mutableStateOf(app.db.get("settings", "automations.view") as? String ?: "list") }
     var grouping by remember { mutableStateOf(app.db.get("settings", "automations.groupBy") as? String ?: "folder") }
@@ -66,7 +81,9 @@ import kotlinx.coroutines.launch
                     ViewSwitcher(view, grouping, sorting,
                         onView = { view = it; app.db.set("settings", "automations.view", it) },
                         onGroup = { grouping = it; app.db.set("settings", "automations.groupBy", it) },
-                        onSort = { sorting = it; app.db.set("settings", "automations.sort", it) })
+                        onSort = { sorting = it; app.db.set("settings", "automations.sort", it) },
+                        exportLabel = if (shown.size == flows.size) "Export all ${flows.size} as zip" else "Export these ${shown.size} as zip",
+                        onExport = { export(shown, if (shown.size == flows.size) "automations" else query.ifBlank { "automations" }) })
                 }
             }
         }
@@ -92,11 +109,12 @@ import kotlinx.coroutines.launch
                     onToggle = { val k = if (grouping == "folder") group else key; collapsed = if (k in collapsed) collapsed - k else collapsed + k; app.db.set("settings", "collapsedGroups", collapsed.toList()) },
                     onSetAll = { on -> members.forEach { a -> val next = a.copy(enabled = on); app.db.save(next); Scheduler.configure(app, next); if (!on) Scheduler.cancel(app, a.id) }; onChanged(); onMessage(if (on) "Turned on ${members.size}" else "Turned off ${members.size}") },
                     onRunAll = { members.forEach { Scheduler.enqueue(app, it) }; onMessage("Running ${members.size} automations") },
-                    onRename = if (grouping != "folder" || group.isEmpty()) null else ({ renaming = group }))
+                    onRename = if (grouping != "folder" || group.isEmpty()) null else ({ renaming = group }),
+                    onExport = { export(members, group.ifEmpty { "other" }) })
             }
             val hidden = if (grouping == "folder") group in collapsed else key in collapsed
             if (!hidden) items(members, key = { it.id }, span = { if (view == "tiles") GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { a ->
-                AutomationCard(app, a, runs.firstOrNull { it.automationId == a.id }, Modifier.animateItem(), view = view, onOpen = { onOpen(a) }, onChanged = onChanged, onMessage = onMessage, onDelete = { deleting = a }, onMove = { moving = a })
+                AutomationCard(app, a, runs.firstOrNull { it.automationId == a.id }, Modifier.animateItem(), view = view, onOpen = { onOpen(a) }, onChanged = onChanged, onMessage = onMessage, onDelete = { deleting = a }, onMove = { moving = a }, onExport = { export(listOf(a), a.name) })
             }
         }
     }
@@ -115,7 +133,7 @@ import kotlinx.coroutines.launch
     }
 }
 
-@Composable private fun AutomationCard(app: Autom8App, a: Automation, last: Run?, modifier: Modifier = Modifier, view: String = "list", onOpen: () -> Unit, onChanged: () -> Unit, onMessage: (String) -> Unit, onDelete: () -> Unit, onMove: () -> Unit) {
+@Composable private fun AutomationCard(app: Autom8App, a: Automation, last: Run?, modifier: Modifier = Modifier, view: String = "list", onOpen: () -> Unit, onChanged: () -> Unit, onMessage: (String) -> Unit, onDelete: () -> Unit, onMove: () -> Unit, onExport: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var styling by remember { mutableStateOf(false) }
     var lookVersion by remember { mutableIntStateOf(0) }
@@ -129,6 +147,7 @@ import kotlinx.coroutines.launch
         MenuAction("Icon & colour…", Icons.Outlined.Palette) { styling = true },
         MenuAction("Duplicate", Icons.Outlined.ContentCopy) { app.db.save(a.copy(id = java.util.UUID.randomUUID().toString(), name = (a.name + " copy").take(120), enabled = false)); onChanged() },
         MenuAction(if (a.group.isEmpty()) "Add to group…" else "Move to group…", Icons.Outlined.DriveFileMove, onClick = onMove),
+        MenuAction("Export as zip", Icons.Outlined.FolderZip, onClick = onExport),
         MenuAction("Add to home screen", Icons.Outlined.AddToHomeScreen) { if (!dev.autom8.agent.RunActivity.pin(app, a)) onMessage("Your launcher doesn't support shortcuts") },
         MenuDivider,
         MenuAction("Delete automation", Icons.Outlined.Delete, destructive = true, onClick = onDelete),
@@ -288,7 +307,7 @@ import kotlinx.coroutines.launch
 /** Scheduler.dispatch drops every event while the engine is disabled; only manual and scheduled runs bypass it. */
 internal val EngineTriggers = Triggers.map { it.canonical }.toSet() - setOf("manual", "scheduled")
 
-@Composable private fun GroupHeader(name: String, members: List<Automation>, collapsed: Boolean, modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.Folder, onToggle: () -> Unit, onSetAll: (Boolean) -> Unit, onRunAll: () -> Unit, onRename: (() -> Unit)?) {
+@Composable private fun GroupHeader(name: String, members: List<Automation>, collapsed: Boolean, modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.Folder, onToggle: () -> Unit, onSetAll: (Boolean) -> Unit, onRunAll: () -> Unit, onRename: (() -> Unit)?, onExport: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val on = members.count { it.enabled }
     val rotation by androidx.compose.animation.core.animateFloatAsState(if (collapsed) -90f else 0f, label = "chevron")
@@ -303,6 +322,7 @@ internal val EngineTriggers = Triggers.map { it.canonical }.toSet() - setOf("man
                 MenuAction("Turn all on", Icons.Outlined.ToggleOn) { onSetAll(true) },
                 MenuAction("Turn all off", Icons.Outlined.ToggleOff) { onSetAll(false) },
                 MenuAction("Run all now", Icons.Outlined.PlayArrow, onClick = onRunAll),
+                MenuAction("Export as zip", Icons.Outlined.FolderZip, onClick = onExport),
                 onRename?.let { MenuAction("Rename or ungroup", Icons.Outlined.DriveFileRenameOutline, onClick = it) },
             ))
         }
@@ -323,7 +343,7 @@ internal val EngineTriggers = Triggers.map { it.canonical }.toSet() - setOf("man
 }
 
 /** View, grouping and sort for the automations page, in one menu. */
-@Composable private fun ViewSwitcher(view: String, grouping: String, sorting: String, onView: (String) -> Unit, onGroup: (String) -> Unit, onSort: (String) -> Unit) {
+@Composable private fun ViewSwitcher(view: String, grouping: String, sorting: String, onView: (String) -> Unit, onGroup: (String) -> Unit, onSort: (String) -> Unit, exportLabel: String, onExport: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilledTonalIconButton(onClick = { open = true }) { Icon(when (view) { "tiles" -> Icons.Outlined.GridView; "compact" -> Icons.Outlined.ViewHeadline; else -> Icons.Outlined.ViewAgenda }, "Change view") }
@@ -340,6 +360,8 @@ internal val EngineTriggers = Triggers.map { it.canonical }.toSet() - setOf("man
             header("Sort")
             listOf(Triple("name", "Name", Icons.Outlined.SortByAlpha), Triple("recent", "Last run", Icons.Outlined.History), Triple("edited", "Last edited", Icons.Outlined.EditCalendar)).forEach { (id, l, i) ->
                 AppMenuItem(l, i, onClick = { onSort(id); open = false }, selected = sorting == id, tint = Accent.Data) }
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+            AppMenuItem(exportLabel, Icons.Outlined.FolderZip, onClick = { open = false; onExport() })
         }
     }
 }
