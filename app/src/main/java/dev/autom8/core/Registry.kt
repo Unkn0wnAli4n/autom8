@@ -5,7 +5,11 @@ data class Symbol(val path: String, val canonical: String, val description: Stri
                   val dynamic: Boolean = false, val aliases: List<String> = emptyList(), val deprecated: String? = null, val version: Int = 1)
 data class Parameter(val name: String, val type: String, val description: String, val required: Boolean = true, val default: String? = null)
 data class Capability(val path: String, val description: String, val parameters: List<Parameter> = emptyList(),
-                      val returns: String = "nil", val permission: String? = null, val example: String = "", val positional: Boolean = false)
+                      val returns: String = "nil", val permission: String? = null, val example: String = "", val positional: Boolean = false,
+                      /** Set for a function that comes from a user-made add-on (its name in scripts): it is Lua, not a host call. */
+                      val addon: String? = null,
+                      /** For an add-on function: the access its add-on's code uses, which the calling automation must have. */
+                      val needs: Set<String> = emptySet())
 data class Suggestion(val text: String, val description: String)
 class Registry {
     private val values = linkedMapOf<String, Symbol>()

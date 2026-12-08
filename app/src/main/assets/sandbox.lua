@@ -270,6 +270,28 @@ env.require=function(name)
   local chunk,err=load(code,'@module/'..name,'t',env);assert(chunk,err)
   local result=chunk();if result~=nil then loaded[name]=result end;return loaded[name]
 end
+-- Add-ons people made: each is a namespace (ring.show) whose Lua loads the first time it is used. Its functions run
+-- in this same environment, so they have this automation's access and no more.
+for _,ns in ipairs(config.addons or {}) do
+  if env[ns]==nil then
+    local lib
+    local function library()
+      if lib==nil then
+        local code=invoke('__addon',{name=ns});assert(type(code)=='string','Add-on not found: '..ns)
+        local c,e=load(code,'@addon/'..ns,'t',env);assert(c,e)
+        lib=c();assert(type(lib)=='table','The '..ns..' add-on must end with: return M (its table of functions)')
+      end
+      return lib
+    end
+    env[ns]=setmetatable({}, {__index=function(_,k)
+      -- ns.settings: what the person using the add-on has set, read fresh each time.
+      if k=='settings' then return invoke('__addon_settings',{name=ns}) or {} end
+      local v=library()[k]
+      if v==nil then error('Unknown function: '..ns..'.'..tostring(k),2) end
+      return v
+    end,__newindex=function() error('Add-on namespaces are immutable',2) end,__metatable=false})
+  end
+end
 local chunk,err=load(source,'@automation','t',env)
 assert(chunk,err)
 local gc=collectgarbage

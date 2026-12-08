@@ -54,6 +54,8 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                         "__check" -> null
                         "__debug" -> {@Suppress("UNCHECKED_CAST") debugger?.pause((args["line"] as Number).toInt(),(args["locals"] as? Map<String,Any?>).orEmpty()) ?: "continue"}
                         "__result" -> {db.log(run,"RESULT",secrets.redact(args["value"].toString()));null}
+                        "__addon_settings" -> dev.autom8.data.UserAddons.settingsFor(db,args["name"].toString())
+                        "__addon" -> dev.autom8.data.UserAddons.source(db,args["name"].toString())?.let {dev.autom8.workflow.LuaDialect.translate(it)}
                         "__module" -> (db.get("modules",args["name"].toString()) as? String ?: Modules.source(db,args["name"].toString()))?.let {dev.autom8.workflow.LuaDialect.translate(it)}
                         else -> {
                             registry.validate(name,args,a.grants)
@@ -172,7 +174,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                     l.push(mapOf("value" to value),Lua.Conversion.FULL);1
                 } catch(e: Exception) {l.push(mapOf("error" to secrets.redact(e.message ?: e.javaClass.simpleName)),Lua.Conversion.FULL);1}
             });lua.setGlobal("__host")
-            val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"capabilities" to registry.capabilities().map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})
+            val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"addons" to dev.autom8.data.UserAddons.namespaces(db),"capabilities" to registry.capabilities().filter {it.addon==null}.map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})
             lua.push(config,Lua.Conversion.FULL);lua.setGlobal("__config")
             lua.push(dev.autom8.workflow.LuaDialect.translate(a.source));lua.setGlobal("__source")
             lua.push(event,Lua.Conversion.FULL);lua.setGlobal("__event")

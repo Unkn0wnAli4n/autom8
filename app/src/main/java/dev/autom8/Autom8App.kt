@@ -24,6 +24,7 @@ class Autom8App: Application(), androidx.appfunctions.service.AppFunctionConfigu
         // Every automation as automations.Name, so others can run it.
         val used=mutableSetOf<String>()
         db.automations().forEach {a->var alias=dev.autom8.data.AssetStore.identifier(a.name);while(!used.add(alias))alias+="_";runCatching {r.register(dev.autom8.core.Symbol("automations.$alias",a.id,a.name,dynamic=true))}}
+        runCatching {dev.autom8.data.UserAddons.populate(db,r)}
         current=r;return r
     }
     override fun onCreate() {

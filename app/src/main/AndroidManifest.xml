@@ -116,6 +116,14 @@
         <receiver android:name=".messaging.SmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS"><intent-filter><action android:name="android.provider.Telephony.SMS_RECEIVED" /></intent-filter></receiver>
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <!-- Open with Autom8: exported automations and add-ons, both .autom8 (which one is told from what is inside). Android matches files by
+                 type, not by name, and these arrive as zip, JSON or "unknown file"; what the file really is gets checked before anything is added. -->
+            <intent-filter android:label="Add to Autom8">
+                <action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" /><data android:scheme="file" />
+                <data android:mimeType="application/zip" /><data android:mimeType="application/x-zip-compressed" /><data android:mimeType="application/json" /><data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/vnd.autom8.addon" /><data android:mimeType="application/vnd.autom8.automations" />
+            </intent-filter>
         </activity>
         <receiver android:name=".runtime.DeviceEvents" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>
         <receiver android:name=".system.UpdateReceiver" android:exported="false" />

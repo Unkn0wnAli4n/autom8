@@ -9,11 +9,13 @@ class Diagnostics(private val registry: Registry) {
         val result = mutableListOf<Diagnostic>()
         fun warn(i: Int, m: String) { result += Diagnostic(source.take(ts[i].range.first).count { it == '\n' } + 1, m) }
         val caps = registry.capabilities().associateBy { it.path }
+        val addons = caps.values.mapNotNull { it.addon }.toSet()
         val roots = (caps.keys + registry.symbols().map { it.path }).map { it.substringBefore('.') }.toSet()
         ts.forEachIndexed { i, t ->
             val s = t.value
             if ('.' in s && s.substringBefore('.') in roots && !s.startsWith("\"") && !s.startsWith("'")) {
-                val known = s in caps || runCatching { registry.symbol(s) }.isSuccess
+                // An add-on's settings and the values it keeps on its table aren't registered: only its functions are.
+                val known = s in caps || runCatching { registry.symbol(s) }.isSuccess || s.substringBefore('.') in addons
                 if (!known) warn(i, "Unknown registered API or symbolic value: $s")
                 else runCatching { registry.symbol(s) }.getOrNull()?.let { v ->
                     if (!v.available) warn(i, "Unavailable application or value: $s")

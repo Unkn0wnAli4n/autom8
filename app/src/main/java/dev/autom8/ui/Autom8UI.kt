@@ -27,10 +27,12 @@ import dev.autom8.data.*
 import kotlinx.coroutines.*
 
 private data class Destination(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
+private const val ADDONS_TAB = 3
 private val destinations = listOf(
     Destination("Automations", Icons.Outlined.AccountTree, Icons.Filled.AccountTree),
     Destination("Activity", Icons.Outlined.History, Icons.Filled.History),
     Destination("Data", Icons.Outlined.Storage, Icons.Filled.Storage),
+    Destination("Add-ons", Icons.Outlined.Extension, Icons.Filled.Extension),
 )
 
 /** Full-screen pages that sit above the tab shell. */
@@ -58,16 +60,11 @@ internal sealed interface Overlay {
         LaunchedEffect(Unit) { while (true) { delay(1000); revision++ } }
         val flows = remember(revision) { app.db.automations() }
         val runs = remember(revision) { app.db.runs() }
+        // What belongs to an add-on (its code and its own scripts) lives on the add-on's page, not in this list.
+        val listed = remember(flows) { val inside = UserAddons.hidden(app.db); flows.filter { it.id !in inside } }
         val openDocs: (String?) -> Unit = { docs = it ?: "" }
-        val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) scope.launch {
-                try {
-                    val result = withContext(Dispatchers.IO) { app.contentResolver.openInputStream(uri)!!.use { dev.autom8.data.AutomationPack.read(app.db, it) } }
-                    if (result.added.size == 1 && result.failed.isEmpty()) editing = result.added.first().id
-                    revision++; message = result.summary
-                } catch (e: Exception) { message = e.message }
-            }
-        }
+        // A picked file is asked about before it is added, like one opened from another app (OpenedFileDialog below).
+        val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) dev.autom8.MainActivity.opened.value = uri }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             // Screens slide in from the right when going deeper and back out to the left.
             val screen = when { docs != null -> "docs"; editing != null && app.db.automation(editing!!) != null -> "editor:$editing"; settings != null -> "settings"; else -> "main" }
@@ -116,7 +113,7 @@ internal sealed interface Overlay {
                         (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
                     }) { tab ->
                     when (tab) {
-                        0 -> AutomationsScreen(m, app, flows, runs, onOpen = { editing = it.id }, onCreate = { creating = true }, onChanged = { revision++ }, onMessage = { message = it }, onSettings = { settings = "" })
+                        0 -> AutomationsScreen(m, app, listed, runs, onOpen = { editing = it.id }, onCreate = { creating = true }, onChanged = { revision++ }, onMessage = { message = it }, onSettings = { settings = "" })
                         1 -> Column(m) {
                             var insights by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -127,6 +124,7 @@ internal sealed interface Overlay {
                             else ActivityScreen(Modifier, app, runs, flows, onChanged = { revision++ }, onOpenAutomation = { editing = it })
                         }
                         2 -> DataScreen(m, app, onChanged = { revision++ }, onMessage = { message = it })
+                        3 -> AddonsScreen(m, app, onMessage = { message = it })
                     }
                     }
                 } }
@@ -139,6 +137,8 @@ internal sealed interface Overlay {
         if (!watching) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { AgentPill { watching = true } }
         if (watching) AgentViewer(app) { watching = false }
         dev.autom8.system.InAppInputHost()
+        // A file opened with Autom8 from Files, a browser or a chat: ask, then add it.
+        dev.autom8.MainActivity.opened.value?.let { uri -> OpenedFileDialog(app, uri) { text, addon, one -> dev.autom8.MainActivity.opened.value = null; text?.let { message = it }; if (addon) { settings = null; docs = null; editing = null; page = ADDONS_TAB }; one?.let { settings = null; docs = null; editing = it }; revision++ } }
         if (aiBuilder) AiBuilderDialog(app, { aiBuilder = false }) { aiBuilder = false; editing = it.id }
         if (creating) CreateAutomationSheet(app,
             onDismiss = { creating = false },
@@ -157,7 +157,7 @@ internal sealed interface Overlay {
             ActionCard("Start with Lua", "Open the code editor with a starter script.", Icons.Outlined.Code, Accent.Lua) { val a = Automation(name = "New script", source = "-- Runs when the trigger fires.\nlog.info(\"Hello from Autom8\")\n"); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
             ActionCard("New module", "Shared functions other automations load with require(\"Name\").", Icons.Outlined.Extension, Accent.Lua) { val a = Automation(name = "MyModule", trigger = dev.autom8.runtime.Modules.TRIGGER, source = dev.autom8.runtime.Modules.STARTER.replace("NAME", "MyModule")); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
             ActionCard("Describe it to AI", "Get a paused draft you can review first.", Icons.Outlined.AutoAwesome, Accent.Ai, onAi)
-            ActionCard("Import a file", "Open an exported .autom8.json file, or a .zip of several.", Icons.Outlined.FileOpen, Accent.Data, onImport)
+            ActionCard("Import a file", "Open an exported automation, a pack of several, or an add-on.", Icons.Outlined.FileOpen, Accent.Data, onImport)
             SectionHeader("Templates")
             Templates.all.forEach { t -> ActionCard(t.title, t.description, if (t.lua) Icons.Outlined.SmartToy else triggerInfo(t.trigger).icon, if (t.lua) Accent.Ai else Accent.Trigger) { val a = t.create(app); app.db.save(a); if (t.lua) app.db.set("settings", "editorMode.${a.id}", "lua"); if (t.triggerOptions.isNotEmpty()) dev.autom8.runtime.TriggerOptions.set(app, a.id, t.triggerOptions); onCreated(a) } }
             Spacer(Modifier.height(24.dp))

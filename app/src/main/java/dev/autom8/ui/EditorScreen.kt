@@ -38,6 +38,8 @@ import kotlinx.coroutines.*
 /** Access an automation needs, from its trigger and the SDK functions its source calls. */
 internal fun requiredGrants(registry: Registry, source: String, trigger: String): Set<String> {
     val calls = registry.capabilities().filter { c -> c.permission != null && Regex("(^|[^\\w.])" + Regex.escape(c.path) + "\\s*\\(").containsMatchIn(source) }.mapNotNull { it.permission }
+    // Add-on functions run with this automation's access, so it needs whatever the add-on's code uses.
+    val addons = registry.capabilities().filter { c -> c.needs.isNotEmpty() && Regex("(^|[^\\w.])" + Regex.escape(c.path) + "\\s*\\(").containsMatchIn(source) }.flatMap { it.needs }.toSet()
     val fromTrigger = when (trigger) { "notification.received", "notification.words" -> setOf("notificationEvents"); "messages.received" -> setOf("messagesRead"); else -> emptySet() }
     val shared = if (Regex("data\\.(get|set|increment)\\s*\\(").containsMatchIn(source)) setOf("sharedData") else emptySet()
     // Sending to people first: WhatsApp presses Send through UI control; Discord uses the network.
@@ -47,7 +49,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
         if (Regex("agent\\.(run|decide)\\s*\\(").containsMatchIn(source)) addAll(listOf("ai", "network", "secrets", "launch", "uiControl"))
         if (Regex("ui\\.typeSecret\\s*\\(").containsMatchIn(source)) add("uiControl")
     }
-    return calls.toSet() + fromTrigger + shared + extra
+    return calls.toSet() + fromTrigger + shared + extra + addons
 }
 
 @Composable internal fun AutomationEditor(app: Autom8App, original: Automation, onBack: () -> Unit, onActivity: () -> Unit, onDocs: (String?) -> Unit) {

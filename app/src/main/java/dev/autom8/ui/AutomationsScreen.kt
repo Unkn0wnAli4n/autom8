@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
     // Export: remember what was asked for while the system "save as" screen is open.
     var exporting by remember { mutableStateOf<List<Automation>>(emptyList()) }
     val scope = rememberCoroutineScope()
-    val saveZip = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+    val saveZip = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val list = exporting; exporting = emptyList()
         if (uri != null && list.isNotEmpty()) scope.launch {
             runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.contentResolver.openOutputStream(uri)!!.use { dev.autom8.data.AutomationPack.write(app.db, list, it, dev.autom8.BuildConfig.VERSION_NAME) } } }
@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
     fun export(list: List<Automation>, label: String) {
         if (list.isEmpty()) return
         exporting = list
-        saveZip.launch("autom8-" + label.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40).ifEmpty { "automations" } + ".zip")
+        saveZip.launch("autom8-" + label.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40).ifEmpty { "automations" } + ".autom8")
     }
     var collapsed by remember { mutableStateOf((app.db.get("settings", "collapsedGroups") as? List<*>).orEmpty().map { it.toString() }.toSet()) }
     var view by remember { mutableStateOf(app.db.get("settings", "automations.view") as? String ?: "list") }
@@ -82,7 +82,7 @@ import kotlinx.coroutines.launch
                         onView = { view = it; app.db.set("settings", "automations.view", it) },
                         onGroup = { grouping = it; app.db.set("settings", "automations.groupBy", it) },
                         onSort = { sorting = it; app.db.set("settings", "automations.sort", it) },
-                        exportLabel = if (shown.size == flows.size) "Export all ${flows.size} as zip" else "Export these ${shown.size} as zip",
+                        exportLabel = if (shown.size == flows.size) "Export all ${flows.size} as a file" else "Export these ${shown.size} as a file",
                         onExport = { export(shown, if (shown.size == flows.size) "automations" else query.ifBlank { "automations" }) })
                 }
             }
@@ -147,7 +147,7 @@ import kotlinx.coroutines.launch
         MenuAction("Icon & colour…", Icons.Outlined.Palette) { styling = true },
         MenuAction("Duplicate", Icons.Outlined.ContentCopy) { app.db.save(a.copy(id = java.util.UUID.randomUUID().toString(), name = (a.name + " copy").take(120), enabled = false)); onChanged() },
         MenuAction(if (a.group.isEmpty()) "Add to group…" else "Move to group…", Icons.Outlined.DriveFileMove, onClick = onMove),
-        MenuAction("Export as zip", Icons.Outlined.FolderZip, onClick = onExport),
+        MenuAction("Export", Icons.Outlined.FolderZip, onClick = onExport),
         MenuAction("Add to home screen", Icons.Outlined.AddToHomeScreen) { if (!dev.autom8.agent.RunActivity.pin(app, a)) onMessage("Your launcher doesn't support shortcuts") },
         MenuDivider,
         MenuAction("Delete automation", Icons.Outlined.Delete, destructive = true, onClick = onDelete),
@@ -322,7 +322,7 @@ internal val EngineTriggers = Triggers.map { it.canonical }.toSet() - setOf("man
                 MenuAction("Turn all on", Icons.Outlined.ToggleOn) { onSetAll(true) },
                 MenuAction("Turn all off", Icons.Outlined.ToggleOff) { onSetAll(false) },
                 MenuAction("Run all now", Icons.Outlined.PlayArrow, onClick = onRunAll),
-                MenuAction("Export as zip", Icons.Outlined.FolderZip, onClick = onExport),
+                MenuAction("Export", Icons.Outlined.FolderZip, onClick = onExport),
                 onRename?.let { MenuAction("Rename or ungroup", Icons.Outlined.DriveFileRenameOutline, onClick = it) },
             ))
         }
