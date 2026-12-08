@@ -125,6 +125,10 @@
                 <data android:mimeType="application/vnd.autom8.addon" /><data android:mimeType="application/vnd.autom8.automations" />
             </intent-filter>
         </activity>
+        <!-- Lets Autom8 be picked as the phone's digital assistant app, so add-ons and automations can answer the assistant gesture. -->
+        <activity android:name=".AssistActivity" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:noHistory="true">
+            <intent-filter><action android:name="android.intent.action.ASSIST" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
+        </activity>
         <receiver android:name=".runtime.DeviceEvents" android:exported="false"><intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter></receiver>
         <receiver android:name=".system.UpdateReceiver" android:exported="false" />
         <service android:name=".runtime.NotificationEvents" android:label="Autom8 notification events" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"><intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter></service>

@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""autom8-addon: make, check and pack Autom8 add-ons. Needs only Python 3.
+
+  autom8-addon new my-addon            start a project in ./my-addon
+  autom8-addon check my-addon          look for mistakes
+  autom8-addon pack my-addon           check, then write my-addon/dist/<Name>-<version>.autom8
+  autom8-addon push my-addon           pack, then copy the file to a phone's Downloads over adb
+"""
+import json, os, re, subprocess, sys, zipfile
+
+SCHEMA = 2
+PLACES = {"insights.cards": ["stat", "list", "button"], "home.cards": ["stat", "list", "button"]}
+API = 1
+NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+MOMENTS = {"assist"}
+ID = re.compile(r"^[a-z][a-z0-9_]{1,23}$")
+KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,31}$")
+TRIGGER = re.compile(r"^[a-z][A-Za-z.]{0,40}$")
+RESERVED = set("""assert error ipairs next pairs pcall xpcall select tonumber tostring type math table string utf8 require event
+breakpoint and or not if then else elseif end for while do repeat until function local return break nil true false in goto os io
+debug coroutine package load""".split())
+# Names Autom8 itself uses for its functions: an add-on can't take one of these as its id.
+BUILT_IN = set("""agent agentdata ai alarms apps assets assistant audio auth automations btw calendar chats clipboard compare
+contacts context data device devices discord earbuds email endpoints errors events extensions focus gestures health homeassistant
+http input json location log media memory messages modes music needle notifications overlay people permissions phone qr recordings
+render runtime schedule screentime secrets sensors shizuku sms steps storage stt system time triggers tts ui usage vpn watch
+webhook whatsapp""".split())
+MAX_LUA, MAX_ASSET, MAX_TOTAL = 200_000, 20_000_000, 60_000_000
+KNOWN = {"format", "schema", "requires", "id", "name", "version", "author", "description", "access", "settings", "scripts", "contributes", "pages", "assets"}
+
+
+def load(folder):
+    path = os.path.join(folder, "addon.json")
+    if not os.path.isfile(path):
+        sys.exit(f"{folder}: no addon.json here. Start a project with: autom8-addon new {folder}")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as e:
+        sys.exit(f"{path}: not valid JSON ({e})")
+
+
+def functions(source):
+    """Functions on the table main.lua returns, like the app finds them."""
+    returned = re.findall(r"(?m)^return[ \t]+([A-Za-z_]\w*)[ \t]*$", source)
+    found = re.findall(r"(?m)^[ \t]*function[ \t]+([A-Za-z_]\w*)[.:]([A-Za-z_]\w*)[ \t]*\(", source)
+    return [name for table, name in found if not returned or table == returned[-1]]
+
+
+def check(folder):
+    """Returns (manifest, errors, warnings)."""
+    m = load(folder); errors, warnings = [], []
+    def err(text): errors.append(text)
+    if m.get("format") != "autom8-addon": err('addon.json: "format" must be "autom8-addon"')
+    if m.get("schema") != SCHEMA: err(f'addon.json: "schema" must be {SCHEMA}')
+    ident = m.get("id", "")
+    if not isinstance(ident, str) or not ID.match(ident): err('addon.json: "id" must be 2-24 lowercase letters, numbers or underscores, starting with a letter')
+    elif ident in RESERVED: err(f'addon.json: "{ident}" already means something in Lua; pick another id')
+    elif ident in BUILT_IN: err(f'addon.json: "{ident}" is already built into Autom8; pick another id')
+    if not str(m.get("name", "")).strip(): err('addon.json: "name" is missing')
+    for key in m:
+        if key not in KNOWN: warnings.append(f'addon.json: "{key}" is not something Autom8 reads')
+
+    main = os.path.join(folder, "main.lua"); source = ""
+    if not os.path.isfile(main): err("main.lua is missing")
+    else:
+        source = open(main, encoding="utf-8").read()
+        if len(source.encode()) > MAX_LUA: err("main.lua is over 200 KB")
+        if not re.search(r"(?m)^return[ \t]+[A-Za-z_]\w*[ \t]*$", source): err("main.lua must end by returning its table of functions, e.g. return M")
+    have = functions(source)
+
+    seen = set()
+    for i, s in enumerate(m.get("settings", [])):
+        where = f"settings[{i}]"
+        if not isinstance(s, dict): err(f"{where}: must be an object"); continue
+        key = s.get("key", "")
+        if not KEY.match(str(key)): err(f'{where}: "key" must be a name scripts can use (letters, numbers, underscores)')
+        if key in seen: err(f'{where}: "{key}" is used twice')
+        seen.add(key)
+        kind = s.get("type", "text")
+        if kind not in ("text", "number", "switch"): err(f'{where}: "type" must be text, number or switch')
+        default = s.get("default")
+        if kind == "number" and default is not None and not isinstance(default, (int, float)): err(f'{where}: the default of a number must be a number')
+        if kind == "switch" and default is not None and not isinstance(default, bool): err(f'{where}: the default of a switch must be true or false')
+        if not str(s.get("label", "")).strip(): warnings.append(f'{where}: no "label", so people will see "{key}"')
+
+    for i, s in enumerate(m.get("scripts", [])):
+        where = f"scripts[{i}]"
+        if not isinstance(s, dict): err(f"{where}: must be an object"); continue
+        file = s.get("file", "")
+        if not file.endswith(".lua") or ".." in file or file.startswith("/"): err(f'{where}: "file" must be a .lua file inside the project')
+        elif not os.path.isfile(os.path.join(folder, file)): err(f"{where}: {file} is missing")
+        elif os.path.getsize(os.path.join(folder, file)) > MAX_LUA: err(f"{where}: {file} is over 200 KB")
+        triggers = s.get("triggers", [])
+        if not triggers: err(f'{where}: needs at least one trigger, e.g. "triggers": ["time.daily"]')
+        for t in triggers:
+            kind = t.get("type", "") if isinstance(t, dict) else t
+            if not isinstance(kind, str) or not TRIGGER.match(kind) or kind == "module": err(f"{where}: {kind!r} is not a trigger")
+
+    for i, c in enumerate(m.get("contributes", [])):
+        where = f"contributes[{i}]"
+        if not isinstance(c, dict): err(f"{where}: must be an object"); continue
+        if c.get("place") not in PLACES: warnings.append(f'{where}: "{c.get("place")}" is not a place this kit knows ({", ".join(PLACES)}); apps that don\'t have it will ignore it')
+        if c.get("function") not in have: err(f'{where}: main.lua has no function called {c.get("function")}')
+
+    pages = set()
+    for i, pg in enumerate(m.get("pages", [])):
+        where = f"pages[{i}]"
+        if not isinstance(pg, dict): err(f"{where}: must be an object"); continue
+        if not NAME.match(str(pg.get("id", ""))): err(f'{where}: "id" must be a name (letters, numbers, underscores)')
+        if pg.get("id") in pages: err(f'{where}: "{pg.get("id")}" is used twice')
+        pages.add(pg.get("id"))
+        if pg.get("function") not in have: err(f'{where}: main.lua has no function called {pg.get("function")}')
+        for moment in pg.get("opens_on", []):
+            if moment not in MOMENTS: warnings.append(f'{where}: "{moment}" is not a moment this kit knows ({", ".join(MOMENTS)}); older apps will ignore it')
+    need = (m.get("requires") or {}).get("api", 1)
+    if not isinstance(need, int) or need < 1: err('"requires": {"api": N} must be a whole number, 1 or more')
+    elif need > API: warnings.append(f"requires add-on level {need}, but this kit only knows level {API}; update the kit to check it properly")
+    for name in ("settings", "data", "api", "show"):
+        if name in have: err(f"main.lua: a function can't be called {name}; {ident}.{name} is provided by Autom8")
+    if not isinstance(m.get("access", []), list): err('"access" must be a list of access names')
+
+    total = 0
+    for i, a in enumerate(m.get("assets", [])):
+        where = f"assets[{i}]"
+        file = a.get("file", "") if isinstance(a, dict) else ""
+        if not file.startswith("assets/") or ".." in file: err(f'{where}: "file" must be inside assets/')
+        elif not os.path.isfile(os.path.join(folder, file)): err(f"{where}: {file} is missing")
+        else:
+            size = os.path.getsize(os.path.join(folder, file)); total += size
+            if size > MAX_ASSET: err(f"{where}: {file} is over 20 MB")
+    if total > MAX_TOTAL: err("the assets add up to more than 60 MB")
+    if ident and source and not have and not m.get("scripts"): warnings.append("the add-on has no functions and no scripts, so it does nothing yet")
+    return m, errors, warnings
+
+
+def report(folder):
+    m, errors, warnings = check(folder)
+    for w in warnings: print(f"  note: {w}")
+    for e in errors: print(f"  problem: {e}")
+    if errors: sys.exit(f"{len(errors)} problem{'s' if len(errors) != 1 else ''} to fix in {folder}")
+    return m
+
+
+def pack(folder):
+    m = report(folder)
+    out_dir = os.path.join(folder, "dist"); os.makedirs(out_dir, exist_ok=True)
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", m["name"]).strip("_") or "addon"
+    version = re.sub(r"[^A-Za-z0-9._-]+", "_", str(m.get("version", "1.0")))
+    out = os.path.join(out_dir, f"{name}-{version}.autom8")
+    files = ["addon.json", "main.lua"] + [s["file"] for s in m.get("scripts", [])] + [a["file"] for a in m.get("assets", [])]
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in dict.fromkeys(files): z.write(os.path.join(folder, f), f)
+    print(f"Packed {out} ({os.path.getsize(out):,} bytes)")
+    return out
+
+
+def new(folder):
+    if os.path.exists(folder): sys.exit(f"{folder} already exists")
+    base = os.path.basename(os.path.normpath(folder))
+    ident = re.sub(r"[^a-z0-9]+", "_", base.lower()).strip("_")[:24] or "my_addon"
+    if not ident[0].isalpha(): ident = "x" + ident[:23]
+    name = base.replace("-", " ").replace("_", " ").strip().capitalize() or "My add-on"
+    os.makedirs(os.path.join(folder, "scripts")); os.makedirs(os.path.join(folder, "assets"))
+    manifest = {"format": "autom8-addon", "schema": SCHEMA, "id": ident, "name": name, "version": "1.0", "author": "", "description": "What it does, in a sentence.",
+                "settings": [{"key": "greeting", "label": "Greeting", "type": "text", "default": "Hello"}],
+                "scripts": [{"file": "scripts/morning.lua", "name": "Every morning", "triggers": [{"type": "time.daily", "options": {"time": "08:00"}}]}],
+                "contributes": [], "assets": []}
+    with open(os.path.join(folder, "addon.json"), "w", encoding="utf-8") as f: json.dump(manifest, f, indent=2); f.write("\n")
+    with open(os.path.join(folder, "main.lua"), "w", encoding="utf-8") as f:
+        f.write(f"""-- {name}: the add-on's functions. Its scripts and people's automations call them as {ident}.name(...).
+-- {ident}.settings holds what the person using it has set, e.g. {ident}.settings.greeting
+local M = {{}}
+
+--- Runs when the add-on is switched on, and again when one of its settings changes.
+function M.start()
+  log.info("{name} is on")
+end
+
+--- Says the greeting. A line starting with three dashes becomes the function's description in the editor.
+function M.greet(name)
+  return {ident}.settings.greeting .. ", " .. (name or "there") .. "!"
+end
+
+return M
+""")
+    with open(os.path.join(folder, "scripts", "morning.lua"), "w", encoding="utf-8") as f:
+        f.write(f"""-- Runs by itself while the add-on is on. Its triggers are listed in addon.json.
+notifications.post({{title = "{name}", message = {ident}.greet()}})
+""")
+    print(f"Made {folder}. Next: edit addon.json and main.lua, then run: autom8-addon pack {folder}")
+
+
+def push(folder):
+    out = pack(folder)
+    try: subprocess.run(["adb", "push", out, "/sdcard/Download/"], check=True)
+    except FileNotFoundError: sys.exit("adb isn't installed. Copy the .autom8 file to the phone another way and tap it.")
+    except subprocess.CalledProcessError: sys.exit("adb couldn't reach a phone. Connect one with USB debugging on, or copy the file another way.")
+    print(f"On the phone: open Files > Downloads, tap {os.path.basename(out)} and choose Autom8.")
+
+
+def main():
+    commands = {"new": new, "check": lambda f: (report(f), print(f"{f}: no problems found")), "pack": pack, "push": push}
+    if len(sys.argv) != 3 or sys.argv[1] not in commands: sys.exit(__doc__)
+    commands[sys.argv[1]](sys.argv[2])
+
+
+if __name__ == "__main__":
+    main()

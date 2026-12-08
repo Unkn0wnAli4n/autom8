@@ -39,6 +39,8 @@ class LuaEngine(private val context: Context,private val db: Database,private va
         try { runLua(a,run,event,cancelled,deadline,::check) } finally { if(outer!=null) RunContext.run.set(outer) else RunContext.run.remove();if(outerAutomation!=null) RunContext.automation.set(outerAutomation) else RunContext.automation.remove(); dev.autom8.system.HiddenScreen.finishRun(context,run);dev.autom8.system.Overlay.finishRun(run) }
     }
     private var debugger: Debugger?=null
+    /** Set to get what the script returns handed back instead of written to a run's history (the app calling an add-on's function to fill a place). Its logs are dropped: there is no run to show them in. */
+    var capture: ((String) -> Unit)?=null
     /** Step-through debugging: [pause] is called before each script line and returns "step" or "continue". */
     interface Debugger { fun pause(line: Int,locals: Map<String,Any?>): String }
     private fun runLua(a: Automation,run: String,event: Map<String,Any?>,cancelled: ()->Boolean,deadline: Long,check: ()->Unit) {
@@ -53,14 +55,16 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                     val value=when(name) {
                         "__check" -> null
                         "__debug" -> {@Suppress("UNCHECKED_CAST") debugger?.pause((args["line"] as Number).toInt(),(args["locals"] as? Map<String,Any?>).orEmpty()) ?: "continue"}
-                        "__result" -> {db.log(run,"RESULT",secrets.redact(args["value"].toString()));null}
+                        "__result" -> {capture?.invoke(args["value"].toString()) ?: db.log(run,"RESULT",secrets.redact(args["value"].toString()));null}
+                        "__addon_data" -> dev.autom8.data.UserAddons.data(db,args["name"].toString(),args["op"].toString(),args["key"] as? String,args["value"])
+                        "__addon_show" -> {dev.autom8.data.UserAddons.get(db,args["name"].toString())?.takeIf {a->a.on && a.pages.any {it.id==args["page"]}} ?: error("No page called ${args["page"]}");@Suppress("UNCHECKED_CAST") dev.autom8.ui.AddonNav.open(context,args["name"].toString(),args["page"].toString(),(args["args"] as? Map<String,Any?>).orEmpty());null}
                         "__addon_settings" -> dev.autom8.data.UserAddons.settingsFor(db,args["name"].toString())
                         "__addon" -> dev.autom8.data.UserAddons.source(db,args["name"].toString())?.let {dev.autom8.workflow.LuaDialect.translate(it)}
                         "__module" -> (db.get("modules",args["name"].toString()) as? String ?: Modules.source(db,args["name"].toString()))?.let {dev.autom8.workflow.LuaDialect.translate(it)}
                         else -> {
                             registry.validate(name,args,a.grants)
                             when(name) {
-                                "log.info","log.debug","log.error","log.warn" -> {require(++logs<=500) {"Log limit reached"}; db.log(run,name.substringAfter('.').uppercase(),secrets.redact(if(args["message"] is String) args["message"].toString() else Json.encode(args["message"])));null}
+                                "log.info","log.debug","log.error","log.warn" -> {require(++logs<=500) {"Log limit reached"}; if(capture==null) db.log(run,name.substringAfter('.').uppercase(),secrets.redact(if(args["message"] is String) args["message"].toString() else Json.encode(args["message"])));null}
                                 "events.current" -> event
                                 "storage.get" -> db.get(a.id,args["key"].toString())
                                 "storage.set" -> {db.set(a.id,args["key"].toString(),args["value"]);null}
@@ -174,7 +178,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                     l.push(mapOf("value" to value),Lua.Conversion.FULL);1
                 } catch(e: Exception) {l.push(mapOf("error" to secrets.redact(e.message ?: e.javaClass.simpleName)),Lua.Conversion.FULL);1}
             });lua.setGlobal("__host")
-            val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"addons" to dev.autom8.data.UserAddons.namespaces(db),"capabilities" to registry.capabilities().filter {it.addon==null}.map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})
+            val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"addons" to dev.autom8.data.UserAddons.namespaces(db),"addonApi" to dev.autom8.data.UserAddons.API,"capabilities" to registry.capabilities().filter {it.addon==null}.map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})
             lua.push(config,Lua.Conversion.FULL);lua.setGlobal("__config")
             lua.push(dev.autom8.workflow.LuaDialect.translate(a.source));lua.setGlobal("__source")
             lua.push(event,Lua.Conversion.FULL);lua.setGlobal("__event")

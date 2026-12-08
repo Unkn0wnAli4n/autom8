@@ -1,0 +1,379 @@
+# Making add-ons for Autom8
+
+An add-on is a feature someone installs into Autom8 and switches on. It has its own code, its own settings, things it
+does by itself, and it can put its own elements into Autom8's screens. You write it on a computer, pack it into one
+`.autom8` file, and anyone can install that file by tapping it.
+
+You need a text editor and Python 3. You do not need Android Studio.
+
+- [Quick start](#quick-start)
+- [What an add-on is made of](#what-an-add-on-is-made-of)
+- [addon.json](#addonjson)
+- [main.lua](#mainlua)
+- [Settings](#settings)
+- [Scripts: what it does by itself](#scripts-what-it-does-by-itself)
+- [Places: putting things into Autom8's screens](#places-putting-things-into-autom8s-screens)
+- [Assets](#assets)
+- [Access and safety](#access-and-safety)
+- [Testing on a phone](#testing-on-a-phone)
+- [Limits](#limits)
+- [What stays the same between versions](#what-stays-the-same-between-versions)
+
+## Quick start
+
+```sh
+./autom8-addon new my-addon      # makes the project folder
+./autom8-addon check my-addon    # looks for mistakes
+./autom8-addon pack my-addon     # writes my-addon/dist/My_addon-1.0.autom8
+```
+
+Send the `.autom8` file to a phone with Autom8 0.4.3 or newer, tap it and choose **Autom8**. The add-on appears on the
+**Add-ons** tab, switched off. Switch it on.
+
+## What an add-on is made of
+
+```
+my-addon/
+  addon.json        what the add-on is: name, settings, scripts, places
+  main.lua          its functions
+  scripts/*.lua     things it does by itself, each with triggers
+  assets/*          sounds, pictures and files it brings along
+```
+
+The `.autom8` file is this folder zipped. `autom8-addon pack` checks it first and leaves out anything `addon.json`
+doesn't mention.
+
+## addon.json
+
+```json
+{
+  "format": "autom8-addon",
+  "schema": 2,
+  "id": "camring",
+  "name": "Camera ring",
+  "version": "1.2",
+  "author": "You",
+  "description": "A ring around the camera hole: red when no app is using a camera, green when one is.",
+  "settings": [],
+  "scripts": [],
+  "contributes": [],
+  "assets": []
+}
+```
+
+| Field | What it is |
+|---|---|
+| `format` | Always `"autom8-addon"`. |
+| `schema` | Always `2`. |
+| `id` | The add-on's name in code: 2 to 24 lowercase letters, numbers or underscores, starting with a letter. Its functions are called as `id.name()`. It can't be a name Autom8 already uses (`device`, `log`, `ai`…). Choose it once: an add-on with the same `id` replaces the installed one. |
+| `name` | What people see on the Add-ons tab. |
+| `version` | Any text, shown to people. |
+| `author`, `description` | Shown before installing and on the add-on's page. |
+| `requires` | Optional: `{"api": 1}`, the lowest add-on level it works on. See [Compatibility](#compatibility). |
+| `access` | Optional: access to ask for on top of what Autom8 finds in your code. See [Access and safety](#access-and-safety). |
+| `settings` | See [Settings](#settings). |
+| `pages` | See [Pages](#pages-screens-of-your-own). |
+| `scripts` | See [Scripts](#scripts-what-it-does-by-itself). |
+| `contributes` | See [Places](#places-putting-things-into-autom8s-screens). |
+| `assets` | See [Assets](#assets). |
+
+## main.lua
+
+`main.lua` builds a table of functions and returns it. The language is the same Lua automations use, with every
+function automations have (`device.state()`, `notifications.post{…}`, `http.request{…}`, `overlay.show{…}` and the
+rest). The in-app **Docs → Reference** lists them all.
+
+```lua
+local M = {}
+
+--- Runs when the add-on is switched on, and again when one of its settings changes.
+function M.start()
+  M.update()
+end
+
+--- Draws the ring, or recolours it if it is already up.
+function M.update()
+  ...
+end
+
+return M
+```
+
+- **Everything on the returned table is public.** The add-on's own scripts call it as `camring.update()`, and so can
+  any automation the person writes. Functions appear in the editor's suggestions.
+- **A line starting with `---` above a function is its description.**
+- **Names starting with `_` are private**: `function M._helper()` is not offered to anyone.
+- **`start`** is special: Autom8 runs it when the add-on is switched on and whenever a setting changes. Make it safe to
+  run twice.
+- **`open`** is special: if it exists and the add-on has no [pages](#pages-screens-of-your-own), its entry shows an
+  **Open** button that runs it. With pages, **Open** shows the first page.
+- **`settings`, `data`, `show` and `api`** are provided by Autom8 on your add-on's name, so don't name functions that.
+- **Inside `main.lua`, refer to yourself by id**: `camring.settings`, `camring.update()`.
+
+## Settings
+
+Settings are what the person using the add-on can change without seeing code. Autom8 draws the fields on the add-on's
+page.
+
+```json
+"settings": [
+  {"key": "gap", "label": "Gap around the hole", "type": "number", "default": 16},
+  {"key": "idle_colour", "label": "Colour when idle", "type": "text", "default": "#ff2d2d"},
+  {"key": "show_list", "label": "List what spent it", "type": "switch", "default": true}
+]
+```
+
+| Field | What it is |
+|---|---|
+| `key` | The name in code: `camring.settings.gap`. |
+| `label` | What people see. |
+| `type` | `text`, `number` or `switch`. |
+| `default` | The value until the person changes it. |
+
+Read them with `id.settings.key`. The value is always there and always the right type: a number setting is never
+`nil` or text. Read settings when you need them rather than keeping a copy, so a change takes effect at once.
+
+## Scripts: what it does by itself
+
+A script is a Lua file with triggers. While the add-on is on, Autom8 runs the script when any of its triggers fires.
+People never see these in their automations list.
+
+```json
+"scripts": [
+  {"file": "scripts/camera.lua", "name": "Camera used or released",
+   "triggers": ["camera.inUse", "camera.released", "device.boot"], "timeout": 30},
+  {"file": "scripts/morning.lua", "name": "Every morning",
+   "triggers": [{"type": "time.daily", "options": {"time": "08:00"}}]}
+]
+```
+
+| Field | What it is |
+|---|---|
+| `file` | The Lua file, inside the project. |
+| `name` | Shown on the add-on's page under "Does by itself", and in run history. |
+| `triggers` | One or more. A trigger is its name (`"camera.inUse"`), or `{"type": …, "options": {…}}` when it needs options. |
+| `timeout` | Seconds the script may run, 1 to 600. Default 60. |
+
+Trigger names and their options are the same as for automations; the in-app **Docs → Triggers** lists them. Inside a
+script, `event` describes what fired it, as in an automation.
+
+Keep scripts short and put the work in `main.lua`:
+
+```lua
+-- scripts/camera.lua
+camring.update()
+```
+
+## Places: putting things into Autom8's screens
+
+A place is a spot in one of Autom8's own screens where add-ons can put elements. Your add-on never draws anything.
+It names a place and a function; when the screen is shown, Autom8 calls the function and draws what it returns, in
+Autom8's own style. Switch the add-on off and its elements are gone.
+
+```json
+"contributes": [
+  {"place": "insights.cards", "function": "insights"}
+]
+```
+
+```lua
+function M.insights(args)
+  local use = usage.ai({days = args.days})
+  return {
+    {kind = "stat", label = "AI cost", value = use.text, icon = "payments"},
+  }
+end
+```
+
+The function returns one element or a list of them. Each element is a table with a `kind`; the kinds are listed under
+[Elements](#elements). An element of a kind the place doesn't take is left out.
+
+| Place | Where | Called with | Takes |
+|---|---|---|---|
+| `insights.cards` | Activity → Insights, under the charts | `{days = 1, 7 or 30}`, the period the person picked | `stat`, `list`, `button` |
+| `home.cards` | The top of the Automations screen | `{}` | `stat`, `list`, `button` |
+
+A place function must be quick: it has 4 seconds, it is called again while the screen is open, and each call may put
+up to 12 elements there. What it logs is dropped. If it fails, the add-on's elements are simply not shown.
+
+More places will be added. If you need one that isn't here, ask for it: a place is added to Autom8 once and then every
+add-on can use it.
+
+## Pages: screens of your own
+
+A page is a whole screen that belongs to your add-on. Like a place, you don't draw it: a function returns what is on
+it and Autom8 draws it.
+
+```json
+"pages": [
+  {"id": "chat", "title": "Assistant", "function": "chat", "opens_on": ["assist"]},
+  {"id": "cost", "title": "AI cost", "function": "cost"}
+]
+```
+
+```lua
+function M.cost(args)
+  local use = usage.ai({days = 30})
+  return {
+    title = "AI cost",
+    elements = {
+      {kind = "stat", label = "30 days", value = use.text, icon = "payments"},
+      {kind = "button", label = "Reset", style = "danger", action = {call = "reset"}},
+    },
+  }
+end
+```
+
+The page function gets the `args` the page was opened with and returns:
+
+| Field | What it is |
+|---|---|
+| `title` | The title in the bar (otherwise the one in `addon.json`). |
+| `elements` | What is on the page, top to bottom. See [Elements](#elements). |
+| `input` | Optional bar at the bottom to type or speak into: `{hint, voice = true, listen = true, action = {call = "send"}}`. The action's function gets `{text = "…"}`. `voice` adds a microphone button; `listen` starts listening as the page opens. |
+| `refresh` | Optional: fill the page again every this many seconds (2 or more). |
+
+A page function has 20 seconds. The first page in `addon.json` is what **Open** on the add-on's own entry shows.
+
+How a page gets opened:
+
+- **From an element**, anywhere: `action = {open = "cost", args = {…}}`. This is how a tile on Insights opens a page.
+- **From code**: `my_addon.show("cost", {…})` in a script or automation brings Autom8 forward with the page open.
+- **By itself**: `"opens_on": ["assist"]` opens the page when the person calls up the phone's assistant (long-press of
+  the side or home button) and has chosen Autom8 as the digital assistant app in Android's settings.
+
+### Elements
+
+| Kind | Fields | Drawn as |
+|---|---|---|
+| `text` | `text`, `style` (`title`, `heading`, `small`; leave out for normal) | A paragraph. |
+| `stat` | `label`, `value`, `icon`, `action` | A tile with a big value. Tiles that follow each other sit three to a row. |
+| `list` | `title`, `rows = {{title, detail, value, icon, action}, …}`, `empty`, `note` | A titled group of rows. `empty` is shown when there are no rows, `note` is small print underneath. |
+| `button` | `label`, `icon`, `style` (`plain`, `danger`; leave out for the main one), `action` | A button. |
+| `switch` | `label`, `value` (true/false), `action` | A switch. The action's function gets `{value = true/false}`. |
+| `chat` | `messages = {{from = "me" or "them", text}, …}` | A conversation in bubbles; the page stays at the newest. |
+| `divider`, `space` | | A line; a gap. |
+
+`icon` is one of: `payments`, `chart`, `bolt`, `star`, `time`, `check`, `warning`, `heart`, `message`, `sparkle`,
+`mic`, `delete`, `settings`, `person`, `note`, `play`, `add`, `info`, `memory`, `open`.
+
+### Actions
+
+Anything with an `action` can be tapped. An action is one of:
+
+| Action | What happens |
+|---|---|
+| `{open = "page", args = {…}}` | Opens one of your pages. |
+| `{call = "function", args = {…}}` | Runs one of your functions (up to 3 minutes; a progress bar shows), then fills the page again. |
+| `{back = true}` | Closes the page. |
+
+A called function may return nothing, or a table: `{toast = "Saved"}` shows a short message, and `open` or `back`
+there work as above. If it fails, the person sees the error, so raise errors in plain words: `error("No AI model is
+set up yet", 0)`.
+
+## Storage
+
+Each add-on has its own storage. Only your add-on's code reads or writes it, it is removed with the add-on, and it is
+never part of an exported file.
+
+```lua
+my_addon.data.set("history", {{from = "me", text = "Hi"}})   -- text, numbers, true/false, tables
+local history = my_addon.data.get("history") or {}
+my_addon.data.remove("history")
+local keys = my_addon.data.keys()
+```
+
+Keys are up to 80 letters, numbers or `_ . : -`; an add-on can keep 2,000 of them. Settings the person fills in belong
+in [Settings](#settings); storage is for what the add-on itself keeps.
+
+### Data for places
+
+Some functions exist so add-ons can show what Autom8 knows:
+
+| Function | Returns |
+|---|---|
+| `usage.ai({days = 7})` | What AI models cost: `{usd, text, calls, tokens, owners = {{id, name, usd, text, calls, tokens}}}`. `text` is ready to show (`"$0.12"`). |
+
+## Assets
+
+Files the add-on brings: sounds, pictures, text.
+
+```json
+"assets": [
+  {"file": "assets/chime.wav", "name": "RingChime", "folder": "Camera ring", "description": "Played when the camera opens"}
+]
+```
+
+They are added to the person's assets when the add-on is installed, and code uses them like any asset:
+`audio.play({asset = assets.RingChime})`. One asset can be 20 MB at most, all of them together 60 MB.
+
+## Access and safety
+
+Autom8 guards anything sensitive behind access the person grants: notifications, the network, screen control and so
+on. Autom8 reads your code, works out which access its functions require, and asks the person for exactly that when
+they switch the add-on on:
+
+> **Turn on Camera ring?** It will be allowed to use: Screen control.
+
+An add-on that decides while running what to call (an assistant picking a tool, say) can't be read that way. It
+lists the extra access in `addon.json`, by the names Autom8 uses: `"access": ["ai", "speech", "launch"]`. The person is
+shown these too.
+
+- An add-on never gets access the person didn't allow.
+- An automation that calls your functions runs them with *its own* access, not the add-on's.
+- An add-on arrives switched off, and after an update it is switched off again, so the person approves it afresh.
+- The exported file never contains access grants, API keys, stored data or the person's settings.
+
+Before installing, people are told that an add-on is someone else's code. Write a `description` that says plainly
+what yours does.
+
+## Testing on a phone
+
+```sh
+./autom8-addon push my-addon
+```
+
+This packs the add-on and copies it to the phone's Downloads over adb. Then open **Files → Downloads** on the phone,
+tap the file and choose **Autom8**. Installing again over the top replaces the add-on (same `id`) and switches it off.
+
+Without adb, send yourself the `.autom8` file any way you like and tap it.
+
+When something goes wrong:
+
+- **A script failed**: Activity → Runs shows the run under the script's name, with the error and line.
+- **`start` failed**: it is in Activity → Runs as "*Name* · start".
+- **A place shows nothing**: the function failed, took too long, or returned a kind the place doesn't take. Call the
+  function from a test automation (`log.info(my_addon.insights({days = 7}))`) to see what it returns.
+
+## Limits
+
+- **An add-on can do what Autom8 can do.** It combines Autom8's functions; it can't add a new Android ability. If you
+  need one, ask for it to be added to Autom8.
+- A script or function runs for 10 minutes at most, a place function for 4 seconds.
+- A run can make 1,000 calls to Autom8's functions and use about 16 MB of memory.
+- `main.lua` and each script can be 200 KB.
+
+## Compatibility
+
+Autom8 and add-ons are updated separately, so both directions are promised.
+
+**An add-on keeps working on newer Autom8.** Nothing an add-on uses is removed, renamed or changed in meaning: places,
+element kinds and their fields, actions, the functions on your add-on's name (`settings`, `data`, `show`, `api`), and
+Autom8's own functions and what they return. Things are only added.
+
+**A newer add-on does not break older Autom8.** Autom8 skips what it doesn't know: a field in `addon.json`, a place,
+an element kind, a field of an element, an `opens_on` moment. The rest of the add-on works.
+
+**The add-on level.** Everything added for add-ons raises one number, the add-on level. This document describes
+level 1.
+
+- `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses
+  it and tells the person to update the app. Leave it at the lowest level your add-on really needs.
+- `my_addon.api` is the level of the Autom8 it is running on, so one add-on can use newer things where they exist:
+  `if my_addon.api >= 2 then … end`.
+
+**Files.** `schema` changes only when an add-on file has to be packed differently; Autom8 keeps reading every schema
+it has ever read (it still reads the files Autom8 0.4.2 exported).
+
+**Stored data.** What an add-on keeps in storage and settings survives an update of the add-on (same `id`). Keep
+reading what your older versions wrote.

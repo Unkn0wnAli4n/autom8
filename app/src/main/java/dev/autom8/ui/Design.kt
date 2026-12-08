@@ -216,6 +216,7 @@ internal val Triggers = listOf(
     TriggerInfo("flashlight.on", "Flashlight turns on", "When the torch is switched on (by you, an app or an automation).", Icons.Outlined.FlashlightOn),
     TriggerInfo("flashlight.off", "Flashlight turns off", "When the torch is switched off.", Icons.Outlined.FlashlightOff),
     TriggerInfo("camera.inUse", "Camera in use", "When any app starts using a camera (including face unlock).", Icons.Outlined.Videocam),
+    TriggerInfo("assist.invoked", "Assistant gesture", "When you call up the phone's assistant (long-press the side or home button) with Autom8 chosen as the digital assistant app.", Icons.Outlined.Assistant),
     TriggerInfo("camera.released", "Camera released", "When no app is using a camera any more.", Icons.Outlined.VideocamOff),
     TriggerInfo("device.shake", "Shake the phone", "Shake it firmly a few times.", Icons.Outlined.Vibration),
     TriggerInfo("device.faceDown", "Phone turned face down", "When you put the phone face down.", Icons.Outlined.FlipToBack),

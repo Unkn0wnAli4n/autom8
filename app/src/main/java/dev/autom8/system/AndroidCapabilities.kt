@@ -178,6 +178,12 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "device.wake"->PhoneFeatures.wake(context,(args["seconds"] as? Number)?.toDouble() ?: 10.0)
         "device.toast"->{PhoneFeatures.toast(context,args["text"].toString(),args["long"]==true);null}
         "device.state"->PhoneFeatures.state(context)
+        "usage.ai"->{
+            val days=((args["days"] as? Number)?.toInt() ?: 7).coerceIn(1,90);val names=db.automations().associate {it.id to it.name}
+            val owners=dev.autom8.ai.Spend.owners(context,days);val total=owners.fold(dev.autom8.ai.Spend.Total()) {acc,o->acc+o.second}
+            mapOf("days" to days,"usd" to total.usd,"text" to dev.autom8.ai.Spend.usd(total.usd),"calls" to total.calls,"tokens" to total.input+total.output,
+                "owners" to owners.sortedByDescending {it.second.usd}.map {(id,t)->mapOf("id" to id,"name" to (names[id] ?: if(id==dev.autom8.ai.Spend.APP)"Autom8 itself" else "Deleted automation"),"usd" to t.usd,"text" to dev.autom8.ai.Spend.usd(t.usd),"calls" to t.calls,"tokens" to t.input+t.output)})
+        }
         "device.doNotDisturb"->{PhoneFeatures.dnd(context,args["mode"].toString().lowercase())}
         "clipboard.set"->{PhoneFeatures.setClipboard(context,args["text"].toString());null}
         "clipboard.get"->PhoneFeatures.getClipboard(context) ?: runCatching {(ShizukuClient.call(context,"clipboard") as? Map<*,*>)?.get("text") as? String}.getOrNull()

@@ -275,6 +275,11 @@ end
 for _,ns in ipairs(config.addons or {}) do
   if env[ns]==nil then
     local lib
+    local store={
+      get=function(key) return invoke('__addon_data',{name=ns,op='get',key=key}) end,
+      set=function(key,value) invoke('__addon_data',{name=ns,op='set',key=key,value=value}) end,
+      remove=function(key) invoke('__addon_data',{name=ns,op='remove',key=key}) end,
+      keys=function() return invoke('__addon_data',{name=ns,op='keys'}) or {} end}
     local function library()
       if lib==nil then
         local code=invoke('__addon',{name=ns});assert(type(code)=='string','Add-on not found: '..ns)
@@ -286,6 +291,10 @@ for _,ns in ipairs(config.addons or {}) do
     env[ns]=setmetatable({}, {__index=function(_,k)
       -- ns.settings: what the person using the add-on has set, read fresh each time.
       if k=='settings' then return invoke('__addon_settings',{name=ns}) or {} end
+      -- ns.api: the add-on framework level of this app. ns.data: the add-on's own storage. ns.show: open one of its pages.
+      if k=='api' then return config.addonApi end
+      if k=='data' then return store end
+      if k=='show' then return function(page,args) invoke('__addon_show',{name=ns,page=page,args=args or {}}) end end
       local v=library()[k]
       if v==nil then error('Unknown function: '..ns..'.'..tostring(k),2) end
       return v

@@ -1,0 +1,228 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+package dev.autom8.ui
+
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.autom8.Autom8App
+import dev.autom8.autom8
+import dev.autom8.data.UserAddons
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Add-on pages and what happens when an add-on's element is tapped. An add-on never draws: its functions return
+ * descriptions ({kind = "button", label = …, action = {call = "send"}}) and everything here draws them in the app's
+ * own style. A kind or field this version doesn't know is skipped, so newer add-ons still open on older apps.
+ */
+object AddonNav {
+    data class Request(val addon: String, val page: String, val args: Map<String, Any?> = emptyMap())
+    val stack = mutableStateListOf<Request>()
+    /** Bumped after an add-on function ran from a tap, so pages and places ask again. */
+    val changes = mutableIntStateOf(0)
+    val busy = mutableStateOf(false)
+    val message = mutableStateOf<String?>(null)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Opens an add-on's page on top of whatever is showing, bringing Autom8 forward when it is called from a script. */
+    fun open(context: Context, addon: String, page: String, args: Map<String, Any?> = emptyMap()) {
+        main.post { stack += Request(addon, page, args) }
+        if (context !is android.app.Activity || context !is dev.autom8.MainActivity) runCatching { context.startActivity(Intent(context, dev.autom8.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+    }
+    fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+
+    /**
+     * Does what an element's `action` says: {open = "page", args = {…}} opens one of the add-on's pages,
+     * {call = "function", args = {…}} runs one of its functions, {back = true} closes the page. A called function can
+     * answer with the same three, plus {toast = "…"}; otherwise the page it was called from is simply filled again.
+     */
+    suspend fun act(context: Context, addon: String, action: Any?, extra: Map<String, Any?> = emptyMap()) {
+        val a = action as? Map<*, *> ?: return
+        val args = (a["args"] as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value } + extra
+        when {
+            a["open"] != null -> stack += Request(addon, a["open"].toString(), args)
+            a["back"] == true -> back()
+            a["call"] != null -> {
+                val target = UserAddons.get(context.autom8.db, addon) ?: return
+                busy.value = true
+                val result = withContext(Dispatchers.IO) { runCatching { UserAddons.invoke(context, target, a["call"].toString(), args, 180_000) } }
+                busy.value = false; changes.intValue++
+                result.exceptionOrNull()?.let { message.value = dev.autom8.runtime.friendlyError(it.message ?: "That didn't work") }
+                (result.getOrNull() as? Map<*, *>)?.let { r -> r["toast"]?.let { message.value = it.toString().take(200) }; if (r["open"] != null || r["back"] == true) act(context, addon, r) }
+            }
+        }
+    }
+}
+
+private val ElementIcons: Map<String, ImageVector> = mapOf("payments" to Icons.Outlined.Payments, "chart" to Icons.Outlined.Insights, "bolt" to Icons.Outlined.Bolt, "star" to Icons.Outlined.StarOutline, "time" to Icons.Outlined.Schedule,
+    "check" to Icons.Outlined.CheckCircleOutline, "warning" to Icons.Outlined.WarningAmber, "heart" to Icons.Outlined.FavoriteBorder, "message" to Icons.Outlined.ChatBubbleOutline, "sparkle" to Icons.Outlined.AutoAwesome,
+    "mic" to Icons.Outlined.Mic, "delete" to Icons.Outlined.DeleteOutline, "settings" to Icons.Outlined.Settings, "person" to Icons.Outlined.PersonOutline, "note" to Icons.Outlined.StickyNote2, "play" to Icons.Outlined.PlayArrow,
+    "add" to Icons.Outlined.Add, "info" to Icons.Outlined.Info, "memory" to Icons.Outlined.Psychology, "open" to Icons.Outlined.OpenInNew)
+private fun icon(name: Any?): ImageVector = ElementIcons[name?.toString()] ?: Icons.Outlined.Extension
+private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.toString()?.take(max).orEmpty()
+
+/** What switched-on add-ons put in [place], fetched off the main thread and again when an add-on changes or [refresh] does. */
+@Composable internal fun addonElements(app: Autom8App, place: String, args: Map<String, Any?>, refresh: Any? = null): List<UserAddons.Element> {
+    val elements by produceState(emptyList<UserAddons.Element>(), place, args, refresh, addonChanges.intValue, AddonNav.changes.intValue) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.render(app, place, args) }.getOrDefault(emptyList()) } }
+    return elements
+}
+
+/** Draws add-on elements for a place: stat tiles three to a row, then everything else in order. */
+@Composable internal fun AddonElements(app: Autom8App, elements: List<UserAddons.Element>, modifier: Modifier = Modifier) {
+    if (elements.isEmpty()) return
+    val scope = rememberCoroutineScope()
+    val act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit = { e, action, extra -> scope.launch { AddonNav.act(app, e.addon, action, extra) } }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        elements.filter { it.kind == "stat" }.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { e -> StatTile(Modifier.weight(1f), e, act) }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        elements.filter { it.kind != "stat" }.forEach { e -> AddonElement(e, act) }
+    }
+}
+
+@Composable private fun StatTile(modifier: Modifier, e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
+    val action = e.data["action"]
+    Surface(modifier.then(if (action != null) Modifier.clickable { act(e, action, emptyMap()) } else Modifier), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(12.dp)) {
+            IconBadge(icon(e.data["icon"]), Accent.Lua, 32)
+            Text(e.text("value", 16), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp), maxLines = 1)
+            Text(e.text("label", 24), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** One element, in the app's style. Kinds: text, stat, list, button, switch, chat, divider, space. Anything else draws nothing. */
+@Composable private fun AddonElement(e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
+    when (e.kind) {
+        "text" -> Text(e.text("text", 4000), style = when (e.text("style")) { "title" -> MaterialTheme.typography.titleLarge; "heading" -> MaterialTheme.typography.titleMedium; "small" -> MaterialTheme.typography.bodySmall; else -> MaterialTheme.typography.bodyLarge },
+            color = if (e.text("style") == "small") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+        "stat" -> StatTile(Modifier.fillMaxWidth(), e, act)
+        "list" -> {
+            val rows = (e.data["rows"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.take(100)
+            Column {
+                e.text("title", 40).takeIf { it.isNotBlank() }?.let { SectionHeader(it) }
+                if (rows.isEmpty()) e.text("empty", 200).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                else RowGroup { rows.forEachIndexed { i, r ->
+                    if (i > 0) RowDivider()
+                    ListRow(r["title"]?.toString()?.take(80).orEmpty(), r["detail"]?.toString()?.take(200)?.ifBlank { null }, icon(r["icon"]), Accent.Lua, onClick = r["action"]?.let { a -> { act(e, a, emptyMap()) } },
+                        trailing = r["value"]?.toString()?.take(16)?.let { v -> { Text(v, fontWeight = FontWeight.SemiBold) } })
+                } }
+                e.text("note", 300).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp)) }
+            }
+        }
+        "button" -> {
+            val content: @Composable RowScope.() -> Unit = { e.data["icon"]?.let { Icon(icon(it), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }; Text(e.text("label", 40)) }
+            val click = { act(e, e.data["action"], emptyMap()) }
+            when (e.text("style")) {
+                "plain" -> OutlinedButton(onClick = click, content = content)
+                "danger" -> OutlinedButton(onClick = click, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error), content = content)
+                else -> Button(onClick = click, content = content)
+            }
+        }
+        "switch" -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(e.text("label", 80), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Switch(e.data["value"] == true, { act(e, e.data["action"], mapOf("value" to it)) })
+        }
+        "chat" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            (e.data["messages"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.takeLast(200).forEach { m ->
+                val mine = m["from"] == "me"
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                    Surface(Modifier.widthIn(max = 320.dp), shape = RoundedCornerShape(18.dp), color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(m["text"]?.toString()?.take(8000).orEmpty(), Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        }
+        "divider" -> HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        "space" -> Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** The add-on page on top of the stack, full screen over the app. Shows nothing when no page is open. */
+@Composable internal fun AddonPageHost(app: Autom8App, onMessage: (String) -> Unit) {
+    // What an add-on has to say shows on its page when one is open (the app's own message bar is underneath it).
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { snapshotFlow { AddonNav.message.value }.collect { text -> if (text != null) { AddonNav.message.value = null; if (AddonNav.stack.isEmpty()) onMessage(text) else snack.showSnackbar(text) } } }
+    val request = AddonNav.stack.lastOrNull() ?: return
+    BackHandler { AddonNav.back() }
+    val scope = rememberCoroutineScope()
+    key(request, AddonNav.stack.size) {
+        var tick by remember { mutableIntStateOf(0) }
+        val loaded by produceState<Result<UserAddons.Page>?>(null, AddonNav.changes.intValue, tick) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.page(app, request.addon, request.page, request.args) } } }
+        val page = loaded?.getOrNull()
+        LaunchedEffect(page?.refreshSeconds) { val every = page?.refreshSeconds ?: 0; if (every > 0) while (true) { delay(every * 1000L); tick++ } }
+        val act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit = { e, action, extra -> scope.launch { AddonNav.act(app, e.addon, action, extra) } }
+        Scaffold(
+            topBar = { Column {
+                TopAppBar(title = { Text(page?.title?.ifBlank { null } ?: UserAddons.get(app.db, request.addon)?.name.orEmpty(), fontWeight = FontWeight.SemiBold) },
+                    navigationIcon = { IconButton(onClick = { AddonNav.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
+                if (AddonNav.busy.value) LinearProgressIndicator(Modifier.fillMaxWidth())
+            } },
+            bottomBar = { page?.input?.let { input -> InputBar(input, enabled = !AddonNav.busy.value) { text -> scope.launch { AddonNav.act(app, request.addon, input["action"], mapOf("text" to text)) } } } },
+            snackbarHost = { SnackbarHost(snack) },
+            containerColor = MaterialTheme.colorScheme.background
+        ) { padding ->
+            when {
+                loaded == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                page == null -> EmptyState(Icons.Outlined.ErrorOutline, "This page couldn't open", dev.autom8.runtime.friendlyError(loaded?.exceptionOrNull()?.message ?: "The add-on didn't answer."), Modifier.padding(padding), action = "Try again", onAction = { tick++ })
+                else -> {
+                    val list = rememberLazyListState()
+                    // A conversation stays at its newest message.
+                    val chat = page.elements.sumOf { e -> if (e.kind == "chat") (e.data["messages"] as? List<*>)?.size ?: 0 else 0 }
+                    // Stat tiles that follow each other sit side by side, three to a row.
+                    val rows = remember(page.elements) { buildList<List<UserAddons.Element>> { page.elements.forEach { e -> val last = lastOrNull(); if (e.kind == "stat" && last != null && last.first().kind == "stat" && last.size < 3) set(lastIndex, last + e) else add(listOf(e)) } } }
+                    LaunchedEffect(chat, rows.size) { if (chat > 0 && rows.isNotEmpty()) list.scrollToItem(rows.lastIndex, Int.MAX_VALUE / 2) }
+                    LazyColumn(Modifier.fillMaxSize().padding(padding), state = list, contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(rows.size) { i ->
+                            val row = rows[i]
+                            if (row.first().kind == "stat") Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { e -> StatTile(Modifier.weight(1f), e, act) }; repeat(3 - row.size) { Spacer(Modifier.weight(1f)) } }
+                            else AddonElement(row.first(), act)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The bar at the bottom of a page that asked for one ({input = {hint, action, voice, listen}}): type, or speak with the phone's own speech recogniser. */
+@Composable private fun InputBar(input: Map<String, Any?>, enabled: Boolean, onSend: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val voice = input["voice"] == true
+    val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let(onSend)
+    }
+    val speak = { runCatching { listen.launch(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)) }; Unit }
+    // {listen = true}: start listening as the page opens (the assistant gesture).
+    LaunchedEffect(Unit) { if (voice && input["listen"] == true) speak() }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(text, { text = it.take(4000) }, placeholder = { Text(input["hint"]?.toString()?.take(60) ?: "Type here") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4, enabled = enabled)
+            if (voice) IconButton(onClick = speak, enabled = enabled) { Icon(Icons.Outlined.Mic, "Speak") }
+            IconButton(onClick = { val t = text.trim(); if (t.isNotEmpty()) { text = ""; onSend(t) } }, enabled = enabled && text.isNotBlank()) { Icon(Icons.AutoMirrored.Outlined.Send, "Send") }
+        }
+    }
+}

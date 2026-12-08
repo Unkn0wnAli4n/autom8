@@ -21,14 +21,52 @@ import java.util.zip.ZipOutputStream
  */
 data class UserAddon(val id: String, val name: String, val version: String = "1.0", val author: String = "", val description: String = "",
                      val library: String = "", /** What it does by itself: scripts with triggers, kept inside the add-on. */ val automations: List<String> = emptyList(), val assets: List<String> = emptyList(), val imported: Boolean = false,
-                     val on: Boolean = false, val settings: List<AddonSetting> = emptyList()) {
+                     val on: Boolean = false, val settings: List<AddonSetting> = emptyList(),
+                     /** What it puts into the app's own screens: see [Places]. */ val contributes: List<Contribution> = emptyList(),
+                     /** Its own pages, each filled by one of its functions. */ val pages: List<AddonPage> = emptyList(),
+                     /** Access it asks for on top of what its code visibly uses (for add-ons that decide at run time what to call). */ val access: Set<String> = emptySet()) {
     fun toMap(): Map<String, Any?> = mapOf("id" to id, "name" to name, "version" to version, "author" to author, "description" to description, "library" to library, "automations" to automations, "assets" to assets, "imported" to imported,
-        "on" to on, "settings" to settings.map { it.toMap() })
+        "on" to on, "settings" to settings.map { it.toMap() }, "contributes" to contributes.map { it.toMap() }, "pages" to pages.map { it.toMap() }, "access" to access.toList())
     companion object {
         fun from(m: Map<*, *>) = UserAddon(m["id"].toString(), m["name"].toString(), m["version"]?.toString() ?: "1.0", m["author"]?.toString().orEmpty(), m["description"]?.toString().orEmpty(), m["library"]?.toString().orEmpty(),
             (m["automations"] as? List<*>).orEmpty().map { it.toString() }, (m["assets"] as? List<*>).orEmpty().map { it.toString() }, m["imported"] == true, m["on"] == true,
-            (m["settings"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { s -> AddonSetting.from(s) } })
+            (m["settings"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { s -> AddonSetting.from(s) } },
+            (m["contributes"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { c -> Contribution.from(c) } },
+            (m["pages"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { c -> AddonPage.from(c) } }, (m["access"] as? List<*>).orEmpty().map { it.toString() }.toSet())
     }
+}
+/** A page of the add-on's own: Autom8 calls [function] and draws the elements it returns. [opensOn] names moments the page opens by itself ("assist": the phone's assistant gesture). */
+data class AddonPage(val id: String, val title: String, val function: String, val opensOn: Set<String> = emptySet()) {
+    fun toMap(): Map<String, Any?> = mapOf("id" to id, "title" to title, "function" to function, "opens_on" to opensOn.toList())
+    companion object {
+        private val NAME = Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")
+        fun from(m: Map<*, *>): AddonPage? {
+            val id = m["id"]?.toString() ?: return null; val function = m["function"]?.toString() ?: return null
+            return if (id.matches(NAME) && function.matches(NAME)) AddonPage(id, m["title"]?.toString()?.take(60).orEmpty(), function, (m["opens_on"] as? List<*>).orEmpty().map { it.toString() }.toSet()) else null
+        }
+    }
+}
+/** "Call my [function] to fill [place]": one thing an add-on puts into one of the app's screens. */
+data class Contribution(val place: String, val function: String) {
+    fun toMap(): Map<String, Any?> = mapOf("place" to place, "function" to function)
+    companion object {
+        fun from(m: Map<*, *>): Contribution? {
+            val place = m["place"]?.toString() ?: return null; val function = m["function"]?.toString() ?: return null
+            return if (place in Places.all && function.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,63}"))) Contribution(place, function) else null
+        }
+    }
+}
+/**
+ * The places in the app an add-on can put something. An add-on never draws: its function returns a description of
+ * elements ({kind = "stat", …}) and the app draws them in its own style. Each place lists the kinds it takes.
+ * This list is the contract with add-on makers: places are only ever added, never renamed.
+ */
+object Places {
+    /** Activity → Insights. Called with {days}. */
+    const val INSIGHTS = "insights.cards"
+    /** The top of the Automations screen. Called with {}. */
+    const val HOME = "home.cards"
+    val all = mapOf(INSIGHTS to setOf("stat", "list", "button"), HOME to setOf("stat", "list", "button"))
 }
 /** One thing the person using an add-on can change without touching its code. type: text, number or switch. */
 data class AddonSetting(val key: String, val label: String, val type: String = "text", val default: Any? = null) {
@@ -50,6 +88,13 @@ data class AddonSetting(val key: String, val label: String, val type: String = "
 }
 
 object UserAddons {
+    /**
+     * The level of the add-on framework this app has. It goes up by one whenever something is added (a place, an
+     * element kind, a function for add-ons); nothing is ever taken away or changed in meaning, so an add-on made for
+     * level N runs on every later level. An add-on says the lowest level it needs ("requires": {"api": N}) and can read
+     * the level it is running on as id.api, to use newer things only where they exist.
+     */
+    const val API = 1
     const val NS = "addons.user"
     const val MAX_ASSET = 20_000_000
     const val MAX_TOTAL = 60_000_000L
@@ -123,6 +168,21 @@ object UserAddons {
     fun settingsFor(db: Database, id: String): Map<String, Any?> = get(db, id)?.let { values(db, it) }.orEmpty()
     fun setValue(db: Database, a: UserAddon, key: String, value: Any?) { a.settings.firstOrNull { it.key == key }?.let { db.set("addon.settings.${a.id}", key, it.coerce(value)) } }
 
+    // The add-on's own storage (id.data in scripts): kept with the add-on, removed with it, never exported.
+    private fun dataNs(id: String) = "addon.data.$id"
+    private val DATA_KEY = Regex("[A-Za-z0-9_.:-]{1,80}")
+    fun data(db: Database, id: String, op: String, key: String?, value: Any?): Any? {
+        require(get(db, id) != null) { "No add-on called $id" }
+        if (op == "keys") return db.values(dataNs(id)).keys.toList()
+        require(key != null && key.matches(DATA_KEY)) { "A storage key is 1–80 letters, numbers or _ . : -" }
+        return when (op) {
+            "get" -> db.get(dataNs(id), key)
+            "set" -> { if (value == null) db.removeValue(dataNs(id), key) else { require(db.values(dataNs(id)).size < 2000 || db.get(dataNs(id), key) != null) { "This add-on's storage is full (2,000 keys)" }; db.set(dataNs(id), key, value) }; null }
+            "remove" -> { db.removeValue(dataNs(id), key); null }
+            else -> error("Unknown storage operation")
+        }
+    }
+
     /** Runs one of the add-on's own functions (start, open) with [grants], through a small hidden automation. */
     fun call(context: Context, a: UserAddon, function: String, grants: Set<String>) {
         val db = context.autom8.db; if (!has(db, a, function)) return
@@ -140,10 +200,11 @@ object UserAddons {
         val app = context.autom8; val db = app.db
         val next = a.copy(on = on); save(db, next)
         a.automations.mapNotNull { db.automation(it) }.forEach { x ->
-            val y = x.copy(enabled = on, grants = if (on) grantsFor(x) else x.grants); db.save(y)
+            val y = x.copy(enabled = on, grants = if (on) grantsFor(x) + a.access else x.grants); db.save(y)
             dev.autom8.runtime.Scheduler.configure(context, y); if (!on) dev.autom8.runtime.Scheduler.cancel(context, y.id)
         }
-        if (on) library(db, a)?.let { call(context, next, "start", grantsFor(it)) }
+        library(db, a)?.let { lib -> db.save(lib.copy(grants = if (on) grantsFor(lib) + a.access else emptySet())) }
+        if (on) library(db, a)?.let { call(context, next, "start", grantsFor(it) + a.access) }
         else runners(db, a).values.forEach { dev.autom8.runtime.Scheduler.cancel(context, it) }
         return next
     }
@@ -154,31 +215,84 @@ object UserAddons {
         (a.automations + runners(db, a).values + a.library).forEach { id -> if (db.automation(id) != null) dev.autom8.runtime.Scheduler.delete(context, id) }
         if (a.imported) a.assets.forEach { id -> runCatching { app.assets.delete(id) } }
         db.values("addon.settings.${a.id}").keys.forEach { db.removeValue("addon.settings.${a.id}", it) }
+        db.values(dataNs(a.id)).keys.forEach { db.removeValue(dataNs(a.id), it) }
         db.removeValue("settings", "addon.runners.${a.id}"); db.removeValue(NS, a.id); app.refreshRegistry()
     }
 
+    /** One element an add-on put in a place, ready to draw. Kinds the app doesn't know are left out by whoever draws. */
+    data class Element(val addon: String, val kind: String, val data: Map<String, Any?>)
+
+    /**
+     * Calls one of a switched-on add-on's functions with [args] and hands back what it returned (tables as maps and
+     * lists). It runs with the access the add-on was given when it was switched on. Throws when the function fails.
+     */
+    fun invoke(context: Context, a: UserAddon, function: String, args: Map<String, Any?>, timeoutMillis: Long): Any? {
+        val app = context.autom8; val db = app.db
+        val lib = library(db, a) ?: error("${a.name} has no code"); check(a.on) { "${a.name} is switched off" }
+        require(has(db, a, function)) { "${a.name} has no function called $function" }
+        var out: String? = null
+        val engine = dev.autom8.runtime.LuaEngine(context, db, app.registry, app.secrets); engine.capture = { out = it }
+        engine.execute(lib.copy(source = "return json.encode(${a.id}.$function(event.args))", name = "${a.name} · $function"), "addon-${a.id}", mapOf("type" to mapOf("__symbol" to "events.types.Manual"), "args" to args), timeoutMillis = timeoutMillis)
+        return Json.decode(out ?: "null")
+    }
+    private fun elements(a: UserAddon, value: Any?, kinds: Set<String>?): List<Element> {
+        val list = when (value) { is Map<*, *> -> if (value["kind"] != null) listOf(value) else emptyList(); is List<*> -> value; else -> emptyList() }
+        return list.take(200).mapNotNull { e -> (e as? Map<*, *>)?.let { m -> val kind = m["kind"]?.toString(); if (kind != null && (kinds == null || kind in kinds)) Element(a.id, kind, m.entries.associate { it.key.toString() to it.value }) else null } }
+    }
+    /**
+     * Asks every switched-on add-on that contributes to [place] for its elements. Each function gets a few seconds;
+     * one that fails or returns something else adds nothing.
+     */
+    fun render(context: Context, place: String, args: Map<String, Any?> = emptyMap()): List<Element> {
+        val db = context.autom8.db; val kinds = Places.all[place] ?: return emptyList()
+        return all(db).filter { it.on }.flatMap { a -> a.contributes.filter { it.place == place && has(db, a, it.function) }.flatMap { c -> runCatching { elements(a, invoke(context, a, c.function, args, 4_000), kinds).take(12) }.getOrDefault(emptyList()) } }
+    }
+
+    /** A page as its function described it. */
+    data class Page(val addon: UserAddon, val id: String, val title: String, val elements: List<Element>, val input: Map<String, Any?>?, val refreshSeconds: Int)
+    fun page(context: Context, addonId: String, pageId: String, args: Map<String, Any?>): Page {
+        val db = context.autom8.db; val a = get(db, addonId) ?: error("That add-on isn't installed any more")
+        val p = a.pages.firstOrNull { it.id == pageId } ?: error("${a.name} has no page called $pageId")
+        val out = invoke(context, a, p.function, args, 20_000) as? Map<*, *> ?: error("${a.name}'s page returned nothing to show")
+        return Page(a, pageId, (out["title"]?.toString() ?: p.title).take(60), elements(a, out["elements"], null), (out["input"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }, ((out["refresh"] as? Number)?.toInt() ?: 0).let { if (it <= 0) 0 else it.coerceIn(2, 3600) })
+    }
+    /** The page that opens by itself on [moment] ("assist"), from the first switched-on add-on that has one. */
+    fun opensOn(db: Database, moment: String): Pair<String, String>? = all(db).filter { it.on }.firstNotNullOfOrNull { a -> a.pages.firstOrNull { moment in it.opensOn }?.let { a.id to it.id } }
+
     private fun slug(s: String) = s.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(60).ifEmpty { "item" }
     fun fileName(a: UserAddon) = "${slug(a.name)}-${a.version.replace(Regex("[^A-Za-z0-9._-]+"), "_").take(20)}.autom8"
+    const val SCHEMA = 2
 
-    /** Writes the add-on as a zip: addon.json, library.autom8.json, automations/… (what it does by itself), assets/…. No access grants, keys, data or the person's own settings. */
+    /**
+     * Writes the add-on as a zip laid out like its project folder: addon.json, main.lua, scripts/…, assets/….
+     * No access grants, keys, data or the person's own settings.
+     */
     fun write(context: Context, a: UserAddon, out: OutputStream, appVersion: String) {
         val app = context.autom8; val db = app.db
         val lib = library(db, a) ?: error("This add-on's code was deleted")
         ZipOutputStream(out).use { zip ->
             fun entry(name: String, bytes: ByteArray) { zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry() }
-            entry("addon.json", JSONObject().put("format", "autom8-addon").put("schema", 1).put("id", a.id).put("name", a.name).put("version", a.version).put("author", a.author)
-                .put("description", a.description).put("settings", JSONArray(a.settings.map { JSONObject(it.toMap()) })).put("app", appVersion).put("exported", System.currentTimeMillis()).toString(2).toByteArray())
-            entry("library.autom8.json", AutomationPack.one(db, lib).toString(2).toByteArray())
-            a.automations.mapNotNull { db.automation(it) }.forEachIndexed { i, x -> entry("automations/%03d-%s.autom8.json".format(i + 1, slug(x.name)), AutomationPack.one(db, x).toString(2).toByteArray()) }
-            val index = JSONArray(); var total = 0L
+            val scripts = JSONArray(); val sources = mutableListOf<Pair<String, String>>()
+            a.automations.mapNotNull { db.automation(it) }.forEachIndexed { i, x ->
+                val file = "scripts/%02d-%s.lua".format(i + 1, slug(x.name).lowercase()); sources += file to x.source
+                val one = AutomationPack.one(db, x)
+                val triggers = JSONArray().put(one.optJSONObject("triggerOptions")?.let { JSONObject().put("type", x.trigger).put("options", it) } ?: x.trigger)
+                one.optJSONArray("extraTriggers")?.let { arr -> for (k in 0 until arr.length()) { val e = arr.getJSONObject(k); triggers.put(e.optJSONObject("options")?.let { JSONObject().put("type", e.getString("type")).put("options", it) } ?: e.getString("type")) } }
+                scripts.put(JSONObject().put("file", file).put("name", x.name).put("triggers", triggers).put("timeout", x.timeoutSeconds))
+            }
+            val assets = JSONArray(); val blobs = mutableListOf<Pair<String, ByteArray>>(); var total = 0L
             a.assets.mapNotNull { id -> runCatching { app.assets.get(id) }.getOrNull() }.forEachIndexed { i, asset ->
                 require(asset.size <= MAX_ASSET) { "${asset.name} is over ${MAX_ASSET / 1_000_000} MB: too big to pack in an add-on" }
                 total += asset.size; require(total <= MAX_TOTAL) { "The assets add up to more than ${MAX_TOTAL / 1_000_000} MB" }
-                val file = "assets/%03d-%s".format(i + 1, asset.fileName.replace(Regex("[^A-Za-z0-9._-]+"), "_").takeLast(80))
-                entry(file, app.assets.bytes(asset))
-                index.put(JSONObject().put("file", file).put("name", asset.name).put("fileName", asset.fileName).put("mime", asset.mime).put("folder", asset.folder).put("description", asset.description))
+                val file = "assets/%02d-%s".format(i + 1, asset.fileName.replace(Regex("[^A-Za-z0-9._-]+"), "_").takeLast(80)); blobs += file to app.assets.bytes(asset)
+                assets.put(JSONObject().put("file", file).put("name", asset.name).put("mime", asset.mime).put("folder", asset.folder).put("description", asset.description))
             }
-            if (index.length() > 0) entry("assets/index.json", index.toString(2).toByteArray())
+            entry("addon.json", JSONObject().put("format", "autom8-addon").put("schema", SCHEMA).put("id", a.id).put("name", a.name).put("version", a.version).put("author", a.author).put("description", a.description)
+                .put("settings", JSONArray(a.settings.map { JSONObject(it.toMap()) })).put("scripts", scripts).put("contributes", JSONArray(a.contributes.map { JSONObject(it.toMap()) })).put("pages", JSONArray(a.pages.map { JSONObject(it.toMap()) })).put("access", JSONArray(a.access.toList())).put("assets", assets)
+                .put("app", appVersion).toString(2).toByteArray())
+            entry("main.lua", lib.source.toByteArray())
+            sources.forEach { (f, code) -> entry(f, code.toByteArray()) }
+            blobs.forEach { (f, b) -> entry(f, b) }
         }
     }
 
@@ -187,15 +301,15 @@ object UserAddons {
     fun peek(open: () -> InputStream): Peek {
         val head = open().use { it.readBounded(1) }
         if (head.size >= 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) {
-            var manifest: JSONObject? = null; var scripts = 0; var files = 0; var packed = 0
+            var manifest: JSONObject? = null; var packed = 0
             ZipInputStream(open().buffered()).use { zip -> var n = 0; while (n++ < 700) { val e = zip.nextEntry ?: break
-                when { e.name == "addon.json" -> manifest = JSONObject(String(zip.readBounded(20_000))); e.name.startsWith("automations/") && e.name.endsWith(".json", true) -> { scripts++; packed++ }
-                    e.name.startsWith("assets/") && e.name != "assets/index.json" -> files++; e.name.endsWith(".json", true) && e.name != "manifest.json" && e.name != "library.autom8.json" -> packed++ } } }
+                when { e.name == "addon.json" -> manifest = JSONObject(String(zip.readBounded(60_000))); e.name.endsWith(".json", true) && e.name != "manifest.json" -> packed++ } } }
             manifest?.let { m ->
                 require(m.optString("format") == "autom8-addon") { "That file isn't an Autom8 add-on" }
                 val name = m.optString("name", m.optString("id")).take(100)
+                val places = m.optJSONArray("contributes")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("place") } }.orEmpty().distinct().mapNotNull { when (it) { Places.INSIGHTS -> "Insights"; Places.HOME -> "the Automations screen"; else -> null } }
                 return Peek(true, name, listOfNotNull("Version ${m.optString("version", "1.0").take(20)}" + m.optString("author").take(80).let { if (it.isBlank()) "" else ", by $it" }, m.optString("description").take(400).ifBlank { null },
-                    listOfNotNull(if (scripts > 0) "$scripts script${if (scripts == 1) "" else "s"} of its own" else null, if (files > 0) "$files asset${if (files == 1) "" else "s"}" else null).joinToString(" and ").ifBlank { null }?.let { "Comes with $it." }).joinToString("\n\n"))
+                    if (places.isNotEmpty()) "Adds to: ${places.joinToString()}." else null).joinToString("\n\n"))
             }
             require(packed > 0) { "That zip has no automations or add-on in it" }
             return Peek(false, "$packed automation${if (packed == 1) "" else "s"}", "")
@@ -207,58 +321,86 @@ object UserAddons {
 
     /** True when the zip is an add-on (addon.json at its top) rather than a pack of automations. */
     fun isAddon(input: InputStream): Boolean = runCatching {
-        ZipInputStream(input.buffered()).use { zip -> var n = 0; while (n++ < 50) { val e = zip.nextEntry ?: return@use false; if (e.name == "addon.json") return@use true }; false }
+        ZipInputStream(input.buffered()).use { zip -> var n = 0; while (n++ < 700) { val e = zip.nextEntry ?: return@use false; if (e.name == "addon.json") return@use true }; false }
     }.getOrDefault(false)
 
-    /** Installs an add-on zip, or updates the add-on of the same name in scripts when it is already here. Automations arrive switched off and without access. */
+    private val TRIGGER = Regex("[a-z][A-Za-z.]{0,40}")
+    /** Installs an add-on file, or updates the add-on with the same id when it is already here. It arrives switched off and without access. */
     fun install(context: Context, input: InputStream): Installed {
         val app = context.autom8; val db = app.db
-        var manifest: JSONObject? = null; var libraryJson: String? = null; var index: JSONArray? = null
-        val automations = mutableListOf<Pair<String, String>>(); val files = linkedMapOf<String, ByteArray>(); var total = 0L
+        var manifest: JSONObject? = null; val texts = linkedMapOf<String, String>(); val old = sortedMapOf<String, String>(); var oldAssets: String? = null; val files = linkedMapOf<String, ByteArray>(); var total = 0L
         ZipInputStream(input.buffered()).use { zip ->
             var count = 0
             while (true) {
                 val e = zip.nextEntry ?: break
                 if (e.isDirectory) continue
                 require(++count <= 600) { "The add-on has too many files" }
-                val name = e.name; require(!name.contains("..") && !name.startsWith("/")) { "The add-on has a bad file name" }
+                val name = e.name; require(!name.contains("..") && !name.startsWith("/") && !name.contains('\\')) { "The add-on has a bad file name" }
                 when {
-                    name == "addon.json" -> manifest = JSONObject(String(zip.readBounded(20_000)))
-                    name == "library.autom8.json" -> libraryJson = String(zip.readBounded(AutomationPack.MAX_FILE).also { require(it.size <= AutomationPack.MAX_FILE) { "The add-on's code is too long" } })
-                    name == "assets/index.json" -> index = JSONArray(String(zip.readBounded(200_000)))
-                    name.startsWith("automations/") && name.endsWith(".json", true) -> { val b = zip.readBounded(AutomationPack.MAX_FILE); if (b.size <= AutomationPack.MAX_FILE) automations += name.substringAfterLast('/') to String(b) }
+                    name == "addon.json" -> manifest = JSONObject(String(zip.readBounded(60_000)))
+                    name.endsWith(".autom8.json") -> old[name] = String(zip.readBounded(AutomationPack.MAX_FILE))
+                    name == "assets/index.json" -> oldAssets = String(zip.readBounded(200_000))
+                    name.endsWith(".lua") -> { val b = zip.readBounded(AutomationPack.MAX_FILE - 20_000); require(b.size <= AutomationPack.MAX_FILE - 20_000) { "$name is too long" }; texts[name] = String(b) }
                     name.startsWith("assets/") -> { val b = zip.readBounded(MAX_ASSET); require(b.size <= MAX_ASSET) { "An asset in the add-on is over ${MAX_ASSET / 1_000_000} MB" }; total += b.size; require(total <= MAX_TOTAL) { "The add-on's assets are over ${MAX_TOTAL / 1_000_000} MB" }; files[name] = b }
                 }
             }
         }
-        val m = manifest ?: error("That zip isn't an add-on (no addon.json)")
-        require(m.optString("format") == "autom8-addon" && m.optInt("schema") == 1) { "This add-on was made for a different version of Autom8" }
+        val m = manifest ?: error("That file isn't an add-on (no addon.json)")
+        require(m.optString("format") == "autom8-addon") { "That file isn't an Autom8 add-on" }
+        // Files exported by Autom8 0.4.2 (schema 1) kept the code as exported automations: read them as today's layout.
+        if (m.optInt("schema") == 1) {
+            texts["main.lua"] = JSONObject(old["library.autom8.json"] ?: error("The add-on has no code")).optString("source")
+            val scripts = JSONArray()
+            old.filterKeys { it.startsWith("automations/") }.values.forEachIndexed { i, text ->
+                val o = JSONObject(text); val file = "scripts/old-$i.lua"; texts[file] = o.optString("source")
+                val triggers = JSONArray().put(JSONObject().put("type", o.optString("trigger")).apply { o.optJSONObject("triggerOptions")?.let { put("options", it) } })
+                o.optJSONArray("extraTriggers")?.let { x -> for (j in 0 until x.length()) x.optJSONObject(j)?.let { t -> triggers.put(JSONObject().put("type", t.optString("type")).apply { t.optJSONObject("options")?.let { put("options", it) } }) } }
+                scripts.put(JSONObject().put("file", file).put("name", o.optString("name")).put("timeout", o.optInt("timeoutSeconds", 60)).put("triggers", triggers))
+            }
+            m.put("scripts", scripts); oldAssets?.let { m.put("assets", JSONArray(it)) }; m.put("schema", SCHEMA)
+        }
+        require(m.optInt("schema") == SCHEMA) { if (m.optInt("schema") > SCHEMA) "This add-on needs a newer Autom8. Update the app and try again." else "That add-on file can't be read." }
+        val needs = m.optJSONObject("requires")?.optInt("api", 1) ?: 1
+        require(needs <= API) { "${m.optString("name", "This add-on")} needs a newer Autom8 (add-on level $needs; this app has $API). Update the app and try again." }
         val id = m.getString("id"); val existing = get(db, id)
         idProblem(app.registry, db, id, replacing = id)?.let { error("Can't add this add-on: $it") }
-        val lib = JSONObject(libraryJson ?: error("The add-on has no code (library.autom8.json)")); val code = lib.getString("source")
+        val code = texts["main.lua"] ?: error("The add-on has no code (main.lua)")
         val name = m.optString("name", id).ifBlank { id }.take(100)
         val problems = mutableListOf<String>()
-        // The library: replaced in place on an update so automations keep working.
-        val library = existing?.let { library(db, it) }?.copy(name = name, source = code) ?: Automation(name = name, trigger = "module", source = code)
+        // What the old version did by itself goes; the code is replaced in place so automations that call it keep working.
+        existing?.let { old -> (old.automations + runners(db, old).values).forEach { x -> if (db.automation(x) != null) dev.autom8.runtime.Scheduler.delete(context, x) }; db.removeValue("settings", "addon.runners.${old.id}") }
+        val library = (existing?.let { library(db, it) } ?: Automation(name = name, trigger = "module", source = code)).copy(name = name, source = code, grants = emptySet())
         db.save(library); db.set("settings", "editorMode.${library.id}", "lua")
-        val added = automations.mapNotNull { (label, json) -> try { AutomationPack.add(db, json) } catch (e: Exception) { problems += "$label: ${(e.message ?: "not an automation").take(60)}"; null } }
-        val assets = mutableListOf<String>()
-        index?.let { arr -> for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue; val bytes = files[o.optString("file")] ?: continue
-            val assetName = o.optString("name").ifBlank { "Asset" }
-            val same = app.assets.byName(assetName)?.takeIf { it.size == bytes.size.toLong() }
-            if (same != null) { assets += same.id; continue }
+        val scripts = m.optJSONArray("scripts")?.let { arr -> (0 until minOf(arr.length(), 40)).mapNotNull { arr.optJSONObject(it) } }.orEmpty().mapNotNull { o ->
+            val file = o.optString("file"); val label = o.optString("name").ifBlank { file.substringAfterLast('/').removeSuffix(".lua") }.take(100)
             try {
-                val created = app.assets.create(assetName, o.optString("fileName").replace(Regex("[^A-Za-z0-9._ -]+"), "_").takeLast(80).ifBlank { "file" }, o.optString("mime", "application/octet-stream"), bytes, "addon")
-                assets += app.assets.save(created.copy(folder = o.optString("folder").take(40), description = o.optString("description").take(300))).id
-            } catch (e: Exception) { problems += "$assetName: ${(e.message ?: "couldn't be saved").take(60)}" }
-        } }
-        val addon = UserAddon(id, name, m.optString("version", "1.0").take(20), m.optString("author").take(80), m.optString("description").take(400), library.id,
-            (existing?.automations.orEmpty().filter { db.automation(it) != null } + added.map { it.id }).distinct(), (existing?.assets.orEmpty() + assets).distinct(), imported = existing?.imported ?: true, on = false,
-            settings = m.optJSONArray("settings")?.let { arr -> (0 until minOf(arr.length(), 40)).mapNotNull { i -> (Json.decode(arr.optJSONObject(i)?.toString() ?: "null") as? Map<*, *>)?.let { AddonSetting.from(it) } } }.orEmpty().distinctBy { it.key })
-        // An update arrives switched off too: what it does may have changed, so it is turned on again by hand.
-        existing?.takeIf { it.on }?.let { old -> old.automations.mapNotNull { db.automation(it) }.forEach { x -> db.save(x.copy(enabled = false)); dev.autom8.runtime.Scheduler.cancel(context, x.id) } }
+                val source = texts[file] ?: error("$file is missing")
+                val triggers = o.optJSONArray("triggers")?.let { t -> (0 until minOf(t.length(), 20)).map { i -> t.optJSONObject(i)?.let { x -> x.getString("type") to (Json.decode(x.optJSONObject("options")?.toString() ?: "null") as? Map<*, *>) } ?: (t.getString(i) to null) } }.orEmpty()
+                require(triggers.isNotEmpty()) { "it has no trigger" }; triggers.forEach { require(it.first.matches(TRIGGER) && it.first != "module") { "unknown trigger ${it.first}" } }
+                val x = Automation(name = label, source = source, trigger = triggers[0].first, timeoutSeconds = o.optInt("timeout", 60).coerceIn(1, 600)); db.save(x); db.set("settings", "editorMode.${x.id}", "lua")
+                triggers[0].second?.let { db.set("settings", "trigger.${x.id}", it) }
+                val extras = triggers.drop(1).mapIndexed { i, (type, options) -> val key = "t${i + 1}"; options?.let { db.set("settings", "trigger.${x.id}#$key", it) }; mapOf("type" to type, "key" to key) }
+                if (extras.isNotEmpty()) db.set("settings", "triggers.extra.${x.id}", extras)
+                x.id
+            } catch (e: Exception) { problems += "$label: ${(e.message ?: "couldn't be read").take(60)}"; null }
+        }
+        val assets = m.optJSONArray("assets")?.let { arr -> (0 until minOf(arr.length(), 200)).mapNotNull { arr.optJSONObject(it) } }.orEmpty().mapNotNull { o ->
+            val file = o.optString("file"); val bytes = files[file]; val assetName = o.optString("name").ifBlank { file.substringAfterLast('/').substringBeforeLast('.') }
+            if (bytes == null) { problems += "$file is missing"; return@mapNotNull null }
+            app.assets.byName(assetName)?.takeIf { it.size == bytes.size.toLong() }?.let { return@mapNotNull it.id }
+            try {
+                val fileName = file.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._ -]+"), "_").takeLast(80).ifBlank { "file" }
+                val mime = o.optString("mime").ifBlank { java.net.URLConnection.guessContentTypeFromName(fileName) ?: "application/octet-stream" }
+                val created = app.assets.create(assetName, fileName, mime, bytes, "addon")
+                app.assets.save(created.copy(folder = o.optString("folder").take(40), description = o.optString("description").take(300))).id
+            } catch (e: Exception) { problems += "$assetName: ${(e.message ?: "couldn't be saved").take(60)}"; null }
+        }
+        fun maps(key: String) = m.optJSONArray(key)?.let { arr -> (0 until minOf(arr.length(), 40)).mapNotNull { i -> Json.decode(arr.optJSONObject(i)?.toString() ?: "null") as? Map<*, *> } }.orEmpty()
+        val addon = UserAddon(id, name, m.optString("version", "1.0").take(20), m.optString("author").take(80), m.optString("description").take(400), library.id, scripts,
+            (existing?.assets.orEmpty() + assets).distinct(), imported = true, on = false, settings = maps("settings").mapNotNull { AddonSetting.from(it) }.distinctBy { it.key },
+            contributes = maps("contributes").mapNotNull { Contribution.from(it) }.distinct(), pages = maps("pages").mapNotNull { AddonPage.from(it) }.distinctBy { it.id },
+            access = m.optJSONArray("access")?.let { arr -> (0 until minOf(arr.length(), 40)).map { arr.optString(it) } }.orEmpty().filter { it.matches(Regex("[A-Za-z]{2,40}")) }.toSet())
         save(db, addon); app.refreshRegistry()
-        return Installed(addon, existing != null, added.size, assets.size, problems)
+        return Installed(addon, existing != null, scripts.size, assets.size, problems)
     }
 }

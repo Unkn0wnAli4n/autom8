@@ -136,6 +136,8 @@ internal sealed interface Overlay {
         LaunchedEffect(dev.autom8.system.HiddenScreen.watchRequest.value) { if (dev.autom8.system.HiddenScreen.watchRequest.value > 0) watching = true }
         if (!watching) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { AgentPill { watching = true } }
         if (watching) AgentViewer(app) { watching = false }
+        // An add-on's page, when one is open, covers the app.
+        Surface(color = MaterialTheme.colorScheme.background) { AddonPageHost(app) { message = it } }
         dev.autom8.system.InAppInputHost()
         // A file opened with Autom8 from Files, a browser or a chat: ask, then add it.
         dev.autom8.MainActivity.opened.value?.let { uri -> OpenedFileDialog(app, uri) { text, addon, one -> dev.autom8.MainActivity.opened.value = null; text?.let { message = it }; if (addon) { settings = null; docs = null; editing = null; page = ADDONS_TAB }; one?.let { settings = null; docs = null; editing = it }; revision++ } }

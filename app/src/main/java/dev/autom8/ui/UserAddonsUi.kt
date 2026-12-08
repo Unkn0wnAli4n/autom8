@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
 /** The access one of an add-on's scripts needs to do its job (its code counts as a script too). */
 private fun grantsFor(app: Autom8App, x: Automation): Set<String> = requiredGrants(app.registry, x.source, x.trigger)
 /** Everything the add-on needs when it is switched on. */
-private fun needs(app: Autom8App, a: UserAddon): Set<String> = (listOfNotNull(UserAddons.library(app.db, a)) + a.automations.mapNotNull { app.db.automation(it) }).flatMap { grantsFor(app, it) }.toSet()
+private fun needs(app: Autom8App, a: UserAddon): Set<String> = (listOfNotNull(UserAddons.library(app.db, a)) + a.automations.mapNotNull { app.db.automation(it) }).flatMap { grantsFor(app, it) }.toSet() + a.access
 private fun number(v: Any?): String = (v as? Number)?.toDouble()?.let { if (it == Math.floor(it) && Math.abs(it) < 1e15) it.toLong().toString() else it.toString() } ?: v?.toString().orEmpty()
 
 /** Bumped whenever an add-on is added or removed from outside this screen, so the list redraws. */
@@ -48,7 +48,7 @@ internal val addonChanges = mutableIntStateOf(0)
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) dev.autom8.MainActivity.opened.value = uri }
     fun switch(a: UserAddon, on: Boolean) {
         if (on && needs(app, a).isNotEmpty()) { turningOn = a; return }
-        app.refreshRegistry(); UserAddons.setOn(app, a, on) { grantsFor(app, it) }; tick++
+        app.refreshRegistry(); UserAddons.setOn(app, a, on) { grantsFor(app, it) }; tick++; addonChanges.intValue++
     }
     SectionHeader("Installed", action = "Import", onAction = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) })
     if (addons.isEmpty()) Text("None yet. An add-on is a feature of its own: switch it on and it works, with its own settings and nothing to wire up. Import one from a file, or tap an add-on file you downloaded.",
@@ -66,7 +66,7 @@ internal val addonChanges = mutableIntStateOf(0)
     turningOn?.let { a ->
         val access = needs(app, a).map { AccessNames[it] ?: it }.sorted()
         ConfirmDialog("Turn on ${a.name}?", "It will be allowed to use:\n\n" + access.joinToString("\n") { "•  $it" } + (if (a.imported) "\n\nSomeone else wrote this add-on. Only turn it on if you trust where it came from." else ""),
-            "Allow and turn on", destructive = false, onDismiss = { turningOn = null }) { turningOn = null; app.refreshRegistry(); UserAddons.setOn(app, a, true) { grantsFor(app, it) }; tick++; onMessage("${a.name} is on") }
+            "Allow and turn on", destructive = false, onDismiss = { turningOn = null }) { turningOn = null; app.refreshRegistry(); UserAddons.setOn(app, a, true) { grantsFor(app, it) }; tick++; addonChanges.intValue++; onMessage("${a.name} is on") }
     }
 }
 
@@ -78,7 +78,7 @@ internal val addonChanges = mutableIntStateOf(0)
     val scripts = a.automations.mapNotNull { app.db.automation(it) }
     val assets = a.assets.mapNotNull { id -> runCatching { app.assets.get(id) }.getOrNull() }
     /** Settings take effect at once: the add-on's start function runs again. */
-    fun applied() { if (a.on) lib?.let { UserAddons.call(app, a, "start", grantsFor(app, it)) } }
+    fun applied() { if (a.on) lib?.let { UserAddons.call(app, a, "start", grantsFor(app, it) + a.access) } }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) scope.launch {
             runCatching { withContext(Dispatchers.IO) { app.contentResolver.openOutputStream(uri)!!.use { UserAddons.write(app, a, it, dev.autom8.BuildConfig.VERSION_NAME) } } }
@@ -98,7 +98,8 @@ internal val addonChanges = mutableIntStateOf(0)
             if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
             if (!a.on) Callout("An add-on is code someone else wrote. It asks for the access it needs when you switch it on; only allow it if you trust where it came from.", Modifier.padding(top = 12.dp), icon = Icons.Outlined.Shield, color = Accent.Trigger)
             if (lib == null) Text("The code for this add-on was deleted, so it can't run. Remove it, or import it again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
-            if (a.on && functions.any { it.name == "open" }) Button(onClick = { lib?.let { UserAddons.call(app, a, "open", grantsFor(app, it)) } }, modifier = Modifier.padding(top = 14.dp)) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Open") }
+            if (a.on && a.pages.isNotEmpty()) Button(onClick = { onDismiss(); AddonNav.open(app, a.id, a.pages.first().id) }, modifier = Modifier.padding(top = 14.dp)) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Open") }
+            else if (a.on && functions.any { it.name == "open" }) Button(onClick = { lib?.let { UserAddons.call(app, a, "open", grantsFor(app, it) + a.access) } }, modifier = Modifier.padding(top = 14.dp)) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Open") }
 
             // What the person using it can change.
             if (a.settings.isNotEmpty()) SectionHeader("Settings")
@@ -152,7 +153,7 @@ internal val addonChanges = mutableIntStateOf(0)
     }
     if (deleting) ConfirmDialog("Remove ${a.name}?",
         "Its code, what it does by itself and its settings go" + (if (a.imported && assets.isNotEmpty()) ", along with the ${assets.size} asset${if (assets.size == 1) "" else "s"} it brought" else "") + ". Automations of yours that call ${a.id}.… will stop with an error.",
-        "Remove", onDismiss = { deleting = false }) { deleting = false; UserAddons.delete(app, a); onMessage("${a.name} removed"); onDeleted() }
+        "Remove", onDismiss = { deleting = false }) { deleting = false; UserAddons.delete(app, a); addonChanges.intValue++; onMessage("${a.name} removed"); onDeleted() }
 }
 
 /** Asked before any file is added, whether it was picked in the app or opened with Autom8 from another app: says what it is and what the risk is. */

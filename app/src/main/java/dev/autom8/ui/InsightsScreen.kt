@@ -34,6 +34,7 @@ import dev.autom8.data.Database
     val stats = remember(days, revision) { app.db.runStats(since) }
     val perDay = remember(days, revision) { app.db.runsPerDay(since) }
     val total = stats.fold(Database.RunStat("", "", 0, 0, 0, 0, 0, 0, 0)) { a, s -> a.copy(runs = a.runs + s.runs, succeeded = a.succeeded + s.succeeded, failed = a.failed + s.failed, cancelled = a.cancelled + s.cancelled, skipped = a.skipped + s.skipped) }
+    val fromAddons = addonElements(app, dev.autom8.data.Places.INSIGHTS, mapOf("days" to days), refresh = revision / 30)
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -49,6 +50,8 @@ import dev.autom8.data.Database
             }
         }
         if (perDay.size > 1) item { RunsChart(perDay) }
+        // Cards that add-ons put here (Places.INSIGHTS).
+        if (fromAddons.isNotEmpty()) item { AddonElements(app, fromAddons) }
         if (stats.isEmpty()) item { EmptyState(Icons.Outlined.Insights, "Nothing ran yet", "Insights appear once automations have run.") }
         else {
             item { SectionHeader("Automations") }

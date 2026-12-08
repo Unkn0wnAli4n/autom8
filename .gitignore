@@ -12,3 +12,4 @@ keystore.properties
 .local-backups/
 backups/
 luac.out
+sdk/**/dist/
