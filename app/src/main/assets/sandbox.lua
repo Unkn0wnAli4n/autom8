@@ -280,25 +280,39 @@ for _,ns in ipairs(config.addons or {}) do
       set=function(key,value) invoke('__addon_data',{name=ns,op='set',key=key,value=value}) end,
       remove=function(key) invoke('__addon_data',{name=ns,op='remove',key=key}) end,
       keys=function() return invoke('__addon_data',{name=ns,op='keys'}) or {} end}
+    local function emit(name,data) return invoke('__addon_emit',{name=ns,event=name,data=data}) end
+    -- What only the add-on's own code gets on its name: its storage and sending its events.
+    local function private(k)
+      if k=='data' then return store end
+      if k=='emit' then return emit end
+    end
+    local own
     local function library()
       if lib==nil then
         local code=invoke('__addon',{name=ns});assert(type(code)=='string','Add-on not found: '..ns)
-        local c,e=load(code,'@addon/'..ns,'t',env);assert(c,e)
+        -- The add-on's code sees its own name with storage and emit on it; everything else is the caller's environment.
+        local c,e=load(code,'@addon/'..ns,'t',setmetatable({[ns]=own},{__index=env,__newindex=env,__metatable=false}));assert(c,e)
         lib=c();assert(type(lib)=='table','The '..ns..' add-on must end with: return M (its table of functions)')
       end
       return lib
     end
-    env[ns]=setmetatable({}, {__index=function(_,k)
+    local function proxy(mine) return setmetatable({}, {__index=function(_,k)
       -- ns.settings: what the person using the add-on has set, read fresh each time.
       if k=='settings' then return invoke('__addon_settings',{name=ns}) or {} end
-      -- ns.api: the add-on framework level of this app. ns.data: the add-on's own storage. ns.show: open one of its pages.
+      -- ns.api: the add-on framework level of this app. ns.show: open one of its pages.
       if k=='api' then return config.addonApi end
-      if k=='data' then return store end
       if k=='show' then return function(page,args) invoke('__addon_show',{name=ns,page=page,args=args or {}}) end end
+      if k=='data' or k=='emit' then
+        if mine then return private(k) end
+        error('Only the '..ns..' add-on\'s own code can use '..ns..'.'..k..'. Call one of its functions instead.',2)
+      end
       local v=library()[k]
       if v==nil then error('Unknown function: '..ns..'.'..tostring(k),2) end
       return v
-    end,__newindex=function() error('Add-on namespaces are immutable',2) end,__metatable=false})
+    end,__newindex=function() error('Add-on namespaces are immutable',2) end,__metatable=false}) end
+    own=proxy(true)
+    -- An automation that is part of the add-on (what it does by itself, its runners) is its own code too.
+    env[ns]=config.addonOwner==ns and own or proxy(false)
   end
 end
 local chunk,err=load(source,'@automation','t',env)

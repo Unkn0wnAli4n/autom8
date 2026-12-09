@@ -178,6 +178,8 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "device.wake"->PhoneFeatures.wake(context,(args["seconds"] as? Number)?.toDouble() ?: 10.0)
         "device.toast"->{PhoneFeatures.toast(context,args["text"].toString(),args["long"]==true);null}
         "device.state"->PhoneFeatures.state(context)
+        "addons.get"->dev.autom8.data.UserAddons.get(db,args["id"].toString())?.let {dev.autom8.data.UserAddons.info(db,it)}
+        "addons.list"->dev.autom8.data.UserAddons.all(db).map {dev.autom8.data.UserAddons.info(db,it)}
         "usage.ai"->{
             val days=((args["days"] as? Number)?.toInt() ?: 7).coerceIn(1,90);val names=db.automations().associate {it.id to it.name}
             val owners=dev.autom8.ai.Spend.owners(context,days);val total=owners.fold(dev.autom8.ai.Spend.Total()) {acc,o->acc+o.second}

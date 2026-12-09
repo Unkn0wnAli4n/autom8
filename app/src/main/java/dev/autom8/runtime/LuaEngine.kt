@@ -56,6 +56,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                         "__check" -> null
                         "__debug" -> {@Suppress("UNCHECKED_CAST") debugger?.pause((args["line"] as Number).toInt(),(args["locals"] as? Map<String,Any?>).orEmpty()) ?: "continue"}
                         "__result" -> {capture?.invoke(args["value"].toString()) ?: db.log(run,"RESULT",secrets.redact(args["value"].toString()));null}
+                        "__addon_emit" -> dev.autom8.data.UserAddons.emit(context,args["name"].toString(),args["event"].toString(),args["data"],(event["addonHops"] as? Number)?.toInt() ?: 0)
                         "__addon_data" -> dev.autom8.data.UserAddons.data(db,args["name"].toString(),args["op"].toString(),args["key"] as? String,args["value"])
                         "__addon_show" -> {dev.autom8.data.UserAddons.get(db,args["name"].toString())?.takeIf {a->a.on && a.pages.any {it.id==args["page"]}} ?: error("No page called ${args["page"]}");@Suppress("UNCHECKED_CAST") dev.autom8.ui.AddonNav.open(context,args["name"].toString(),args["page"].toString(),(args["args"] as? Map<String,Any?>).orEmpty());null}
                         "__addon_settings" -> dev.autom8.data.UserAddons.settingsFor(db,args["name"].toString())
@@ -178,7 +179,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                     l.push(mapOf("value" to value),Lua.Conversion.FULL);1
                 } catch(e: Exception) {l.push(mapOf("error" to secrets.redact(e.message ?: e.javaClass.simpleName)),Lua.Conversion.FULL);1}
             });lua.setGlobal("__host")
-            val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"addons" to dev.autom8.data.UserAddons.namespaces(db),"addonApi" to dev.autom8.data.UserAddons.API,"capabilities" to registry.capabilities().filter {it.addon==null}.map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})
+            val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"addons" to dev.autom8.data.UserAddons.namespaces(db),"addonApi" to dev.autom8.data.UserAddons.API,"addonOwner" to dev.autom8.data.UserAddons.owner(db,a.id),"capabilities" to registry.capabilities().filter {it.addon==null}.map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})
             lua.push(config,Lua.Conversion.FULL);lua.setGlobal("__config")
             lua.push(dev.autom8.workflow.LuaDialect.translate(a.source));lua.setGlobal("__source")
             lua.push(event,Lua.Conversion.FULL);lua.setGlobal("__event")

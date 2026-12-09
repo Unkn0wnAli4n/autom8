@@ -69,7 +69,8 @@ doesn't mention.
 | `name` | What people see on the Add-ons tab. |
 | `version` | Any text, shown to people. |
 | `author`, `description` | Shown before installing and on the add-on's page. |
-| `requires` | Optional: `{"api": 1}`, the lowest add-on level it works on. See [Compatibility](#compatibility). |
+| `requires` | Optional: `{"api": 2, "addons": ["other_id"]}`: the lowest add-on level it works on (see [Compatibility](#compatibility)) and the add-ons it can't work without (see [Working with other add-ons](#working-with-other-add-ons)). |
+| `listens` | See [Working with other add-ons](#working-with-other-add-ons). |
 | `access` | Optional: access to ask for on top of what Autom8 finds in your code. See [Access and safety](#access-and-safety). |
 | `settings` | See [Settings](#settings). |
 | `pages` | See [Pages](#pages-screens-of-your-own). |
@@ -107,7 +108,7 @@ return M
   run twice.
 - **`open`** is special: if it exists and the add-on has no [pages](#pages-screens-of-your-own), its entry shows an
   **Open** button that runs it. With pages, **Open** shows the first page.
-- **`settings`, `data`, `show` and `api`** are provided by Autom8 on your add-on's name, so don't name functions that.
+- **`settings`, `data`, `show`, `emit` and `api`** are provided by Autom8 on your add-on's name, so don't name functions that.
 - **Inside `main.lua`, refer to yourself by id**: `camring.settings`, `camring.update()`.
 
 ## Settings
@@ -273,7 +274,7 @@ set up yet", 0)`.
 
 ## Storage
 
-Each add-on has its own storage. Only your add-on's code reads or writes it, it is removed with the add-on, and it is
+Each add-on has its own storage. Only your add-on's code reads or writes it (anything else that tries gets an error), it is removed with the add-on, and it is
 never part of an exported file.
 
 ```lua
@@ -293,6 +294,68 @@ Some functions exist so add-ons can show what Autom8 knows:
 | Function | Returns |
 |---|---|
 | `usage.ai({days = 7})` | What AI models cost: `{usd, text, calls, tokens, owners = {{id, name, usd, text, calls, tokens}}}`. `text` is ready to show (`"$0.12"`). |
+
+## Working with other add-ons
+
+Add-ons can use each other. There are three ways, and they can be mixed.
+
+**Call its functions.** Everything another add-on returns from its `main.lua` is public, to automations and to other
+add-ons alike:
+
+```lua
+local forecast = weather.today("London")
+```
+
+A function you call runs with *your* add-on's access, not the other one's, so Autom8 asks the person for it when your
+add-on is switched on. What is not public: the other add-on's storage (`other.data`) and sending its events
+(`other.emit`). If you want others to read or change something you keep, give them a function for it.
+
+**Check it is there.** Calling an add-on that isn't installed is an error, so look first when it is optional:
+
+```lua
+local a = addons.get("weather")   -- nil, or {id, name, version, on, functions, pages}
+if a and a.on then … end
+```
+
+`addons.list()` returns all of them. When your add-on is no use without another, say so in `addon.json` instead:
+
+```json
+"requires": {"api": 2, "addons": ["weather"]}
+```
+
+People are told before installing, and your add-on can't be switched on until the ones it needs are installed and on.
+
+**Events.** An add-on announces that something happened; any other add-on can listen without the sender knowing it
+exists. The sender, in its own code:
+
+```lua
+weather.emit("changed", {place = "London", now = "rain"})   -- returns how many listeners were told
+```
+
+The listener, in its `addon.json` and `main.lua`:
+
+```json
+"listens": [{"event": "weather.changed", "function": "on_weather"}]
+```
+
+```lua
+function M.on_weather(e)
+  -- e.event = "weather.changed", e.from = "weather", e.name = "changed", e.data = what was sent
+  my_addon.data.set("last", e.data.now)
+end
+```
+
+- An event's full name is the sender's id, a dot, and the name it gave. Only an add-on's own code can send its events.
+- `emit` doesn't wait. Each listener runs afterwards as a run of its own (Activity → Runs shows it as "*Name* ·
+  *function*", with any error), with the access its add-on was given.
+- Listeners only hear events while their add-on is switched on. Nothing is kept for later.
+- The data is plain values and tables, 100 KB at most. A listener may emit too, up to 4 events deep, and an add-on can
+  send 120 events a minute.
+- Say in your add-on's description or README which events it sends and what their data holds: that is your promise
+  to other add-ons, so keep the names and fields when you update it.
+
+This needs add-on level 2 (Autom8 0.4.4). On level 1, `emit` and `addons` don't exist: an add-on that can do without
+them checks `my_addon.api >= 2` first; one that can't says `"requires": {"api": 2}`.
 
 ## Assets
 
@@ -365,7 +428,12 @@ Autom8's own functions and what they return. Things are only added.
 an element kind, a field of an element, an `opens_on` moment. The rest of the add-on works.
 
 **The add-on level.** Everything added for add-ons raises one number, the add-on level. This document describes
-level 1.
+level 2.
+
+| Level | Autom8 | Added |
+|---|---|---|
+| 1 | 0.4.3 | Places, pages, elements and actions, storage, settings, `show`, `access`, `opens_on`. |
+| 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses
   it and tells the person to update the app. Leave it at the lowest level your add-on really needs.

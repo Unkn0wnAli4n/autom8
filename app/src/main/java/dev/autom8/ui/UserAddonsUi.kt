@@ -47,6 +47,7 @@ internal val addonChanges = mutableIntStateOf(0)
     // The picked file goes through the same "add this?" question as a file opened from another app.
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) dev.autom8.MainActivity.opened.value = uri }
     fun switch(a: UserAddon, on: Boolean) {
+        if (on) UserAddons.missing(app.db, a).let { if (it.isNotEmpty()) { onMessage("${a.name} needs ${it.joinToString(" and ")}. Install and switch on ${if (it.size == 1) "that add-on" else "those add-ons"} first."); return } }
         if (on && needs(app, a).isNotEmpty()) { turningOn = a; return }
         app.refreshRegistry(); UserAddons.setOn(app, a, on) { grantsFor(app, it) }; tick++; addonChanges.intValue++
     }

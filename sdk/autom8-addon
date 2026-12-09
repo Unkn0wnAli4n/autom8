@@ -10,7 +10,8 @@ import json, os, re, subprocess, sys, zipfile
 
 SCHEMA = 2
 PLACES = {"insights.cards": ["stat", "list", "button"], "home.cards": ["stat", "list", "button"]}
-API = 1
+API = 2
+EVENT = re.compile(r"^[a-z][a-z0-9_]{1,23}\.[A-Za-z_][A-Za-z0-9_]{0,39}$")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 MOMENTS = {"assist"}
 ID = re.compile(r"^[a-z][a-z0-9_]{1,23}$")
@@ -20,13 +21,13 @@ RESERVED = set("""assert error ipairs next pairs pcall xpcall select tonumber to
 breakpoint and or not if then else elseif end for while do repeat until function local return break nil true false in goto os io
 debug coroutine package load""".split())
 # Names Autom8 itself uses for its functions: an add-on can't take one of these as its id.
-BUILT_IN = set("""agent agentdata ai alarms apps assets assistant audio auth automations btw calendar chats clipboard compare
+BUILT_IN = set("""addons agent agentdata ai alarms apps assets assistant audio auth automations btw calendar chats clipboard compare
 contacts context data device devices discord earbuds email endpoints errors events extensions focus gestures health homeassistant
 http input json location log media memory messages modes music needle notifications overlay people permissions phone qr recordings
 render runtime schedule screentime secrets sensors shizuku sms steps storage stt system time triggers tts ui usage vpn watch
 webhook whatsapp""".split())
 MAX_LUA, MAX_ASSET, MAX_TOTAL = 200_000, 20_000_000, 60_000_000
-KNOWN = {"format", "schema", "requires", "id", "name", "version", "author", "description", "access", "settings", "scripts", "contributes", "pages", "assets"}
+KNOWN = {"format", "schema", "requires", "id", "name", "version", "author", "description", "access", "settings", "scripts", "contributes", "pages", "listens", "assets"}
 
 
 def load(folder):
@@ -116,7 +117,17 @@ def check(folder):
     need = (m.get("requires") or {}).get("api", 1)
     if not isinstance(need, int) or need < 1: err('"requires": {"api": N} must be a whole number, 1 or more')
     elif need > API: warnings.append(f"requires add-on level {need}, but this kit only knows level {API}; update the kit to check it properly")
-    for name in ("settings", "data", "api", "show"):
+    for i, l in enumerate(m.get("listens", [])):
+        where = f"listens[{i}]"
+        if not isinstance(l, dict): err(f"{where}: must be an object"); continue
+        if not EVENT.match(str(l.get("event", ""))): err(f'{where}: "event" must be another add-on\'s id, a dot and the event\'s name, like "weather.changed"')
+        if l.get("function") not in have: err(f'{where}: main.lua has no function called {l.get("function")}')
+    others = (m.get("requires") or {}).get("addons", [])
+    if not isinstance(others, list): err('"requires": {"addons": […]} must be a list of add-on ids')
+    else:
+        for o in others:
+            if not ID.match(str(o)) or o == ident: err(f'"requires": "{o}" is not another add-on\'s id')
+    for name in ("settings", "data", "api", "show", "emit"):
         if name in have: err(f"main.lua: a function can't be called {name}; {ident}.{name} is provided by Autom8")
     if not isinstance(m.get("access", []), list): err('"access" must be a list of access names')
 
