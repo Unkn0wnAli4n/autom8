@@ -36,7 +36,7 @@ internal val SettingsKeywords = mapOf(
     "safety" to "security privacy backup restore export password links", "places" to "location home work geofence",
     "gestures" to "draw shape swipe handle pad",
     "messaging" to "whatsapp discord telegram sms contacts people conversations", "ai" to "models gemini openai key api local gguf download nano needle spend cost", "speech" to "tts voices elevenlabs clone audio8",
-    "agent" to "screen automation background hidden skills recordings animations", "smarthome" to "home assistant webhook ntfy", "developer" to "secrets http endpoints lua modules aliases", "permissions" to "accessibility shizuku notification access usage location microphone battery")
+    "agent" to "screen automation background hidden skills recordings animations", "developer" to "secrets http endpoints lua modules aliases", "permissions" to "accessibility shizuku notification access usage location microphone battery")
 
 @Composable internal fun SettingsScreen(
     app: Autom8App, initialPage: String?, theme: String, setTheme: (String) -> Unit, dynamic: Boolean, setDynamic: (Boolean) -> Unit,

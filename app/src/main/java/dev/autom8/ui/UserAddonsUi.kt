@@ -111,6 +111,14 @@ internal val addonChanges = mutableIntStateOf(0)
                         var on by remember { mutableStateOf(values[s.key] == true) }
                         Text(s.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         Switch(on, { on = it; UserAddons.setValue(app.db, a, s.key, it); applied() })
+                    } else if (s.type == "secret") {
+                        // Never shown again once saved: only whether there is one.
+                        var text by remember { mutableStateOf("") }
+                        var has by remember { mutableStateOf(UserAddons.hasSecret(app.secrets, a, s.key)) }
+                        OutlinedTextField(text, { text = it.take(4000) }, label = { Text(if (has) "${s.label} (saved; type to replace)" else s.label) }, singleLine = true, modifier = Modifier.weight(1f),
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                            trailingIcon = if (text.isNotBlank()) ({ IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, text.trim()); text = ""; has = true; applied() }) { Icon(Icons.Outlined.Check, "Save ${s.label}") } })
+                                else if (has) ({ IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, ""); has = false; applied() }) { Icon(Icons.Outlined.DeleteOutline, "Forget ${s.label}") } }) else null)
                     } else {
                         var text by remember { mutableStateOf(if (s.type == "number") number(values[s.key]) else values[s.key]?.toString().orEmpty()) }
                         var saved by remember { mutableStateOf(text) }

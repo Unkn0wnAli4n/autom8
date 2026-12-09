@@ -454,13 +454,12 @@ internal val DocTopics: List<DocTopic> = listOf(
 
             for _, e in ipairs(calendar.events({days = 3})) do log.info(e.title, e.start) end
             local sam = contacts.find("Sam")[1]
-            homeassistant.call({service = "light.turn_on", entity = "light.hall", data = {brightness_pct = 30}})
             webhook.send({topic = "my-other-phone", text = "Leaving work"})
         """),
         bullets(
             "Calendar and contacts need their permissions (Settings → Permissions) and the Calendar / Contacts access in the automation.",
             "Times can be numbers (milliseconds, like time.now()) or text like \"2026-11-16 11:00\".",
-            "Home Assistant: add the address and a long-lived access token in Settings → Smart home.",
+            "Home Assistant is an add-on: install it on the Add-ons tab, then homeassistant.state and homeassistant.call work in any automation.",
             "Google Sheets: deploy a Google Apps Script web app that appends rows, and call its URL with http.request (or webhook.send to a topic it listens to)."
         )
     ), related = listOf("web", "triggers-more")),

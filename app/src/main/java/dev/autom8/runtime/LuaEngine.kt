@@ -59,7 +59,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                         "__addon_emit" -> dev.autom8.data.UserAddons.emit(context,args["name"].toString(),args["event"].toString(),args["data"],(event["addonHops"] as? Number)?.toInt() ?: 0)
                         "__addon_data" -> dev.autom8.data.UserAddons.data(db,args["name"].toString(),args["op"].toString(),args["key"] as? String,args["value"])
                         "__addon_show" -> {dev.autom8.data.UserAddons.get(db,args["name"].toString())?.takeIf {a->a.on && a.pages.any {it.id==args["page"]}} ?: error("No page called ${args["page"]}");@Suppress("UNCHECKED_CAST") dev.autom8.ui.AddonNav.open(context,args["name"].toString(),args["page"].toString(),(args["args"] as? Map<String,Any?>).orEmpty());null}
-                        "__addon_settings" -> dev.autom8.data.UserAddons.settingsFor(db,args["name"].toString())
+                        "__addon_settings" -> dev.autom8.data.UserAddons.settingsFor(db,args["name"].toString(),secrets,args["own"]==true)
                         "__addon" -> dev.autom8.data.UserAddons.source(db,args["name"].toString())?.let {dev.autom8.workflow.LuaDialect.translate(it)}
                         "__module" -> (db.get("modules",args["name"].toString()) as? String ?: Modules.source(db,args["name"].toString()))?.let {dev.autom8.workflow.LuaDialect.translate(it)}
                         else -> {

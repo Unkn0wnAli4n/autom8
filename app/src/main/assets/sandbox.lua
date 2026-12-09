@@ -298,7 +298,7 @@ for _,ns in ipairs(config.addons or {}) do
     end
     local function proxy(mine) return setmetatable({}, {__index=function(_,k)
       -- ns.settings: what the person using the add-on has set, read fresh each time.
-      if k=='settings' then return invoke('__addon_settings',{name=ns}) or {} end
+      if k=='settings' then return invoke('__addon_settings',{name=ns,own=mine}) or {} end
       -- ns.api: the add-on framework level of this app. ns.show: open one of its pages.
       if k=='api' then return config.addonApi end
       if k=='show' then return function(page,args) invoke('__addon_show',{name=ns,page=page,args=args or {}}) end end

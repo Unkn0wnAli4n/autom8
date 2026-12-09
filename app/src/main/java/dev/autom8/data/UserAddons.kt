@@ -51,13 +51,14 @@ data class Listen(val event: String, val function: String) {
     }
 }
 /** A page of the add-on's own: Autom8 calls [function] and draws the elements it returns. [opensOn] names moments the page opens by itself ("assist": the phone's assistant gesture). */
-data class AddonPage(val id: String, val title: String, val function: String, val opensOn: Set<String> = emptySet()) {
-    fun toMap(): Map<String, Any?> = mapOf("id" to id, "title" to title, "function" to function, "opens_on" to opensOn.toList())
+data class AddonPage(val id: String, val title: String, val function: String, val opensOn: Set<String> = emptySet(),
+                     /** Opens as a panel floating over other apps (and a bubble when shrunk) instead of a screen in Autom8. */ val float: Boolean = false) {
+    fun toMap(): Map<String, Any?> = mapOf("id" to id, "title" to title, "function" to function, "opens_on" to opensOn.toList(), "float" to float)
     companion object {
         private val NAME = Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")
         fun from(m: Map<*, *>): AddonPage? {
             val id = m["id"]?.toString() ?: return null; val function = m["function"]?.toString() ?: return null
-            return if (id.matches(NAME) && function.matches(NAME)) AddonPage(id, m["title"]?.toString()?.take(60).orEmpty(), function, (m["opens_on"] as? List<*>).orEmpty().map { it.toString() }.toSet()) else null
+            return if (id.matches(NAME) && function.matches(NAME)) AddonPage(id, m["title"]?.toString()?.take(60).orEmpty(), function, (m["opens_on"] as? List<*>).orEmpty().map { it.toString() }.toSet(), m["float"] == true) else null
         }
     }
 }
@@ -96,7 +97,7 @@ data class AddonSetting(val key: String, val label: String, val type: String = "
         private val KEY = Regex("[A-Za-z_][A-Za-z0-9_]{0,31}")
         fun from(m: Map<*, *>): AddonSetting? {
             val key = m["key"]?.toString() ?: return null; if (!key.matches(KEY)) return null
-            val type = m["type"]?.toString().takeIf { it == "number" || it == "switch" } ?: "text"
+            val type = m["type"]?.toString().takeIf { it == "number" || it == "switch" || it == "secret" } ?: "text"
             return AddonSetting(key, m["label"]?.toString()?.take(60).orEmpty().ifBlank { key }, type, m["default"]).let { it.copy(default = it.coerce(m["default"])) }
         }
     }
@@ -109,7 +110,7 @@ object UserAddons {
      * level N runs on every later level. An add-on says the lowest level it needs ("requires": {"api": N}) and can read
      * the level it is running on as id.api, to use newer things only where they exist.
      */
-    const val API = 2
+    const val API = 3
     const val NS = "addons.user"
     const val MAX_ASSET = 20_000_000
     const val MAX_TOTAL = 60_000_000L
@@ -179,9 +180,15 @@ object UserAddons {
     fun has(db: Database, a: UserAddon, function: String) = library(db, a)?.let { lib -> functions(lib.source).any { it.name == function } } == true
 
     /** What the person has set, with defaults filled in: this is `id.settings` in scripts. */
-    fun values(db: Database, a: UserAddon): Map<String, Any?> { val saved = db.values("addon.settings.${a.id}"); return a.settings.associate { it.key to it.coerce(saved[it.key]) } }
-    fun settingsFor(db: Database, id: String): Map<String, Any?> = get(db, id)?.let { values(db, it) }.orEmpty()
-    fun setValue(db: Database, a: UserAddon, key: String, value: Any?) { a.settings.firstOrNull { it.key == key }?.let { db.set("addon.settings.${a.id}", key, it.coerce(value)) } }
+    fun values(db: Database, a: UserAddon): Map<String, Any?> { val saved = db.values("addon.settings.${a.id}"); return a.settings.filter { it.type != "secret" }.associate { it.key to it.coerce(saved[it.key]) } }
+    /** [own]: asked by the add-on's own code, which also gets its secret settings ("" when not filled in). */
+    fun settingsFor(db: Database, id: String, secrets: Secrets? = null, own: Boolean = false): Map<String, Any?> = get(db, id)?.let { a ->
+        values(db, a) + if (own && secrets != null) a.settings.filter { it.type == "secret" }.associate { it.key to (secrets.getOrNull(secretName(a.id, it.key)) ?: "") } else emptyMap() }.orEmpty()
+    fun setValue(db: Database, a: UserAddon, key: String, value: Any?) { a.settings.firstOrNull { it.key == key && it.type != "secret" }?.let { db.set("addon.settings.${a.id}", key, it.coerce(value)) } }
+    /** Secret settings (tokens, passwords) are kept encrypted with the app's other secrets, never in the add-on's settings or an export. */
+    fun secretName(id: String, key: String) = "addon.$id.$key"
+    fun hasSecret(secrets: Secrets, a: UserAddon, key: String) = secrets.getOrNull(secretName(a.id, key)) != null
+    fun setSecret(secrets: Secrets, a: UserAddon, key: String, value: String) { if (a.settings.any { it.key == key && it.type == "secret" }) { if (value.isEmpty()) secrets.delete(secretName(a.id, key)) else secrets.put(secretName(a.id, key), value) } }
 
     // The add-on's own storage (id.data in scripts): kept with the add-on, removed with it, never exported.
     private fun dataNs(id: String) = "addon.data.$id"
@@ -273,6 +280,7 @@ object UserAddons {
         if (a.imported) a.assets.forEach { id -> runCatching { app.assets.delete(id) } }
         db.values("addon.settings.${a.id}").keys.forEach { db.removeValue("addon.settings.${a.id}", it) }
         db.values(dataNs(a.id)).keys.forEach { db.removeValue(dataNs(a.id), it) }
+        a.settings.filter { it.type == "secret" }.forEach { runCatching { app.secrets.delete(secretName(a.id, it.key)) } }
         db.removeValue("settings", "addon.runners.${a.id}"); db.removeValue(NS, a.id); app.refreshRegistry()
     }
 
@@ -306,12 +314,12 @@ object UserAddons {
     }
 
     /** A page as its function described it. */
-    data class Page(val addon: UserAddon, val id: String, val title: String, val elements: List<Element>, val input: Map<String, Any?>?, val refreshSeconds: Int)
+    data class Page(val addon: UserAddon, val id: String, val title: String, val elements: List<Element>, val input: Map<String, Any?>?, val refreshSeconds: Int, /** The icon of its bubble when it floats. */ val bubble: String? = null)
     fun page(context: Context, addonId: String, pageId: String, args: Map<String, Any?>): Page {
         val db = context.autom8.db; val a = get(db, addonId) ?: error("That add-on isn't installed any more")
         val p = a.pages.firstOrNull { it.id == pageId } ?: error("${a.name} has no page called $pageId")
         val out = invoke(context, a, p.function, args, 20_000) as? Map<*, *> ?: error("${a.name}'s page returned nothing to show")
-        return Page(a, pageId, (out["title"]?.toString() ?: p.title).take(60), elements(a, out["elements"], null), (out["input"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }, ((out["refresh"] as? Number)?.toInt() ?: 0).let { if (it <= 0) 0 else it.coerceIn(2, 3600) })
+        return Page(a, pageId, (out["title"]?.toString() ?: p.title).take(60), elements(a, out["elements"], null), (out["input"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }, ((out["refresh"] as? Number)?.toInt() ?: 0).let { if (it <= 0) 0 else it.coerceIn(2, 3600) }, out["bubble"]?.toString()?.take(20))
     }
     /** The page that opens by itself on [moment] ("assist"), from the first switched-on add-on that has one. */
     fun opensOn(db: Database, moment: String): Pair<String, String>? = all(db).filter { it.on }.firstNotNullOfOrNull { a -> a.pages.firstOrNull { moment in it.opensOn }?.let { a.id to it.id } }

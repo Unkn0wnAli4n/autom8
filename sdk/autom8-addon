@@ -10,7 +10,7 @@ import json, os, re, subprocess, sys, zipfile
 
 SCHEMA = 2
 PLACES = {"insights.cards": ["stat", "list", "button"], "home.cards": ["stat", "list", "button"]}
-API = 2
+API = 3
 EVENT = re.compile(r"^[a-z][a-z0-9_]{1,23}\.[A-Za-z_][A-Za-z0-9_]{0,39}$")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 MOMENTS = {"assist"}
@@ -22,8 +22,7 @@ breakpoint and or not if then else elseif end for while do repeat until function
 debug coroutine package load""".split())
 # Names Autom8 itself uses for its functions: an add-on can't take one of these as its id.
 BUILT_IN = set("""addons agent agentdata ai alarms apps assets assistant audio auth automations btw calendar chats clipboard compare
-contacts context data device devices discord earbuds email endpoints errors events extensions focus gestures health homeassistant
-http input json location log media memory messages modes music needle notifications overlay people permissions phone qr recordings
+contacts context data device devices discord earbuds email endpoints errors events extensions focus gestures health http input json location log media memory messages modes music needle notifications overlay people permissions phone qr recordings
 render runtime schedule screentime secrets sensors shizuku sms steps storage stt system time triggers tts ui usage vpn watch
 webhook whatsapp""".split())
 MAX_LUA, MAX_ASSET, MAX_TOTAL = 200_000, 20_000_000, 60_000_000
@@ -79,7 +78,8 @@ def check(folder):
         if key in seen: err(f'{where}: "{key}" is used twice')
         seen.add(key)
         kind = s.get("type", "text")
-        if kind not in ("text", "number", "switch"): err(f'{where}: "type" must be text, number or switch')
+        if kind not in ("text", "number", "switch", "secret"): err(f'{where}: "type" must be text, number, switch or secret')
+        if kind == "secret" and default not in (None, ""): err(f'{where}: a secret has no default')
         default = s.get("default")
         if kind == "number" and default is not None and not isinstance(default, (int, float)): err(f'{where}: the default of a number must be a number')
         if kind == "switch" and default is not None and not isinstance(default, bool): err(f'{where}: the default of a switch must be true or false')

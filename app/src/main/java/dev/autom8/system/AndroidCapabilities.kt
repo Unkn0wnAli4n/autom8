@@ -206,7 +206,6 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "calendar.delete"->mapOf("deleted" to CalendarAccess.delete(context,(args["id"] as Number).toLong()))
         "calendar.list"->CalendarAccess.calendars(context)
         "contacts.find"->CalendarAccess.contacts(context,args["name"].toString(),((args["limit"] as? Number)?.toInt() ?: 20).coerceIn(1,100))
-        "homeassistant.state","homeassistant.call"->SmartHome.call(context,name,args)
         "triggers.fire"->{
             val name=args["name"].toString().trim();require(name.isNotEmpty()) {"triggers.fire needs a name"}
             val targets=dev.autom8.runtime.TriggerSlots.all(context).filter {it.enabled && it.trigger=="custom" && it.id!=automation.id && dev.autom8.runtime.TriggerOptions.text(dev.autom8.runtime.TriggerOptions.get(context,it.optionsId),"name").equals(name,true)}.map {it.id}.distinct()

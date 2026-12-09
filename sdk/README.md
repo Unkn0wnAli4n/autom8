@@ -128,7 +128,7 @@ page.
 |---|---|
 | `key` | The name in code: `camring.settings.gap`. |
 | `label` | What people see. |
-| `type` | `text`, `number` or `switch`. |
+| `type` | `text`, `number`, `switch` or `secret`. A `secret` is for tokens and passwords: typed once, stored encrypted, never shown again or exported, and readable only by your add-on's own code (`my_addon.settings.token`, `""` until filled in). On Autom8 below add-on level 3 it is an ordinary text setting. |
 | `default` | The value until the person changes it. |
 
 Read them with `id.settings.key`. The value is always there and always the right type: a number setting is never
@@ -234,6 +234,8 @@ The page function gets the `args` the page was opened with and returns:
 | `input` | Optional bar at the bottom to type or speak into: `{hint, voice = true, listen = true, action = {call = "send"}}`. The action's function gets `{text = "…"}`. `voice` adds a microphone button; `listen` starts listening as the page opens. |
 | `refresh` | Optional: fill the page again every this many seconds (2 or more). |
 
+| `bubble` | Optional, for a floating page: the icon of its bubble (see the icon list below). |
+
 A page function has 20 seconds. The first page in `addon.json` is what **Open** on the add-on's own entry shows.
 
 How a page gets opened:
@@ -242,6 +244,27 @@ How a page gets opened:
 - **From code**: `my_addon.show("cost", {…})` in a script or automation brings Autom8 forward with the page open.
 - **By itself**: `"opens_on": ["assist"]` opens the page when the person calls up the phone's assistant (long-press of
   the side or home button) and has chosen Autom8 as the digital assistant app in Android's settings.
+
+### Floating pages
+
+A page with `"float": true` in `addon.json` doesn't open inside Autom8. It floats over whatever app is showing: a
+panel at the bottom of the screen, with the app above it still usable. The person can shrink it to a bubble, drag the
+bubble anywhere, tap it to bring the panel back, and drag it to the bottom of the screen (or long-press it) to close.
+
+```json
+"pages": [{"id": "bubble", "title": "Assistant", "function": "bubble", "float": true, "opens_on": ["assist"]}]
+```
+
+It is an ordinary page otherwise: the same elements, actions and `input`. Two things are worth knowing:
+
+- In a floating page the `input` bar listens with the phone's speech recogniser without leaving the app underneath.
+  The action's function gets `{text = "…", spoken = true or false}`. `continue = true` in `input` listens again
+  after each spoken question has been answered, for a hands-free conversation.
+- Pages opened from a floating page (`action = {open = …}`) open in the same panel.
+
+Autom8 needs to be allowed to show over other apps (its accessibility service, or "Display over other apps"). When it
+isn't, the page opens inside Autom8 instead. Floating pages need add-on level 3; on older Autom8 the page opens inside
+the app.
 
 ### Elements
 
@@ -428,11 +451,12 @@ Autom8's own functions and what they return. Things are only added.
 an element kind, a field of an element, an `opens_on` moment. The rest of the add-on works.
 
 **The add-on level.** Everything added for add-ons raises one number, the add-on level. This document describes
-level 2.
+level 3.
 
 | Level | Autom8 | Added |
 |---|---|---|
 | 1 | 0.4.3 | Places, pages, elements and actions, storage, settings, `show`, `access`, `opens_on`. |
+| 3 | 0.5.0 | Floating pages (`float`, `bubble`, `input.continue`, `spoken`), `secret` settings. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

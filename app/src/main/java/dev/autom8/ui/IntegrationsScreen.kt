@@ -41,7 +41,6 @@ internal val ConnectionPages = listOf(
     SettingsPage("ai", "AI models", "On-device models, cloud providers, compute", Icons.Outlined.AutoAwesome, Accent.Ai),
     SettingsPage("speech", "Speech", "Voices for speaking text", Icons.Outlined.RecordVoiceOver, Accent.Speech),
     SettingsPage("email", "Email", "Read, search and send from your own account", Icons.Outlined.Email, Accent.Messages),
-    SettingsPage("smarthome", "Smart home", "Home Assistant and webhooks", Icons.Outlined.Home, Accent.Device),
 )
 /** What automations themselves can use: part of the app, not extras. */
 internal val ToolPages = listOf(
@@ -62,7 +61,6 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
         id == "speech" -> SpeechIntegration(modifier, app, onMessage)
         id == "agent" -> ScreenAgentSettings(modifier, app, onMessage)
         id == "email" -> EmailSettings(modifier, app, onMessage)
-        id == "smarthome" -> SmartHomeSettings(modifier, app, onMessage)
         id == "developer" -> DeveloperTools(modifier, app, onMessage)
         id == "gestures" -> GestureSettings(modifier, app, onMessage)
         id == "places" -> Page(modifier) { PlacesSettings(app) }
@@ -784,27 +782,6 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         var name by remember { mutableStateOf(old) }
         AppDialog(onDismissRequest = { renaming = null }, title = { Text("Rename recording") }, text = { OutlinedTextField(name, { name = it.take(60) }, singleLine = true) },
             confirmButton = { TextButton(onClick = { if (name.isNotBlank()) dev.autom8.system.Recorder.rename(app, old, name.trim()); renaming = null; tick++ }) { Text("Save") } })
-    }
-}
-
-// ---------------------------------------------------------------- Smart home
-
-@Composable private fun SmartHomeSettings(modifier: Modifier, app: Autom8App, onMessage: (String) -> Unit) {
-    var url by remember { mutableStateOf(dev.autom8.system.SmartHome.url(app).orEmpty()) }
-    var token by remember { mutableStateOf("") }
-    var hasToken by remember { mutableStateOf(app.secrets.getOrNull(dev.autom8.system.SmartHome.TOKEN) != null) }
-    Page(modifier) {
-        Text("Control Home Assistant from automations with homeassistant.state and homeassistant.call.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(url, { url = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Home Assistant address") }, placeholder = { Text("https://myhome.duckdns.org:8123") }, singleLine = true)
-        OutlinedTextField(token, { token = it.trim() }, Modifier.fillMaxWidth(), label = { Text(if (hasToken) "Replace access token" else "Long-lived access token") }, singleLine = true,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), supportingText = { Text("Home Assistant → your profile → Security → Long-lived access tokens. Stored encrypted.") })
-        Button(onClick = {
-            if (url.isNotBlank()) app.db.set("settings", "homeassistant.url", url.trimEnd('/'))
-            if (token.isNotBlank()) { app.secrets.put(dev.autom8.system.SmartHome.TOKEN, token); token = ""; hasToken = true }
-            onMessage("Saved")
-        }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
-        SectionHeader("Webhooks")
-        Text("Any automation can use the “Webhook” trigger: anything sent to its private ntfy.sh address runs it. webhook.send posts to a topic (for example to trigger another phone, or to show a notification in the ntfy app).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

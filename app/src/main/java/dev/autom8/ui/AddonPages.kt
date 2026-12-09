@@ -35,40 +35,56 @@ import kotlinx.coroutines.withContext
  * descriptions ({kind = "button", label = …, action = {call = "send"}}) and everything here draws them in the app's
  * own style. A kind or field this version doesn't know is skipped, so newer add-ons still open on older apps.
  */
-object AddonNav {
-    data class Request(val addon: String, val page: String, val args: Map<String, Any?> = emptyMap())
-    val stack = mutableStateListOf<Request>()
-    /** Bumped after an add-on function ran from a tap, so pages and places ask again. */
-    val changes = mutableIntStateOf(0)
+/** One place add-on pages show: the app's own screen, or the floating panel over other apps. */
+class AddonSurface {
+    val stack = mutableStateListOf<AddonNav.Request>()
     val busy = mutableStateOf(false)
     val message = mutableStateOf<String?>(null)
+    fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+}
+
+object AddonNav {
+    data class Request(val addon: String, val page: String, val args: Map<String, Any?> = emptyMap())
+    /** Pages open inside the app. */
+    val app = AddonSurface()
+    val stack get() = app.stack
+    val busy get() = app.busy
+    val message get() = app.message
+    /** Bumped after an add-on function ran from a tap, so pages and places ask again. */
+    val changes = mutableIntStateOf(0)
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
-    /** Opens an add-on's page on top of whatever is showing, bringing Autom8 forward when it is called from a script. */
+    /**
+     * Opens an add-on's page. A page marked "float" opens as a panel over whatever app is showing (see [AddonFloat]);
+     * any other opens on top of Autom8, bringing it forward when this is called from a script.
+     */
     fun open(context: Context, addon: String, page: String, args: Map<String, Any?> = emptyMap()) {
+        val floats = runCatching { UserAddons.get(context.autom8.db, addon)?.pages?.firstOrNull { it.id == page }?.float == true }.getOrDefault(false)
+        if (floats && AddonFloat.show(context, Request(addon, page, args))) return
         main.post { stack += Request(addon, page, args) }
-        if (context !is android.app.Activity || context !is dev.autom8.MainActivity) runCatching { context.startActivity(Intent(context, dev.autom8.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+        if (context !is dev.autom8.MainActivity) runCatching { context.startActivity(Intent(context, dev.autom8.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
     }
-    fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    fun back() = app.back()
 
     /**
      * Does what an element's `action` says: {open = "page", args = {…}} opens one of the add-on's pages,
      * {call = "function", args = {…}} runs one of its functions, {back = true} closes the page. A called function can
      * answer with the same three, plus {toast = "…"}; otherwise the page it was called from is simply filled again.
+     * [on] is where it was tapped: pages opened from a floating panel stay in the panel.
      */
-    suspend fun act(context: Context, addon: String, action: Any?, extra: Map<String, Any?> = emptyMap()) {
+    suspend fun act(context: Context, addon: String, action: Any?, extra: Map<String, Any?> = emptyMap(), on: AddonSurface = app) {
         val a = action as? Map<*, *> ?: return
         val args = (a["args"] as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value } + extra
         when {
-            a["open"] != null -> stack += Request(addon, a["open"].toString(), args)
-            a["back"] == true -> back()
+            a["open"] != null -> on.stack += Request(addon, a["open"].toString(), args)
+            a["back"] == true -> on.back()
             a["call"] != null -> {
                 val target = UserAddons.get(context.autom8.db, addon) ?: return
-                busy.value = true
+                on.busy.value = true
                 val result = withContext(Dispatchers.IO) { runCatching { UserAddons.invoke(context, target, a["call"].toString(), args, 180_000) } }
-                busy.value = false; changes.intValue++
-                result.exceptionOrNull()?.let { message.value = dev.autom8.runtime.friendlyError(it.message ?: "That didn't work") }
-                (result.getOrNull() as? Map<*, *>)?.let { r -> r["toast"]?.let { message.value = it.toString().take(200) }; if (r["open"] != null || r["back"] == true) act(context, addon, r) }
+                on.busy.value = false; changes.intValue++
+                result.exceptionOrNull()?.let { on.message.value = dev.autom8.runtime.friendlyError(it.message ?: "That didn't work") }
+                (result.getOrNull() as? Map<*, *>)?.let { r -> r["toast"]?.let { on.message.value = it.toString().take(200) }; if (r["open"] != null || r["back"] == true) act(context, addon, r, on = on) }
             }
         }
     }
@@ -78,7 +94,7 @@ private val ElementIcons: Map<String, ImageVector> = mapOf("payments" to Icons.O
     "check" to Icons.Outlined.CheckCircleOutline, "warning" to Icons.Outlined.WarningAmber, "heart" to Icons.Outlined.FavoriteBorder, "message" to Icons.Outlined.ChatBubbleOutline, "sparkle" to Icons.Outlined.AutoAwesome,
     "mic" to Icons.Outlined.Mic, "delete" to Icons.Outlined.DeleteOutline, "settings" to Icons.Outlined.Settings, "person" to Icons.Outlined.PersonOutline, "note" to Icons.Outlined.StickyNote2, "play" to Icons.Outlined.PlayArrow,
     "add" to Icons.Outlined.Add, "info" to Icons.Outlined.Info, "memory" to Icons.Outlined.Psychology, "open" to Icons.Outlined.OpenInNew)
-private fun icon(name: Any?): ImageVector = ElementIcons[name?.toString()] ?: Icons.Outlined.Extension
+internal fun icon(name: Any?): ImageVector = ElementIcons[name?.toString()] ?: Icons.Outlined.Extension
 private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.toString()?.take(max).orEmpty()
 
 /** What switched-on add-ons put in [place], fetched off the main thread and again when an add-on changes or [refresh] does. */
@@ -103,7 +119,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
     }
 }
 
-@Composable private fun StatTile(modifier: Modifier, e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
+@Composable internal fun StatTile(modifier: Modifier, e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
     val action = e.data["action"]
     Surface(modifier.then(if (action != null) Modifier.clickable { act(e, action, emptyMap()) } else Modifier), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(12.dp)) {
@@ -115,7 +131,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
 }
 
 /** One element, in the app's style. Kinds: text, stat, list, button, switch, chat, divider, space. Anything else draws nothing. */
-@Composable private fun AddonElement(e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
+@Composable internal fun AddonElement(e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
     when (e.kind) {
         "text" -> Text(e.text("text", 4000), style = when (e.text("style")) { "title" -> MaterialTheme.typography.titleLarge; "heading" -> MaterialTheme.typography.titleMedium; "small" -> MaterialTheme.typography.bodySmall; else -> MaterialTheme.typography.bodyLarge },
             color = if (e.text("style") == "small") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
