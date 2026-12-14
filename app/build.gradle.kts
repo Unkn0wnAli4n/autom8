@@ -13,8 +13,8 @@ android {
         applicationId = "dev.autom8"
         minSdk = 26
         targetSdk = 37
-        versionCode = 11
-        versionName = "0.7.0"
+        versionCode = 12
+        versionName = "0.8.0"
         buildConfigField("String","LITERT_VERSION","\"2.3.2\"")
         // Where the app looks for newer versions of itself: a GitHub "owner/name" with releases (autom8.updateRepo in gradle.properties). Empty: it never looks.
         buildConfigField("String","UPDATE_REPO","\"${(project.findProperty("autom8.updateRepo") as String?).orEmpty()}\"")
@@ -59,6 +59,10 @@ dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     // The link to Autom8 on a Wear OS watch.
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    // Putting Autom8 on a watch that doesn't have it yet: an adb client for the watch's wireless debugging, and the TLS it pairs with.
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+    implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
     // Email over IMAP and SMTP (the user's own account, straight from the phone).
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")

@@ -33,6 +33,8 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Finding and reaching a watch on the Wi-Fi to put Autom8 on it (Android 17 asks for this). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <!-- UsageStatsManager requires this declaration plus explicit user-enabled Usage access (an app-op), not a system installation. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />

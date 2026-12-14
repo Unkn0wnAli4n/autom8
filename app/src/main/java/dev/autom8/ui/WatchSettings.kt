@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
             s == null -> Callout("Looking for your watch…", icon = Icons.Outlined.Watch)
             on -> Callout(listOfNotNull("Connected", s["battery"]?.let { "battery ${(it as? Number)?.toInt() ?: it}%" + if (s["charging"] == true) " (charging)" else "" }, s["onWrist"]?.let { if (it == true) "on your wrist" else "off your wrist" },
                 s["heartRate"]?.let { "last heart rate ${(it as? Number)?.toInt() ?: it} bpm" }, s["steps"]?.let { "${(it as? Number)?.toInt() ?: it} steps today" }).joinToString(" · "), icon = Icons.Outlined.Watch, color = Accent.Device, action = "Refresh") { tick++ }
-            else -> Callout("No watch with Autom8 on it is in reach. Autom8 has to be installed on the watch as well (it's a separate small app), and the watch has to be on and connected to this phone.", icon = Icons.Outlined.WatchOff, color = Accent.Trigger, action = "Check again") { tick++ }
+            else -> Callout("No watch with Autom8 on it is in reach. Autom8 has to be on the watch as well (it's a separate small app: put it there under “The watch app” below), and the watch has to be on and connected to this phone.", icon = Icons.Outlined.WatchOff, color = Accent.Trigger, action = "Check again") { tick++ }
         }
         if (on) {
             SectionHeader("Try it")
@@ -49,19 +49,16 @@ import kotlinx.coroutines.withContext
         // The watch app: which one is on the watch, which one this app carries, and keeping them in step.
         SectionHeader("The watch app")
         var auto by remember { mutableStateOf(dev.autom8.watch.WatchUpdate.auto(app)) }
-        var updateNote by remember { mutableStateOf("") }
         val carried = remember { dev.autom8.watch.WatchUpdate.carried(app) }
-        val have = remember(tick, updateNote) { dev.autom8.watch.WatchUpdate.watchVersion(app) }
-        val last = remember(tick, updateNote) { dev.autom8.watch.WatchUpdate.state(app) }
         ToggleRow("Update the watch app by itself", "When your watch connects and this phone carries a newer Autom8 for it, the watch fetches and installs it. It waits while Autom8 is open on the watch or the watch is nearly flat.", auto, Icons.Outlined.SystemUpdate, Accent.Device) { auto = it; app.db.set("settings", "watch.autoUpdate", it) }
-        Text(when {
-            carried == null -> "This build of Autom8 doesn't carry a watch app."
-            (app.db.get("engine", "watch.status") as? Map<*, *>).isNullOrEmpty() -> "No watch has connected yet."
-            !dev.autom8.watch.WatchUpdate.canUpdate(app) -> "The app on your watch is from before it could update itself. Install the newest watch app once (autom8-watch.zip on the releases page); after that it updates from here."
-            have >= carried.version -> "Your watch has the newest watch app."
-            else -> "A newer watch app is ready" + (last["state"]?.toString()?.takeIf { it.isNotBlank() && (last["version"] as? Number)?.toLong() == carried.version }?.let { st -> ": " + when (st) { "offered" -> "offered to the watch"; "fetching" -> "the watch is fetching it"; "installing" -> "the watch is installing it"; "asking" -> "allow it on the watch"; "waiting" -> "waiting (" + last["detail"] + ")"; "failed" -> "it failed (" + last["detail"] + ")"; else -> st } } ?: "") + "."
-        } + (updateNote.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (carried != null && have < carried.version && dev.autom8.watch.WatchUpdate.canUpdate(app)) OutlinedButton(onClick = { scope.launch { updateNote = withContext(Dispatchers.IO) { runCatching { dev.autom8.watch.WatchUpdate.check(app, byHand = true) }.getOrElse { it.message ?: "Couldn't" } } } }) { Text("Update the watch now") }
+        val overview = rememberWatchApp(app).value
+        if (carried == null) Text("This build of Autom8 doesn't carry a watch app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (overview != null) {
+            RowGroup { WatchAppRow(app, overview, onMessage) }
+            var install by remember { mutableStateOf(false) }
+            TextButton(onClick = { install = true }, contentPadding = PaddingValues(0.dp)) { Text("Install it over the watch's wireless debugging") }
+            if (install) WatchInstallSheet(app, overview, onMessage) { install = false }
+        }
         SectionHeader("Buttons on the watch")
         val buttons = remember(tick) { Watch.buttons(app) }
         Text(if (buttons.isEmpty()) "None yet. Give an automation the “Watch button” trigger and name the button: it appears in Autom8 on the watch and on its tile."

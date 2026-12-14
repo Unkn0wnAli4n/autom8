@@ -8,6 +8,9 @@ Autom8 uses these libraries without modifying their sources. Original licences a
 - [AndroidX and Jetpack Compose](https://android.googlesource.com/platform/frameworks/support/): Apache 2.0.
 - [Shizuku API 13.1.5](https://github.com/RikkaApps/Shizuku-API): MIT. Optional provider integration.
 - [OkHttp](https://github.com/square/okhttp): Apache 2.0.
+- [libadb-android 3.1.1](https://github.com/MuntashirAkon/libadb-android): Apache 2.0 (dual-licensed with GPL 3.0 or later; used under Apache 2.0). Used to install the watch app over a watch's wireless debugging. It brings [spake2-java 2.2.1](https://github.com/MuntashirAkon/spake2-java): LGPL 3.0. Source and build instructions are in the linked project; Autom8's Gradle configuration identifies the exact replaceable artifact.
+- [Conscrypt 2.5.3](https://github.com/google/conscrypt): Apache 2.0.
+- [Bouncy Castle 1.81](https://www.bouncycastle.org/): MIT.
 - [Kotlin and kotlinx.coroutines](https://github.com/JetBrains/kotlin): Apache 2.0.
 - [llama.cpp](https://github.com/ggml-org/llama.cpp) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp): MIT. Fetched at the pinned commits in `third_party/` by `scripts/prepare-native.sh` and built into the app's native library. Licence text: `third_party/llama.LICENSE`.
 - [Cactus Needle 3](https://huggingface.co/Cactus-Compute/needle3): Apache 2.0. The static library, header and model are included unmodified (`third_party/needle/`, `app/src/main/assets/needle3.cact`), with checksums in `third_party/needle/artifacts.json` and the licence in `third_party/needle/LICENSE`.

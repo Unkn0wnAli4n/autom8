@@ -44,11 +44,17 @@ Autom8 has a small companion app for Wear OS watches. With it a watch can run yo
 be a trigger (a button you named, put on or taken off, a shake, heart rate, steps, battery) and be somewhere to send
 things (`watch.vibrate`, `watch.notify`, `watch.ask`, `watch.speak`, `watch.heartRate`, `watch.tapTime`).
 
-The first install is by hand: download `autom8-watch.zip` from the [latest release](https://github.com/Unkn0wnAli4n/autom8/releases/latest),
-unzip it, and install the APK on the watch with `adb install` (turn on Wireless debugging in the watch's developer
-options). After that the phone keeps it up to date: every release of the phone app carries the watch app that goes with
-it, and when the paired watch connects with an older one it fetches and installs the new one by itself. Settings →
-Watch shows which version the watch has and can switch this off.
+The phone puts it there and keeps it up to date: every release of the phone app carries the watch app that goes with
+it. Under Settings → Updates (and Settings → Watch) there is a line for the watch, next to the phone's own update.
+
+- **A watch without Autom8, or with one from before 0.7:** tap the line. Wear OS only lets a phone install an app on a
+  watch through the watch's wireless debugging, so you switch that on on the watch (Developer options → Wireless
+  debugging), tap *Pair new device* there, and type the six digits into the phone. The phone finds the watch on the
+  Wi-Fi, sends the app and installs it. This is needed once.
+- **After that:** when the paired watch connects with an older watch app it fetches the new one from the phone and
+  installs it by itself. Settings → Watch can switch this off.
+
+The watch app is also attached to each release as `autom8-watch.zip`, for installing with `adb install` from a computer.
 
 ## Build from source
 

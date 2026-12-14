@@ -18,6 +18,7 @@ object WatchUpdate {
     @Volatile private var carried: Carried? = null
     @Volatile private var looked = false
     @Volatile private var offeredAt = 0L
+    @Volatile private var askedAt = 0L
 
     /** The watch app inside this app, unpacked once per app update. Null when this build carries none. */
     fun carried(context: Context): Carried? {
@@ -48,7 +49,7 @@ object WatchUpdate {
     /** Offers the watch the carried app if it's newer than what the watch has. Returns what was done, in words. */
     fun check(context: Context, byHand: Boolean = false): String {
         val c = carried(context) ?: return "This build of Autom8 doesn't carry a watch app."
-        if (!canUpdate(context)) return "The watch app is too old to update itself. Install the newest one once (autom8-watch.zip on the releases page); after that it updates from here."
+        if (!canUpdate(context)) return "The watch app is too old to update itself. Update it once from Settings → Updates; after that it keeps itself up to date."
         val have = watchVersion(context)
         if (have >= c.version) return "The watch app is up to date."
         if (!byHand && !auto(context)) return "A newer watch app is ready."
@@ -59,6 +60,35 @@ object WatchUpdate {
         val sent = Watch.send(context, "update", JSONObject().put("version", c.version).put("size", c.size).put("sha256", c.sha256).put("force", byHand))
         if (sent) note(context, "offered", "", c.version)
         return if (sent) "Sent to the watch. It installs by itself in a minute or two." else "The watch isn't reachable."
+    }
+
+    /**
+     * Where the watch app stands, for the screens that show it. [kind] is one of: none (no watch app carried, or no watch
+     * at all), missing (a watch is connected but has no Autom8), stuck (its Autom8 is older and can't fetch a new one
+     * itself), ready (older, and it can), current, away (a watch with Autom8 is known but not in reach).
+     */
+    class Overview(val kind: String, val carried: Carried?, val watch: String, val have: Long, val haveName: String, val state: Map<*, *>)
+
+    /** Asks Play services which watches are connected, so not on the main thread. */
+    fun overview(context: Context): Overview {
+        val app = context.applicationContext; val c = carried(app)
+        fun <T> wait(task: com.google.android.gms.tasks.Task<T>) = runCatching { com.google.android.gms.tasks.Tasks.await(task, 5, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+        val near = wait(com.google.android.gms.wearable.Wearable.getNodeClient(app).connectedNodes).orEmpty()
+        val with = wait(com.google.android.gms.wearable.Wearable.getCapabilityClient(app).getCapability("autom8_watch", com.google.android.gms.wearable.CapabilityClient.FILTER_REACHABLE))?.nodes.orEmpty()
+        // What the watch last said may be from before an update: while it looks behind, ask it again now and then.
+        val stale = (app.autom8.db.get("engine", "watch.status") as? Map<*, *>).isNullOrEmpty() || (c != null && watchVersion(app) < c.version)
+        if (with.isNotEmpty() && stale && System.currentTimeMillis() - askedAt > 15_000) { askedAt = System.currentTimeMillis(); runCatching { Watch.status(app) } }
+        val status = (app.autom8.db.get("engine", "watch.status") as? Map<*, *>).orEmpty()
+        val have = watchVersion(app); val name = (with.firstOrNull() ?: near.firstOrNull())?.displayName.orEmpty()
+        val kind = when {
+            c == null -> "none"
+            with.isEmpty() && near.isNotEmpty() -> "missing"
+            with.isEmpty() -> if (status.isEmpty()) "none" else "away"
+            have >= c.version -> "current"
+            canUpdate(app) -> "ready"
+            else -> "stuck"
+        }
+        return Overview(kind, c, name, have, status["versionName"]?.toString().orEmpty(), state(app))
     }
 
     fun note(context: Context, state: String, detail: String, version: Long) =

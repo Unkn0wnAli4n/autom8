@@ -293,7 +293,9 @@ private fun permissionList(app: Autom8App): List<Permission> {
 /** Updates: what's installed, whether there's something newer, and one button to get it. Only in builds that have a releases page. */
 @Composable private fun UpdateSettings(app: Autom8App, onMessage: (String) -> Unit) {
     val U = dev.autom8.system.Updater
-    if (!U.available) return
+    // The watch app is kept up to date from here too, whenever there's a watch to keep.
+    val watch = rememberWatchApp(app).value?.takeIf { it.kind != "none" }
+    if (!U.available && watch == null) return
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -301,6 +303,7 @@ private fun permissionList(app: Autom8App): List<Permission> {
     var auto by remember { mutableStateOf(U.auto(app)) }
     val st = remember(tick) { U.state(app) }
     SectionHeader("Updates")
+    if (!U.available) { RowGroup { watch?.let { WatchAppRow(app, it, onMessage) } }; return }
     RowGroup {
         val latest = st.latest
         ListRow(if (latest != null) "Autom8 ${latest.version} is available" else "Autom8 ${BuildConfig.VERSION_NAME}",
@@ -315,5 +318,6 @@ private fun permissionList(app: Autom8App): List<Permission> {
         RowDivider()
         ListRow("Update automatically", "Looks twice a day and installs when no automation is running. Android asks you the first time.", Icons.Outlined.Autorenew, Accent.Logic,
             trailing = { Switch(auto, { auto = it; U.setAuto(app, it) }) })
+        watch?.let { RowDivider(); WatchAppRow(app, it, onMessage) }
     }
 }
