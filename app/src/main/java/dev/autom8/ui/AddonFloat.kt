@@ -55,7 +55,15 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.autom8.autom8
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import dev.autom8.data.UserAddons
+import dev.autom8.live.AssistantEngine
+import dev.autom8.live.AssistantLook
+import dev.autom8.live.FaceBlob
+import dev.autom8.live.FaceState
+import dev.autom8.live.LiveSession
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,6 +110,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         view?.let { v -> runCatching { wm?.removeViewImmediate(v) }; view = null }
         if (view == null && !open()) return START_NOT_STICKY
         mini.value = false; mode(false); again.intValue++
+        if (muted.value) { muted.value = false; engine?.setMuted(false) }
         android.util.Log.i(TAG, "shown ${surface.stack.lastOrNull()?.let { it.addon + "." + it.page }}")
         return START_NOT_STICKY
     }
@@ -129,9 +138,12 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         val app = autom8
         val v = ComposeView(host).apply {
             setViewTreeLifecycleOwner(this@AddonFloat); setViewTreeSavedStateRegistryOwner(this@AddonFloat); setViewTreeViewModelStoreOwner(this@AddonFloat)
+            // Its face and borders keep moving even when the phone's animations are switched off (animation scale 0).
+            @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+            run { setParentCompositionContext(this@AddonFloat.createLifecycleAwareWindowRecomposerCompat(this)) }
             setContent {
                 Autom8Theme(app.db.get("settings", "theme") as? String ?: "system", app.db.get("settings", "dynamicColor") as? Boolean ?: false) {
-                    if (surface.stack.isEmpty()) LaunchedEffect(Unit) { close() } else if (mini.value) Bubble() else Panel()
+                    if (surface.stack.isEmpty()) LaunchedEffect(Unit) { close() } else if (mini.value) { if (liveOn.value) FaceBubble() else Bubble() } else Panel()
                 }
             }
             // While the typing box has the keyboard: Back puts the keyboard away first.
@@ -167,6 +179,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
     }
 
     private fun close() {
+        stopLive()
         handler.removeCallbacksAndMessages(null)
         runCatching { recognizer?.destroy() }; recognizer = null; listening.value = false
         view?.let { v -> runCatching { wm?.removeViewImmediate(v) } }; view = null
@@ -246,6 +259,118 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             .onFailure { listening.value = false; surface.message.value = "Couldn't start listening." }
     }
 
+    // ------------------------------------------------------------ Live voice
+    //
+    // A floating page can ask for a live conversation: {live = {instructions, voice, model, tools, tool, turn, idle, look}}.
+    // Autom8 holds it (Gemini Live: speech in, speech out) and draws the face; the add-on says who it is, what it can
+    // do (tools, each answered by the add-on's `tool` function) and is told each finished exchange (`turn`).
+
+    private var engine: AssistantEngine? = null
+    private var liveAddon: String? = null
+    private var liveConfig: Map<String, Any?> = emptyMap()
+    private val liveOn = mutableStateOf(false)
+    private val faceState = mutableStateOf(FaceState.Closed)
+    private val inLevel = mutableFloatStateOf(0f)
+    private val outLevel = mutableFloatStateOf(0f)
+    private val emotion = mutableStateOf("neutral")
+    private val muted = mutableStateOf(false)
+    private val look = mutableStateOf(AssistantLook())
+    /** What has been said in this session: "me" / "them" to text. The last "them" grows while it is speaking. */
+    private val said = mutableStateListOf<Pair<String, String>>()
+    private var replyOpen = false
+    private var lastUser = ""
+    private var lastActive = 0L
+
+    private fun geminiKey(): String? {
+        val app = autom8
+        val p = app.integrations.profiles().firstOrNull { it.enabled && it.url.contains("generativelanguage.googleapis.com") && it.secret.isNotBlank() } ?: return null
+        return app.secrets.getOrNull(p.secret)
+    }
+
+    /** {name, description, parameters = {arg = "what it is" or {type, description}}, required = {…}} → a Gemini function declaration. */
+    private fun declaration(t: Map<*, *>): JSONObject? {
+        val name = t["name"]?.toString()?.takeIf { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")) } ?: return null
+        val props = JSONObject()
+        (t["parameters"] as? Map<*, *>)?.forEach { (k, v) ->
+            val m = v as? Map<*, *>
+            val type = (m?.get("type")?.toString() ?: "string").uppercase().let { if (it in setOf("STRING", "INTEGER", "NUMBER", "BOOLEAN")) it else "STRING" }
+            props.put(k.toString(), JSONObject().put("type", type).put("description", (m?.get("description") ?: v).toString().take(400)))
+        }
+        val o = JSONObject().put("name", name).put("description", t["description"]?.toString()?.take(1000).orEmpty())
+        if (props.length() > 0) o.put("parameters", JSONObject().put("type", "OBJECT").put("properties", props).put("required", JSONArray((t["required"] as? List<*>).orEmpty().map { it.toString() })))
+        return o
+    }
+
+    private val listener = object : AssistantEngine.Listener {
+        override fun onState(state: FaceState) { handler.post { faceState.value = state; if (state != FaceState.Listening) lastActive = System.currentTimeMillis(); if (state == FaceState.Closed) liveOn.value = false } }
+        override fun onLevel(level: Float) { inLevel.floatValue = level }
+        override fun onOutputLevel(level: Float) { outLevel.floatValue = level }
+        override fun onUserText(text: String, final: Boolean) { handler.post {
+            if (!final) { heard.value = text; return@post }
+            heard.value = ""; if (text.isNotBlank()) { said += "me" to text; lastUser = text; replyOpen = false; trim() }
+        } }
+        override fun onAssistantText(text: String) { handler.post {
+            if (text.isBlank()) return@post
+            if (replyOpen && said.lastOrNull()?.first == "them") said[said.lastIndex] = "them" to text else { said += "them" to text; replyOpen = true; trim() }
+        } }
+        override fun onTurnComplete() { handler.post {
+            val answer = if (replyOpen) said.lastOrNull()?.takeIf { it.first == "them" }?.second.orEmpty() else ""
+            replyOpen = false; lastActive = System.currentTimeMillis()
+            val user = lastUser; lastUser = ""
+            val fn = liveConfig["turn"]?.toString(); val id = liveAddon
+            // The add-on hears about each finished exchange (to keep its history, tell other add-ons…).
+            if (fn != null && id != null && (user.isNotBlank() || answer.isNotBlank())) Thread({ runCatching { UserAddons.get(autom8.db, id)?.let { UserAddons.invoke(this@AddonFloat, it, fn, mapOf("user" to user, "assistant" to answer), 30_000) } } }, "live-turn").start()
+        } }
+        override fun onToolCall(name: String, args: JSONObject): String {
+            val a = runCatching { dev.autom8.data.Json.decode(args.toString()) as? Map<*, *> }.getOrNull().orEmpty().entries.associate { it.key.toString() to it.value }
+            // Its face is Autom8's to draw: the model shows a feeling by calling express.
+            if (name == "express") { val e = a["emotion"]?.toString().orEmpty(); handler.post { emotion.value = e.ifBlank { "neutral" }; handler.postDelayed({ if (emotion.value == e) emotion.value = "neutral" }, 9000) }; return "ok" }
+            val fn = liveConfig["tool"]?.toString() ?: return "There are no tools."
+            val id = liveAddon ?: return "Closed."
+            return runCatching {
+                val target = UserAddons.get(autom8.db, id) ?: error("The add-on is gone")
+                when (val r = UserAddons.invoke(this@AddonFloat, target, fn, mapOf("name" to name, "args" to a), 120_000)) { null -> "ok"; is String -> r; else -> dev.autom8.data.Json.encode(r) }.take(8000)
+            }.getOrElse { "Failed: ${dev.autom8.runtime.friendlyError(it.message ?: "it didn't work")}" }
+        }
+        override fun onError(message: String) { handler.post { surface.message.value = message.take(300); liveOn.value = false; faceState.value = FaceState.Closed } }
+    }
+    private fun trim() { while (said.size > 60) said.removeAt(0) }
+
+    private fun startLive(addon: String, cfg: Map<String, Any?>) {
+        if (engine != null) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            surface.message.value = "Allow the microphone, then open it again."
+            runCatching { startActivity(Intent(this, dev.autom8.AssistActivity::class.java).setAction(dev.autom8.AssistActivity.ASK_MIC).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return
+        }
+        val key = geminiKey() ?: run { surface.message.value = "Live voice needs a Gemini API key. Add a Gemini model in Autom8 under Settings → AI models."; return }
+        liveAddon = addon; liveConfig = cfg
+        look.value = AssistantLook.from(cfg["look"] as? Map<*, *>)
+        val functions = JSONArray()
+        (cfg["tools"] as? List<*>).orEmpty().take(64).forEach { t -> (t as? Map<*, *>)?.let { declaration(it) }?.let { functions.put(it) } }
+        if (cfg["face"] != false) functions.put(JSONObject().put("name", "express").put("description", "Show a feeling on your face. Call it silently, without mentioning it, whenever your feeling changes.")
+            .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("emotion", JSONObject().put("type", "STRING").put("description", "One of: " + dev.autom8.live.Emotions.joinToString(", ")))).put("required", JSONArray().put("emotion"))))
+        val hints = JSONObject()
+        said.clear(); replyOpen = false; lastUser = ""; muted.value = false; emotion.value = "neutral"; lastActive = System.currentTimeMillis()
+        faceState.value = FaceState.Connecting; liveOn.value = true
+        engine = runCatching { LiveSession(this, listener).also { it.hints = hints; it.start(key, cfg["model"]?.toString()?.ifBlank { null } ?: "gemini-3.8-live", cfg["voice"]?.toString()?.ifBlank { null } ?: "Kore", cfg["instructions"]?.toString().orEmpty().take(60_000), functions) } }
+            .getOrElse { surface.message.value = "Live voice couldn't start: ${it.message}"; liveOn.value = false; faceState.value = FaceState.Closed; null }
+        cfg["say"]?.toString()?.takeIf { it.isNotBlank() }?.let { first -> handler.postDelayed({ engine?.sendText(first) }, 1500) }
+        handler.removeCallbacks(idle); handler.postDelayed(idle, 5000)
+    }
+    private fun stopLive() {
+        handler.removeCallbacks(idle)
+        val e = engine; engine = null; liveOn.value = false; faceState.value = FaceState.Closed
+        if (e != null) Thread({ runCatching { e.close() } }, "live-close").start()
+    }
+    /** Nothing said for a while ({idle = seconds}, 0 = never): the conversation ends and the panel goes away. */
+    private val idle = object : Runnable {
+        override fun run() {
+            val limit = ((liveConfig["idle"] as? Number)?.toInt() ?: 60)
+            if (engine != null && limit > 0 && faceState.value == FaceState.Listening && System.currentTimeMillis() - lastActive > limit * 1000L) { close(); return }
+            handler.postDelayed(this, 5000)
+        }
+    }
+
     // ------------------------------------------------------------ What it draws
 
     @Composable private fun Bubble() {
@@ -256,6 +381,15 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             .pointerInput(Unit) { detectTapGestures(onTap = { mini.value = false; mode(false) }, onLongPress = { close() }) },
             shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 6.dp) {
             Box(contentAlignment = Alignment.Center) { Icon(icon(bubbleIcon.value), "Open", tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp)) }
+        }
+    }
+
+    /** The bubble of a live conversation: its face, moving with the voices. */
+    @Composable private fun FaceBubble() {
+        Box(Modifier.padding(6.dp).size(look.value.bubble.dp)
+            .pointerInput(Unit) { detectDragGestures(onDragEnd = { drop() }) { change, drag -> change.consume(); move(drag.x, drag.y) } }
+            .pointerInput(Unit) { detectTapGestures(onTap = { mini.value = false; mode(false) }, onLongPress = { close() }) }, contentAlignment = Alignment.Center) {
+            FaceBlob(faceState.value, inLevel.floatValue, outLevel.floatValue, emotion.value, look.value.bubble, face = look.value.showFace, look = look.value)
         }
     }
 
@@ -271,20 +405,30 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             LaunchedEffect(page?.bubble) { page?.bubble?.let { bubbleIcon.value = it } }
             val act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit = { e, action, extra -> scope.launch { AddonNav.act(app, e.addon, action, extra, surface) } }
             val input = page?.input
-            fun send(text: String, spoken: Boolean) { scope.launch {
+            val live = page?.live
+            // A page that asks for a live conversation gets one as soon as it is up (and again when it is asked for again).
+            LaunchedEffect(live != null, again.intValue) { if (live != null && engine == null) startLive(request.addon, live) }
+            fun send(text: String, spoken: Boolean) { if (live != null && engine != null) { engine?.sendTyped(text); return }; scope.launch {
                 AddonNav.act(app, request.addon, input?.get("action"), mapOf("text" to text, "spoken" to spoken), surface)
                 // A spoken conversation carries on: it listens again once the answer is done.
                 if (spoken && input?.get("continue") == true && !mini.value && view != null) listen { send(it, true) }
             } }
             // {listen = true}: starts listening as the panel opens, and each time it is asked for again.
-            LaunchedEffect(input != null, again.intValue) { if (input?.get("voice") == true && input["listen"] == true && !surface.busy.value) listen { send(it, true) } }
+            LaunchedEffect(input != null, again.intValue) { if (live == null && input?.get("voice") == true && input["listen"] == true && !surface.busy.value) listen { send(it, true) } }
             val keyboardDp = with(LocalDensity.current) { keyboard.intValue.toDp() }
             val tall = LocalConfiguration.current.screenHeightDp
             Surface(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp + keyboardDp).navigationBarsPadding(), shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 10.dp, tonalElevation = 2.dp) {
                 Column(Modifier.heightIn(max = (tall * 0.62f).dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (surface.stack.size > 1) IconButton(onClick = { surface.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } else Spacer(Modifier.width(14.dp))
-                        Text(page?.title?.ifBlank { null } ?: UserAddons.get(app.db, request.addon)?.name.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
+                        if (surface.stack.size > 1) IconButton(onClick = { surface.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } else Spacer(Modifier.width(if (liveOn.value) 6.dp else 14.dp))
+                        // Live: its face (tap it to stop it talking), with what it is doing underneath its name.
+                        if (liveOn.value) Box(Modifier.size(56.dp).pointerInput(Unit) { detectTapGestures { engine?.interrupt() } }, contentAlignment = Alignment.Center) {
+                            FaceBlob(faceState.value, inLevel.floatValue, outLevel.floatValue, emotion.value, 52, face = look.value.showFace, look = look.value) }
+                        Column(Modifier.weight(1f).padding(start = if (liveOn.value) 8.dp else 0.dp)) {
+                            Text(page?.title?.ifBlank { null } ?: UserAddons.get(app.db, request.addon)?.name.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            if (liveOn.value) Text(when { muted.value -> "Microphone off"; else -> when (faceState.value) { FaceState.Connecting -> "Waking up…"; FaceState.Listening -> "Listening"; FaceState.Hearing -> "Hearing you…"; FaceState.Thinking -> "Thinking…"; FaceState.Speaking -> "Speaking"; FaceState.Closed -> "Offline" } },
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         IconButton(onClick = { mini.value = true; mode(true) }) { Icon(Icons.Outlined.Remove, "Shrink to a bubble") }
                         IconButton(onClick = { close() }) { Icon(Icons.Outlined.Close, "Close") }
                     }
@@ -296,8 +440,12 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
                             val list = rememberLazyListState()
                             val chat = page.elements.sumOf { e -> if (e.kind == "chat") (e.data["messages"] as? List<*>)?.size ?: 0 else 0 }
                             LaunchedEffect(chat, page.elements.size) { if (chat > 0 && page.elements.isNotEmpty()) list.scrollToItem(page.elements.lastIndex, Int.MAX_VALUE / 2) }
+                            // What has been said in the live conversation follows the page's own elements.
+                            val spoken = said.toList()
+                            LaunchedEffect(spoken.size, spoken.lastOrNull()?.second?.length) { if (spoken.isNotEmpty()) list.scrollToItem(page.elements.size, Int.MAX_VALUE / 2) }
                             LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth(), state = list, contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(page.elements.size) { i -> AddonElement(page.elements[i], act) }
+                                if (spoken.isNotEmpty()) item { AddonElement(UserAddons.Element(request.addon, "chat", mapOf("messages" to spoken.map { mapOf("from" to it.first, "text" to it.second) })), act) }
                             }
                         }
                     }
@@ -305,12 +453,12 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
                         Text(m, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(12.dp)).padding(12.dp), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium)
                         LaunchedEffect(m) { delay(5000); if (surface.message.value == m) surface.message.value = null }
                     }
-                    if (input != null) {
+                    if (input != null || live != null) {
                         var text by remember { mutableStateOf("") }
                         val field = remember { FocusRequester() }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
-                                OutlinedTextField(text, { text = it.take(4000) }, placeholder = { Text(if (listening.value) heard.value.ifBlank { "Listening…" } else input["hint"]?.toString()?.take(60) ?: "Type here", maxLines = 2) },
+                                OutlinedTextField(text, { text = it.take(4000) }, placeholder = { Text(if (listening.value || (liveOn.value && heard.value.isNotBlank())) heard.value.ifBlank { "Listening…" } else input?.get("hint")?.toString()?.take(60) ?: "Type here", maxLines = 2) },
                                     modifier = Modifier.fillMaxWidth().focusRequester(field), shape = RoundedCornerShape(24.dp), maxLines = 3, enabled = !surface.busy.value)
                                 // The window only takes the keyboard when the box is tapped.
                                 if (lp?.flags?.and(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0 || keyboard.intValue == 0) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {
@@ -318,7 +466,11 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
                                     view?.postDelayed({ getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(view?.findFocus() ?: view, 0) }, 200)
                                 } })
                             }
-                            if (input["voice"] == true) IconButton(onClick = { listen { send(it, true) } }, enabled = !surface.busy.value) {
+                            if (live != null) IconButton(onClick = {
+                                if (engine == null) startLive(request.addon, live) else { muted.value = !muted.value; engine?.setMuted(muted.value) }
+                            }) { Icon(if (engine == null) Icons.Outlined.PlayArrow else if (muted.value) Icons.Outlined.MicOff else Icons.Outlined.Mic, if (engine == null) "Start talking" else if (muted.value) "Turn the microphone on" else "Turn the microphone off",
+                                tint = if (liveOn.value && !muted.value) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
+                            else if (input?.get("voice") == true) IconButton(onClick = { listen { send(it, true) } }, enabled = !surface.busy.value) {
                                 Icon(if (listening.value) Icons.Outlined.GraphicEq else Icons.Outlined.Mic, if (listening.value) "Stop listening" else "Speak", tint = if (listening.value) MaterialTheme.colorScheme.primary else LocalContentColor.current) }
                             IconButton(onClick = { val t = text.trim(); if (t.isNotEmpty()) { text = ""; focus(false); send(t, false) } }, enabled = !surface.busy.value && text.isNotBlank()) { Icon(Icons.AutoMirrored.Outlined.Send, "Send") }
                         }
@@ -350,3 +502,8 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         fun close(context: Context) { if (showing) runCatching { context.startService(Intent(context, AddonFloat::class.java).setAction(ACTION_CLOSE)) } }
     }
 }
+
+/** A recomposer for an overlay view whose animations run at normal speed whatever the system animation scale is. */
+@OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal fun androidx.lifecycle.LifecycleOwner.createLifecycleAwareWindowRecomposerCompat(view: android.view.View): androidx.compose.runtime.Recomposer =
+    view.createLifecycleAwareWindowRecomposer(object : androidx.compose.ui.MotionDurationScale { override val scaleFactor = 1f }, lifecycle)

@@ -84,6 +84,8 @@ object Overlay {
 
     private val shown = ConcurrentHashMap<String, Shown>()
     private val main = Handler(Looper.getMainLooper())
+    /** Page → add-on calls, one at a time. */
+    private val calls = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     private fun windowType(context: Context): Pair<Context, Int> {
         ScreenAdapter.current?.let { return it to WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY }
@@ -101,6 +103,20 @@ object Overlay {
             .put("options", (args["options"] as? Map<*, *>)?.let { JSONObject(Json.encode(it)) }).put("closeButton", args["closeButton"] ?: touch)
         val area = (args["area"] as? String)?.also { require(it == "camera") { "area can be \"camera\"" } }
         val padding = (args["padding"] as? Number)?.toInt()?.coerceIn(-300, 400) ?: 12; val size = (args["size"] as? Number)?.toInt()?.coerceIn(8, 1200); val dx = (args["dx"] as? Number)?.toInt()?.coerceIn(-500, 500) ?: 0; val dy = (args["dy"] as? Number)?.toInt()?.coerceIn(-500, 500) ?: 0
+        // area = "camera" with width and height: a box that wide and tall, centred on the hole and starting just above it (for a pill that grows out of the hole).
+        var boxW = (args["width"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxH = (args["height"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxShift = 0
+        fun place(c: Context): android.graphics.Rect {
+            val w = boxW; val h = boxH
+            if (w == null || h == null) return cameraArea(c, padding, dx, dy, size)
+            val hole = cameraArea(c, padding, dx, dy, null)
+            return android.graphics.Rect(hole.centerX() - w / 2 + boxShift, hole.top, hole.centerX() + w / 2 + boxShift, hole.top + h)
+        }
+        // handler = "function": what the page sends (autom8.send) calls that function of the add-on that drew it, with {type, data};
+        // what it returns goes back to the page (autom8.on). That is how a kept overlay has buttons without a script waiting on it.
+        val handler = (args["handler"] as? String)?.takeIf { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")) }
+        val db = (context.applicationContext as dev.autom8.Autom8App).db
+        val addon = if (handler != null) (owner?.let { dev.autom8.data.UserAddons.owner(db, it) } ?: error("handler is for add-ons: only an add-on's own code can use it")) else null
+        if (handler != null) config.put("handler", true)
         if (area != null) config.put("still", true).put("closeButton", false)
         val (host, type) = windowType(context)
         val events = LinkedBlockingQueue<Map<String, Any?>>()
@@ -110,23 +126,80 @@ object Overlay {
             try {
                 val wm = host.getSystemService(WindowManager::class.java)
                 lateinit var entry: Shown
+                lateinit var view: WebView
                 val bridge = object {
                     @JavascriptInterface fun send(kind: String, json: String) {
                         val data = runCatching { Json.decode(json) }.getOrNull()
                         if (kind == "error") android.util.Log.w("Autom8Overlay", "$id: $data")
+                        if (handler != null && addon != null) {
+                            if (kind == "error" || kind == "ready" || kind == "tap") return
+                            calls.execute { runCatching {
+                                val a = dev.autom8.data.UserAddons.get(db, addon) ?: return@execute
+                                val back = dev.autom8.data.UserAddons.invoke(context.applicationContext, a, handler, mapOf("type" to kind, "data" to data), 25_000)
+                                if (back != null && shown[id]?.closed == false) send(id, back)
+                            }.onFailure { android.util.Log.w("Autom8Overlay", "$id: $handler failed: ${it.message}") } }
+                            return
+                        }
                         events.offer(mapOf("type" to kind, "data" to data))
                     }
                     @JavascriptInterface fun close() { main.post { close(id) } }
+                    /** area = "camera" with width and height: the page changes its window's size (CSS pixels), and how far it sits to the right of centred on the hole. */
+                    @JavascriptInterface fun resize(w: Double, h: Double, shift: Double) { main.post { runCatching {
+                        if (area == null || boxW == null || entry.closed) return@post
+                        val d = host.resources.displayMetrics.density
+                        boxW = (w * d).toInt().coerceIn(8, 2400); boxH = (h * d).toInt().coerceIn(8, 2400); boxShift = (shift * d).toInt().coerceIn(-1200, 1200)
+                        val r = place(host); val p = view.layoutParams as WindowManager.LayoutParams
+                        p.x = r.left; p.y = r.top; p.width = r.width(); p.height = r.height(); wm.updateViewLayout(view, p)
+                    } } }
+                    /** A touch overlay says which part of its window takes touches (CSS pixels); everything else in the window lets them through. Zero width means the whole window again. Android 13+. */
+                    @JavascriptInterface fun region(x: Double, y: Double, w: Double, h: Double) { main.post { runCatching {
+                        if (!touch || entry.closed || Build.VERSION.SDK_INT < 33) return@post
+                        val d = host.resources.displayMetrics.density
+                        val area = if (w <= 0 || h <= 0) null else android.graphics.Region((x * d).toInt(), (y * d).toInt(), ((x + w) * d).toInt(), ((y + h) * d).toInt())
+                        view.rootSurfaceControl?.setTouchableRegion(area)
+                    }.onFailure { android.util.Log.w("Autom8Overlay", "$id: region failed: ${it.message}") } } }
+                    /** A small touch of feedback from the phone's own haptics (follows the phone's touch-feedback setting): tick, click, heavy, ok, no. */
+                    @JavascriptInterface fun haptic(kind: String) { main.post { runCatching {
+                        if (entry.closed) return@post
+                        val kinds = android.view.HapticFeedbackConstants.CONTEXT_CLICK
+                        val code: Int = when (kind) {
+                            "click" -> kinds; "heavy" -> android.view.HapticFeedbackConstants.LONG_PRESS
+                            "ok" -> if (Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else kinds
+                            "no" -> if (Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT else android.view.HapticFeedbackConstants.LONG_PRESS
+                            else -> android.view.HapticFeedbackConstants.CLOCK_TICK }
+                        view.performHapticFeedback(code)
+                    } } }
+                    /** While on, a touch anywhere outside this overlay's touchable part also tells the page ({outside: true} to autom8.on). The touch still goes where it was aimed. */
+                    @JavascriptInterface fun outside(on: Boolean) { main.post { runCatching {
+                        if (!touch || entry.closed) return@post
+                        val p = view.layoutParams as WindowManager.LayoutParams; val f = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                        val next = if (on) p.flags or f else p.flags and f.inv()
+                        if (next != p.flags) { p.flags = next; wm.updateViewLayout(view, p) }
+                    } } }
+                    /** Lets the page take the keyboard (for a text box), or give it back. */
+                    @JavascriptInterface fun focus(on: Boolean) { main.post { runCatching {
+                        if (!touch || entry.closed) return@post
+                        val p = view.layoutParams as WindowManager.LayoutParams
+                        p.flags = if (on) p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        wm.updateViewLayout(view, p); if (on) view.requestFocus()
+                    } } }
                     @JavascriptInterface fun config(): String = config.toString()
                     @JavascriptInterface fun sensors(on: Boolean) { main.post { shown[id]?.let { sensors(host, it, on) } } }
                 }
-                val view = Renderer.webView(host, null, null).apply { addJavascriptInterface(bridge, "Autom8Overlay") }
+                view = Renderer.webView(host, null, null).apply { addJavascriptInterface(bridge, "Autom8Overlay") }
+                if (touch) view.setOnTouchListener { _, e -> if (e.actionMasked == android.view.MotionEvent.ACTION_OUTSIDE) runCatching { send(id, mapOf("outside" to true)) }; false }
                 val flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or (if (touch) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
                 val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, type, flags, PixelFormat.TRANSLUCENT).apply {
                     if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    if (Build.VERSION.SDK_INT >= 31 && !touch) alpha = 0.8f   // Android 12+ only lets touches pass through overlays at ≤ 0.8 opacity
-                    if (area != null) { val r = cameraArea(host, padding, dx, dy, size); gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = r.left; y = r.top; width = r.width(); height = r.height() }
+                    // Android 12+ only lets touches pass through an ordinary overlay at ≤ 0.8 opacity; one drawn by the accessibility service is trusted and can be solid.
+                    if (Build.VERSION.SDK_INT >= 31 && !touch && type != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) alpha = 0.8f
+                    // Only a trusted (accessibility) window may sit solid over things and still let touches through around its touchable part.
+                    if (touch && Build.VERSION.SDK_INT >= 33 && type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) config.put("region", true)
+                    if (area != null) { val r = place(host)
+                        // Where the hole is inside this window, for the page (autom8.hole = {x, y, r} in CSS pixels).
+                        runCatching { val h = cameraArea(host, 0, dx, dy, null); val d = host.resources.displayMetrics.density.toDouble(); config.put("hole", JSONObject().put("x", (h.exactCenterX() - r.left) / d).put("y", (h.exactCenterY() - r.top) / d).put("r", h.width() / 2.0 / d).put("left", r.left / d).put("top", r.top / d)) }
+                        gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = r.left; y = r.top; width = r.width(); height = r.height() }
                 }
                 wm.addView(view, lp)
                 view.loadUrl(Renderer.ORIGIN + "/render/overlay.html")
@@ -140,7 +213,7 @@ object Overlay {
                         override fun onDisplayRemoved(displayId: Int) {}
                         override fun onDisplayChanged(displayId: Int) {
                             if (entry.closed || displayId != android.view.Display.DEFAULT_DISPLAY) return
-                            runCatching { val r = cameraArea(host, padding, dx, dy, size); if (lp.x != r.left || lp.y != r.top) { lp.x = r.left; lp.y = r.top; lp.width = r.width(); lp.height = r.height(); wm.updateViewLayout(view, lp) } }
+                            runCatching { val r = place(host); if (lp.x != r.left || lp.y != r.top) { lp.x = r.left; lp.y = r.top; lp.width = r.width(); lp.height = r.height(); wm.updateViewLayout(view, lp) } }
                         }
                     }
                     dm.registerDisplayListener(l, main); entry.display = l

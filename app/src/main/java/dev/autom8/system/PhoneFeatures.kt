@@ -167,10 +167,51 @@ object PhoneFeatures {
         return mapOf("sent" to action, "app" to session?.packageName)
     }
 
+    /** An app's name as its icon is labelled; when Android won't say (an app with no launcher icon), the last word of its package, capitalised: never "com.x.y". */
+    fun appLabel(context: Context, pkg: String): String =
+        runCatching { context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } }.getOrNull()?.takeIf { it.isNotBlank() && it != pkg }
+            ?: pkg.substringAfterLast('.').replace('_', ' ').replaceFirstChar { it.uppercase() }.ifBlank { pkg }
+
+    private fun dataUri(bitmap: android.graphics.Bitmap, size: Int, jpeg: Boolean): String {
+        val side = size.coerceIn(16, 512); val scale = side.toFloat() / maxOf(bitmap.width, bitmap.height, 1)
+        val small = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true) else bitmap
+        val out = java.io.ByteArrayOutputStream()
+        small.compress(if (jpeg) android.graphics.Bitmap.CompressFormat.JPEG else android.graphics.Bitmap.CompressFormat.PNG, 82, out)
+        return "data:image/" + (if (jpeg) "jpeg" else "png") + ";base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+    }
+
+    /** An app's icon as a small picture a page can show (a data: address); null when Android won't give it. */
+    fun appIcon(context: Context, pkg: String, size: Int): Map<String, Any?>? = runCatching {
+        val d = context.packageManager.getApplicationIcon(pkg); val side = size.coerceIn(16, 512)
+        val b = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
+        d.setBounds(0, 0, side, side); d.draw(android.graphics.Canvas(b))
+        mapOf("icon" to dataUri(b, side, false), "name" to appLabel(context, pkg))
+    }.getOrNull()
+
+    /** The cover of what is playing, as a small picture a page can show; null when there is none. Players differ in where they put it: the session's picture, an address to it, or only the big picture on their notification. */
+    fun art(context: Context, size: Int): Map<String, Any?>? {
+        val s = sessions(context).firstOrNull() ?: return null; val md = s.metadata
+        var b: android.graphics.Bitmap? = md?.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART) ?: md?.getBitmap(android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        if (b == null) for (key in listOf(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART_URI, android.media.MediaMetadata.METADATA_KEY_ART_URI, android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)) {
+            val uri = md?.getString(key)?.takeIf { it.startsWith("content://") || it.startsWith("android.resource://") } ?: continue
+            b = runCatching { context.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull(); if (b != null) break
+        }
+        if (b == null) b = runCatching { NotificationActions.picture(context, s.packageName) }.getOrNull()
+        return runCatching { mapOf("art" to dataUri(b ?: return null, size, true)) }.getOrNull()
+    }
+
+    /** Opens the app that is playing, at what it is playing where the player says how. */
+    fun openPlayer(context: Context): Map<String, Any?> {
+        val s = sessions(context).firstOrNull() ?: error("Nothing is playing")
+        val sent = runCatching { s.sessionActivity?.send(); s.sessionActivity != null }.getOrDefault(false)
+        if (!sent) context.startActivity((context.packageManager.getLaunchIntentForPackage(s.packageName) ?: error("Can't open ${appLabel(context, s.packageName)}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        return mapOf("opened" to true, "app" to s.packageName)
+    }
+
     fun nowPlaying(context: Context): Map<String, Any?>? {
         val s = sessions(context).firstOrNull() ?: return null
         val md = s.metadata
-        return mapOf("app" to s.packageName, "title" to md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE), "artist" to md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST),
+        return mapOf("app" to s.packageName, "appName" to appLabel(context, s.packageName), "title" to md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE), "artist" to md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST),
             "album" to md?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM), "playing" to (s.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING),
             "position" to s.playbackState?.position?.div(1000.0), "duration" to md?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 }?.div(1000.0))
     }

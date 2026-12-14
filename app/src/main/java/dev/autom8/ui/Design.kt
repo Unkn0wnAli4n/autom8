@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -274,10 +275,16 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
 /** A single list row inside a grouped card: icon, title, subtitle and an optional trailing slot. */
 @Composable internal fun ListRow(
     title: String, subtitle: String? = null, icon: ImageVector? = null, tint: Color = MaterialTheme.colorScheme.primary,
-    onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null
+    onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, onLongClick: (() -> Unit)? = null
 ) {
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    val press = when {
+        onClick != null && onLongClick != null -> Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+        onClick != null -> Modifier.clickable(onClick = onClick)
+        else -> Modifier
+    }
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().then(press).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         icon?.let { IconBadge(it, tint, 36); Spacer(Modifier.width(14.dp)) }

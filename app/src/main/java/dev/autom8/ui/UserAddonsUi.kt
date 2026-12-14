@@ -3,6 +3,9 @@ package dev.autom8.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +41,11 @@ internal val addonChanges = mutableIntStateOf(0)
  * Installed add-ons: the list with a switch each, importing one, and each add-on's page (its settings, what it does,
  * export, remove). Add-ons are made outside the app; here they are only installed and used.
  */
-@Composable internal fun UserAddonsSection(app: Autom8App, onMessage: (String) -> Unit) {
+/** An add-on that comes with the app, shown in the same list and the same way as installed ones. on = null: nothing to switch (it is only a page). */
+internal class BuiltInRow(val id: String, val title: String, val subtitle: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val tint: androidx.compose.ui.graphics.Color,
+    val on: Boolean?, val onClick: () -> Unit, val onSwitch: ((Boolean) -> Unit)? = null, val onRemove: (() -> Unit)? = null, val below: (@Composable () -> Unit)? = null)
+
+@Composable internal fun UserAddonsSection(app: Autom8App, onMessage: (String) -> Unit, builtIn: List<BuiltInRow> = emptyList()) {
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
     val addons = remember(tick, addonChanges.intValue) { UserAddons.all(app.db) }
@@ -52,14 +59,36 @@ internal val addonChanges = mutableIntStateOf(0)
         app.refreshRegistry(); UserAddons.setOn(app, a, on) { grantsFor(app, it) }; tick++; addonChanges.intValue++
     }
     SectionHeader("Installed", action = "Import", onAction = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) })
-    if (addons.isEmpty()) Text("None yet. An add-on is a feature of its own: switch it on and it works, with its own settings and nothing to wire up. Import one from a file, or tap an add-on file you downloaded.",
+    var removing by remember { mutableStateOf<Any?>(null) }
+    // One list: what came with the app and what was installed, the ones switched on first.
+    val rows: List<Any> = remember(addons, builtIn) {
+        (builtIn + addons).sortedWith(compareBy<Any>({ when (it) { is BuiltInRow -> if (it.on == null) 0 else if (it.on) 1 else 2; is UserAddon -> if (it.on) 1 else 2; else -> 3 } },
+            { ((it as? BuiltInRow)?.title ?: (it as? UserAddon)?.name).orEmpty().lowercase() })) }
+    if (rows.isEmpty()) Text("None yet. An add-on is a feature of its own: switch it on and it works, with its own settings and nothing to wire up. Import one from a file, or tap an add-on file you downloaded.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
-    else RowGroup(Modifier.padding(bottom = 10.dp)) {
-        addons.forEachIndexed { i, a ->
-            if (i > 0) RowDivider()
-            ListRow(a.name, (if (UserAddons.library(app.db, a) == null) "Its code was deleted" else if (a.on) a.description.ifBlank { "On" } else "Off" + if (a.description.isBlank()) "" else " · ${a.description}").take(90),
-                Icons.Outlined.Extension, if (a.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { open = a.id }, trailing = { Switch(a.on, { switch(a, it) }) })
+    else {
+        RowGroup(Modifier.padding(bottom = 6.dp)) {
+            rows.forEachIndexed { i, row ->
+                if (i > 0) RowDivider()
+                when (row) {
+                    is BuiltInRow -> {
+                        ListRow(row.title, row.subtitle.take(90), row.icon, if (row.on != false) row.tint else MaterialTheme.colorScheme.onSurfaceVariant, onClick = row.onClick,
+                            trailing = if (row.on != null && row.onSwitch != null) ({ Switch(row.on, row.onSwitch) }) else null, onLongClick = row.onRemove?.let { { removing = row } })
+                        row.below?.invoke()
+                    }
+                    is UserAddon -> ListRow(row.name, (if (UserAddons.library(app.db, row) == null) "Its code was deleted" else if (row.on) row.description.ifBlank { "On" } else "Off" + if (row.description.isBlank()) "" else " · ${row.description}").take(90),
+                        Icons.Outlined.Extension, if (row.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { open = row.id }, trailing = { Switch(row.on, { switch(row, it) }) }, onLongClick = { removing = row })
+                }
+            }
         }
+        Text("Hold an add-on to remove it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
+    }
+    when (val r = removing) {
+        is BuiltInRow -> ConfirmDialog("Remove ${r.title}?", "It is switched off and leaves this list. What it has saved is kept, and you can put it back from the bottom of this page.",
+            "Remove", onDismiss = { removing = null }) { removing = null; r.onRemove?.invoke(); onMessage("${r.title} removed") }
+        is UserAddon -> ConfirmDialog("Remove ${r.name}?", "Its code, what it does by itself and its settings go. Automations of yours that call ${r.id}.… will stop with an error.",
+            "Remove", onDismiss = { removing = null }) { removing = null; UserAddons.delete(app, r); tick++; addonChanges.intValue++; onMessage("${r.name} removed") }
+        else -> {}
     }
     open?.let { id -> remember(id, tick, addonChanges.intValue) { UserAddons.get(app.db, id) } }?.let { a ->
         AddonSheet(app, a, onDismiss = { open = null }, onChanged = { tick++ }, onSwitch = { switch(a, it) }, onMessage = onMessage, onDeleted = { open = null; tick++ })
@@ -105,30 +134,18 @@ internal val addonChanges = mutableIntStateOf(0)
             // What the person using it can change.
             if (a.settings.isNotEmpty()) SectionHeader("Settings")
             val values = remember(a) { UserAddons.values(app.db, a) }
-            a.settings.forEach { s -> key(a.id, s.key) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (s.type == "switch") {
-                        var on by remember { mutableStateOf(values[s.key] == true) }
-                        Text(s.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        Switch(on, { on = it; UserAddons.setValue(app.db, a, s.key, it); applied() })
-                    } else if (s.type == "secret") {
-                        // Never shown again once saved: only whether there is one.
-                        var text by remember { mutableStateOf("") }
-                        var has by remember { mutableStateOf(UserAddons.hasSecret(app.secrets, a, s.key)) }
-                        OutlinedTextField(text, { text = it.take(4000) }, label = { Text(if (has) "${s.label} (saved; type to replace)" else s.label) }, singleLine = true, modifier = Modifier.weight(1f),
-                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                            trailingIcon = if (text.isNotBlank()) ({ IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, text.trim()); text = ""; has = true; applied() }) { Icon(Icons.Outlined.Check, "Save ${s.label}") } })
-                                else if (has) ({ IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, ""); has = false; applied() }) { Icon(Icons.Outlined.DeleteOutline, "Forget ${s.label}") } }) else null)
-                    } else {
-                        var text by remember { mutableStateOf(if (s.type == "number") number(values[s.key]) else values[s.key]?.toString().orEmpty()) }
-                        var saved by remember { mutableStateOf(text) }
-                        OutlinedTextField(text, { text = it.take(500) }, label = { Text(s.label) }, singleLine = true, modifier = Modifier.weight(1f),
-                            keyboardOptions = if (s.type == "number") KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
-                            isError = s.type == "number" && text.isNotBlank() && text.trim().toDoubleOrNull() == null,
-                            trailingIcon = if (text != saved && (s.type != "number" || text.trim().toDoubleOrNull() != null)) ({ IconButton(onClick = { UserAddons.setValue(app.db, a, s.key, text.trim()); saved = text; applied() }) { Icon(Icons.Outlined.Check, "Save ${s.label}") } }) else null)
+            // Grouped under their headings, each group on its own card.
+            a.settings.groupBy { it.group }.forEach { (group, list) ->
+                if (group.isNotBlank()) Text(group, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp))
+                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(top = if (group.isBlank()) 6.dp else 0.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        list.forEachIndexed { i, s -> key(a.id, s.key) {
+                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            AddonSettingRow(app, a, s, values[s.key]) { applied() }
+                        } }
                     }
                 }
-            } }
+            }
 
             // What it does without being asked.
             if (scripts.isNotEmpty()) {
@@ -190,4 +207,77 @@ internal val addonChanges = mutableIntStateOf(0)
             onDone(result.getOrNull()?.first ?: result.exceptionOrNull()?.message ?: "That file couldn't be read", info.addon && result.isSuccess, result.getOrNull()?.second)
         } }) { Text(if (info.addon) "Add" else "Import") } },
         dismissButton = { OutlinedButton(enabled = !busy, onClick = { onDone(null, false, null) }) { Text("Cancel") } })
+}
+
+private val Swatches = listOf("#ff2d2d", "#ff8a3d", "#f2bf6c", "#22e05a", "#5fd4c4", "#4f8dff", "#8e7cf0", "#f07c9a", "#ffffff")
+private fun colourOf(hex: String?): androidx.compose.ui.graphics.Color = runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(androidx.compose.ui.graphics.Color.Gray)
+
+/** One setting of an add-on, drawn for what it is: a switch, a slider, colour swatches, a choice of chips, a secret or a text box. */
+@Composable private fun AddonSettingRow(app: Autom8App, a: UserAddon, s: dev.autom8.data.AddonSetting, value: Any?, applied: () -> Unit) {
+    fun set(v: Any?) { UserAddons.setValue(app.db, a, s.key, v); applied() }
+    @Composable fun Help() { if (s.help.isNotBlank()) Text(s.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        when {
+            s.type == "switch" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                var on by remember { mutableStateOf(value == true) }
+                Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(s.label, style = MaterialTheme.typography.bodyLarge); Help() }
+                Switch(on, { on = it; set(it) })
+            }
+            s.type == "number" && s.min != null && s.max != null && s.max > s.min -> {
+                var v by remember { mutableFloatStateOf(((value as? Number)?.toFloat() ?: s.min.toFloat()).coerceIn(s.min.toFloat(), s.max.toFloat())) }
+                val step = s.step ?: if (s.max - s.min <= 4) 0.1 else 1.0
+                fun snap(x: Float) = (Math.round((x - s.min) / step) * step + s.min).coerceIn(s.min, s.max)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text(number(snap(v)) + (if (s.unit.isNotBlank()) " ${s.unit}" else ""), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Help()
+                Slider(v, { v = it }, valueRange = s.min.toFloat()..s.max.toFloat(), onValueChangeFinished = { val n = snap(v); v = n.toFloat(); set(n) })
+            }
+            s.type == "colour" -> {
+                var hex by remember { mutableStateOf(value?.toString().orEmpty()) }
+                var typed by remember { mutableStateOf(hex) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(s.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Box(Modifier.size(22.dp).background(colourOf(hex), androidx.compose.foundation.shape.CircleShape).border(1.dp, MaterialTheme.colorScheme.outline, androidx.compose.foundation.shape.CircleShape))
+                }
+                Help()
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Swatches.forEach { c ->
+                        Box(Modifier.size(34.dp).background(colourOf(c), androidx.compose.foundation.shape.CircleShape)
+                            .border(if (c.equals(hex, true)) 3.dp else 1.dp, if (c.equals(hex, true)) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, androidx.compose.foundation.shape.CircleShape)
+                            .clickable { hex = c; typed = c; set(c) })
+                    }
+                    OutlinedTextField(typed, { t -> typed = t.take(7); if (typed.matches(dev.autom8.data.AddonSetting.HEX)) { hex = typed; set(typed) } }, singleLine = true, modifier = Modifier.width(130.dp),
+                        label = { Text("#rrggbb") }, isError = typed.isNotBlank() && !typed.matches(dev.autom8.data.AddonSetting.HEX))
+                }
+            }
+            s.type == "choice" -> {
+                var chosen by remember { mutableStateOf(value?.toString().orEmpty()) }
+                Text(s.label, style = MaterialTheme.typography.bodyLarge); Help()
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    s.options.forEach { (v, label) -> FilterChip(chosen == v, { chosen = v; set(v) }, label = { Text(label) }) }
+                }
+            }
+            s.type == "secret" -> {
+                // Never shown again once saved: only whether there is one.
+                var text by remember { mutableStateOf("") }
+                var has by remember { mutableStateOf(UserAddons.hasSecret(app.secrets, a, s.key)) }
+                OutlinedTextField(text, { text = it.take(4000) }, label = { Text(if (has) "${s.label} (saved; type to replace)" else s.label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    trailingIcon = if (text.isNotBlank()) ({ IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, text.trim()); text = ""; has = true; applied() }) { Icon(Icons.Outlined.Check, "Save ${s.label}") } })
+                        else if (has) ({ IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, ""); has = false; applied() }) { Icon(Icons.Outlined.DeleteOutline, "Forget ${s.label}") } }) else null)
+                Help()
+            }
+            else -> {
+                var text by remember { mutableStateOf(if (s.type == "number") number(value) else value?.toString().orEmpty()) }
+                var saved by remember { mutableStateOf(text) }
+                OutlinedTextField(text, { text = it.take(500) }, label = { Text(s.label + if (s.unit.isNotBlank()) " (${s.unit})" else "") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = if (s.type == "number") KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default,
+                    isError = s.type == "number" && text.isNotBlank() && text.trim().toDoubleOrNull() == null,
+                    trailingIcon = if (text != saved && (s.type != "number" || text.trim().toDoubleOrNull() != null)) ({ IconButton(onClick = { UserAddons.setValue(app.db, a, s.key, text.trim()); saved = text; applied() }) { Icon(Icons.Outlined.Check, "Save ${s.label}") } }) else null)
+                Help()
+            }
+        }
+    }
 }

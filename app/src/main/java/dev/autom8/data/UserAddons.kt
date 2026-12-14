@@ -85,20 +85,33 @@ object Places {
     val all = mapOf(INSIGHTS to setOf("stat", "list", "button"), HOME to setOf("stat", "list", "button"))
 }
 /** One thing the person using an add-on can change without touching its code. type: text, number or switch. */
-data class AddonSetting(val key: String, val label: String, val type: String = "text", val default: Any? = null) {
-    fun toMap(): Map<String, Any?> = mapOf("key" to key, "label" to label, "type" to type, "default" to default)
+data class AddonSetting(val key: String, val label: String, val type: String = "text", val default: Any? = null,
+                        /** A number with both [min] and [max] is set with a slider; [step] is how far one notch moves, [unit] is shown after the value. */
+                        val min: Double? = null, val max: Double? = null, val step: Double? = null, val unit: String = "",
+                        /** For a choice: value to label. */ val options: List<Pair<String, String>> = emptyList(),
+                        /** Settings with the same group sit together under that heading. */ val group: String = "", val help: String = "") {
+    fun toMap(): Map<String, Any?> = mapOf("key" to key, "label" to label, "type" to type, "default" to default) +
+        listOfNotNull(min?.let { "min" to it }, max?.let { "max" to it }, step?.let { "step" to it }, unit.takeIf { it.isNotEmpty() }?.let { "unit" to it },
+            options.takeIf { it.isNotEmpty() }?.let { o -> "options" to o.map { mapOf("value" to it.first, "label" to it.second) } }, group.takeIf { it.isNotEmpty() }?.let { "group" to it }, help.takeIf { it.isNotEmpty() }?.let { "help" to it })
     /** [raw] as this setting's type, or its default when it doesn't fit. */
     fun coerce(raw: Any?): Any? = when (type) {
-        "number" -> (raw as? Number)?.toDouble() ?: raw?.toString()?.trim()?.toDoubleOrNull() ?: (default as? Number)?.toDouble() ?: 0.0
+        "number" -> ((raw as? Number)?.toDouble() ?: raw?.toString()?.trim()?.toDoubleOrNull() ?: (default as? Number)?.toDouble() ?: 0.0).let { v -> if (min != null && max != null && min <= max) v.coerceIn(min, max) else v }
         "switch" -> raw as? Boolean ?: (default == true)
+        "colour" -> raw?.toString()?.trim()?.takeIf { it.matches(HEX) }?.lowercase() ?: default?.toString()?.takeIf { it.matches(HEX) } ?: "#ffffff"
+        "choice" -> raw?.toString()?.takeIf { v -> options.any { it.first == v } } ?: default?.toString()?.takeIf { v -> options.any { it.first == v } } ?: options.firstOrNull()?.first.orEmpty()
         else -> raw?.toString() ?: default?.toString().orEmpty()
     }
     companion object {
         private val KEY = Regex("[A-Za-z_][A-Za-z0-9_]{0,31}")
+        val HEX = Regex("#[0-9A-Fa-f]{6}")
         fun from(m: Map<*, *>): AddonSetting? {
             val key = m["key"]?.toString() ?: return null; if (!key.matches(KEY)) return null
-            val type = m["type"]?.toString().takeIf { it == "number" || it == "switch" || it == "secret" } ?: "text"
-            return AddonSetting(key, m["label"]?.toString()?.take(60).orEmpty().ifBlank { key }, type, m["default"]).let { it.copy(default = it.coerce(m["default"])) }
+            // Kinds this Autom8 doesn't know are shown as plain text, so an add-on made for a newer one still works.
+            val type = when (val t = m["type"]?.toString()) { "number", "switch", "secret", "colour", "choice" -> t; "color" -> "colour"; else -> "text" }
+            fun num(k: String) = (m[k] as? Number)?.toDouble()
+            val options = (m["options"] as? List<*>).orEmpty().mapNotNull { o -> when (o) { is Map<*, *> -> o["value"]?.toString()?.let { v -> v to (o["label"]?.toString() ?: v) }; null -> null; else -> o.toString().let { it to it } } }.take(12)
+            return AddonSetting(key, m["label"]?.toString()?.take(60).orEmpty().ifBlank { key }, if (type == "choice" && options.isEmpty()) "text" else type, m["default"], num("min"), num("max"), num("step")?.takeIf { it > 0 },
+                m["unit"]?.toString()?.take(8).orEmpty(), options, m["group"]?.toString()?.take(40).orEmpty(), m["help"]?.toString()?.take(200).orEmpty()).let { it.copy(default = it.coerce(m["default"])) }
         }
     }
 }
@@ -110,7 +123,7 @@ object UserAddons {
      * level N runs on every later level. An add-on says the lowest level it needs ("requires": {"api": N}) and can read
      * the level it is running on as id.api, to use newer things only where they exist.
      */
-    const val API = 3
+    const val API = 4
     const val NS = "addons.user"
     const val MAX_ASSET = 20_000_000
     const val MAX_TOTAL = 60_000_000L
@@ -314,12 +327,13 @@ object UserAddons {
     }
 
     /** A page as its function described it. */
-    data class Page(val addon: UserAddon, val id: String, val title: String, val elements: List<Element>, val input: Map<String, Any?>?, val refreshSeconds: Int, /** The icon of its bubble when it floats. */ val bubble: String? = null)
+    data class Page(val addon: UserAddon, val id: String, val title: String, val elements: List<Element>, val input: Map<String, Any?>?, val refreshSeconds: Int, /** The icon of its bubble when it floats. */ val bubble: String? = null,
+                    /** A live voice conversation the floating panel should hold: see [dev.autom8.ui.AddonFloat]. */ val live: Map<String, Any?>? = null)
     fun page(context: Context, addonId: String, pageId: String, args: Map<String, Any?>): Page {
         val db = context.autom8.db; val a = get(db, addonId) ?: error("That add-on isn't installed any more")
         val p = a.pages.firstOrNull { it.id == pageId } ?: error("${a.name} has no page called $pageId")
         val out = invoke(context, a, p.function, args, 20_000) as? Map<*, *> ?: error("${a.name}'s page returned nothing to show")
-        return Page(a, pageId, (out["title"]?.toString() ?: p.title).take(60), elements(a, out["elements"], null), (out["input"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }, ((out["refresh"] as? Number)?.toInt() ?: 0).let { if (it <= 0) 0 else it.coerceIn(2, 3600) }, out["bubble"]?.toString()?.take(20))
+        return Page(a, pageId, (out["title"]?.toString() ?: p.title).take(60), elements(a, out["elements"], null), (out["input"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }, ((out["refresh"] as? Number)?.toInt() ?: 0).let { if (it <= 0) 0 else it.coerceIn(2, 3600) }, out["bubble"]?.toString()?.take(20), (out["live"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value })
     }
     /** The page that opens by itself on [moment] ("assist"), from the first switched-on add-on that has one. */
     fun opensOn(db: Database, moment: String): Pair<String, String>? = all(db).filter { it.on }.firstNotNullOfOrNull { a -> a.pages.firstOrNull { moment in it.opensOn }?.let { a.id to it.id } }

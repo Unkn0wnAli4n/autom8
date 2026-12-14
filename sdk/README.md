@@ -119,17 +119,27 @@ page.
 ```json
 "settings": [
   {"key": "gap", "label": "Gap around the hole", "type": "number", "default": 16},
-  {"key": "idle_colour", "label": "Colour when idle", "type": "text", "default": "#ff2d2d"},
+  {"key": "idle_colour", "label": "Colour when idle", "type": "colour", "default": "#ff2d2d", "group": "Look"},
+  {"key": "style", "label": "Style", "type": "choice", "default": "plain", "group": "Look",
+   "options": [{"value": "plain", "label": "Plain"}, {"value": "bold", "label": "Bold"}]},
+  {"key": "speed", "label": "Time for one turn", "type": "number", "default": 6, "min": 0.5, "max": 30, "step": 0.5,
+   "unit": "s", "group": "Motion", "help": "Lower is faster."},
   {"key": "show_list", "label": "List what spent it", "type": "switch", "default": true}
 ]
 ```
 
 | Field | What it is |
 |---|---|
-| `key` | The name in code: `camring.settings.gap`. |
+| `key` | The name in code: `my_addon.settings.gap`. |
 | `label` | What people see. |
-| `type` | `text`, `number`, `switch` or `secret`. A `secret` is for tokens and passwords: typed once, stored encrypted, never shown again or exported, and readable only by your add-on's own code (`my_addon.settings.token`, `""` until filled in). On Autom8 below add-on level 3 it is an ordinary text setting. |
+| `type` | `text`, `number`, `switch`, `secret`, and from level 4 `colour` (a picker; the value is `"#rrggbb"`) and `choice` (one of `options`, each `{value, label}`). A type an older Autom8 doesn't know is drawn as text. A `secret` is for tokens and passwords: typed once, stored encrypted, never shown again or exported, and readable only by your add-on's own code (`my_addon.settings.token`, `""` until filled in). On Autom8 below add-on level 3 it is an ordinary text setting. |
 | `default` | The value until the person changes it. |
+| `min`, `max`, `step`, `unit` | Level 4, for a `number`: with `min` and `max` it is drawn as a slider that moves in `step`s and shows the `unit`. |
+| `group` | Level 4. Settings with the same `group` are drawn together under that heading. |
+| `help` | Level 4. A line of small print under the field. |
+
+When a setting is changed while the add-on is on, Autom8 runs the add-on's `start` function again, so the change can
+be shown at once.
 
 Read them with `id.settings.key`. The value is always there and always the right type: a number setting is never
 `nil` or text. Read settings when you need them rather than keeping a copy, so a change takes effect at once.
@@ -266,6 +276,46 @@ Autom8 needs to be allowed to show over other apps (its accessibility service, o
 isn't, the page opens inside Autom8 instead. Floating pages need add-on level 3; on older Autom8 the page opens inside
 the app.
 
+### Live voice on a floating page
+
+A floating page can hold a live spoken conversation (Gemini Live: it hears and answers in a voice, and can be talked
+over). Autom8 runs the conversation, draws an animated face and shows what is said; your add-on says who is talking
+and what it can do. Return `live` from the page function (add-on level 4):
+
+```lua
+function M.talk()
+  return {
+    title = "Helper",
+    live = {
+      instructions = "You are Helper. Be brief.",   -- who it is and how it behaves
+      voice = "Kore",                               -- a Gemini voice; optional
+      model = "",                                   -- a Gemini Live model; blank = Autom8's default
+      tools = {                                     -- what it can do; optional
+        {name = "set_timer", description = "Start a timer.",
+         parameters = {seconds = {type = "integer", description = "How long"}, label = "What it is for"},
+         required = {"seconds"}},
+      },
+      tool = "tool",      -- your function that does a tool: called with {name, args}, returns text for the model
+      turn = "turn",      -- your function told each finished exchange: {user, assistant}; optional
+      idle = 60,          -- close after this many quiet seconds; 0 = never
+      face = true,        -- let it show feelings on its face
+      look = {theme = "aurora", bubble = 64, accessory = "none"},
+    },
+    input = {hint = "Or type"},   -- typed text goes to the same conversation
+  }
+end
+
+function M.tool(call)
+  if call.name == "set_timer" then alarms.timer({seconds = call.args.seconds, label = call.args.label}); return "Timer started" end
+  return "There is no tool called " .. call.name
+end
+```
+
+A parameter is either a description (a string) or `{type = "string" | "integer" | "number" | "boolean", description}`.
+The tool function runs with your add-on's access, like any of its functions. The person needs a Gemini model with an
+API key under Settings → AI models, and to allow the microphone; without them the panel says so. Themes: `aurora`,
+`ocean`, `sunset`, `forest`, `neon`, `red`, `rose`, `mono`. While it is small, the bubble is the face.
+
 ### Elements
 
 | Kind | Fields | Drawn as |
@@ -294,6 +344,52 @@ Anything with an `action` can be tapped. An action is one of:
 A called function may return nothing, or a table: `{toast = "Saved"}` shows a short message, and `open` or `back`
 there work as above. If it fails, the person sees the error, so raise errors in plain words: `error("No AI model is
 set up yet", 0)`.
+
+## Drawing over other apps
+
+`overlay.show` draws a page of your own HTML and JavaScript on top of whatever app is open: a badge, a panel, an
+animation. From level 4 an add-on's overlay can be touched and can talk to the add-on's code.
+
+```lua
+overlay.show({id = "badge", width = 320, height = 120, touch = true, handler = "pressed", keep = true,
+  html = "<button id='b'>Done</button>",
+  script = "b.onclick = function() { autom8.haptic('click'); autom8.send('done', {at: Date.now()}) }; autom8.on(function(d) { b.textContent = d.label })"})
+
+function M.pressed(message)            -- {type = "done", data = {at = …}}
+  return {label = "Thanks"}            -- goes back to the page's autom8.on; return {} when there is nothing to say
+end
+```
+
+| `overlay.show` | What it does |
+|---|---|
+| `id`, `html`, `script` | The overlay's name and what it draws. |
+| `touch` | `true`: the page takes touches. Left out, touches pass through to the app underneath. |
+| `handler` | The name of one of your add-on's functions. Everything the page sends with `autom8.send(type, data)` goes to it as `{type, data}`, and what it returns arrives in the page's `autom8.on`. Always return a table. |
+| `area = "camera"` | Around the front camera hole. `padding`, `size`, `dx`, `dy` place a ring; `width` and `height` give a box centred on the hole. |
+| `width`, `height` | The window's size in pixels. |
+| `keep`, `seconds` | Stay until closed, or for that long. Otherwise it closes when the function that showed it ends. |
+
+Also `overlay.send({id, data})` (to the page's `autom8.on`) and `overlay.close({id})`.
+
+In the page:
+
+| In the page | What it does |
+|---|---|
+| `autom8.send(type, data)` | To your `handler` function. |
+| `autom8.on(function(data) … end)` | What your code sent, or what the handler returned. |
+| `autom8.close()` | Closes the overlay. |
+| `autom8.hole` | `{x, y, r}` of the camera hole inside the page, when `area` is `"camera"`. |
+| `autom8.resize(width, height, shift)` | Changes the window's size. Do it while nothing is showing: the page's own size follows a moment later, so wait for `innerWidth` to change before drawing. |
+| `autom8.region(x, y, width, height)` | Only that part of the window takes touches; the rest passes them through. A width of 0 means the whole window again. Works where `autom8.canRegion` is true (Android 13 and up, with Autom8's accessibility service on). |
+| `autom8.focus(on)` | `true` lets the page take the keyboard, for a text box. |
+| `autom8.outside(on)` | `true`: a touch anywhere else on the screen arrives in `autom8.on` as `{outside = true}` (it still reaches the app underneath). |
+| `autom8.haptic(kind)` | A small buzz: `"tick"`, `"click"`, `"heavy"`, `"ok"` or `"no"`. |
+
+Things an overlay often needs: `apps.icon({package, size})` and `media.art({size})` return a picture as a `data:`
+address for an `<img>`; `media.nowPlaying()` says what is playing (with `appName`), `media.open()` opens that player;
+`device.state().app` is the app in front.
+
+Nothing should sit still on the screen for hours: draw when there is something to show, and take it away again.
 
 ## Storage
 
@@ -451,12 +547,13 @@ Autom8's own functions and what they return. Things are only added.
 an element kind, a field of an element, an `opens_on` moment. The rest of the add-on works.
 
 **The add-on level.** Everything added for add-ons raises one number, the add-on level. This document describes
-level 3.
+level 4.
 
 | Level | Autom8 | Added |
 |---|---|---|
 | 1 | 0.4.3 | Places, pages, elements and actions, storage, settings, `show`, `access`, `opens_on`. |
 | 3 | 0.5.0 | Floating pages (`float`, `bubble`, `input.continue`, `spoken`), `secret` settings. |
+| 4 | 0.6.0 | Live voice on floating pages (`live`). Settings: `colour`, `choice`, sliders (`min`, `max`, `step`, `unit`), `group`, `help`. Overlays: `handler`, `width` and `height`, and the page's `hole`, `resize`, `region`, `focus`, `outside`, `haptic`. `apps.icon`, `media.art`, `media.open`. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

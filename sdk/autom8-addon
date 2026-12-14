@@ -10,7 +10,7 @@ import json, os, re, subprocess, sys, zipfile
 
 SCHEMA = 2
 PLACES = {"insights.cards": ["stat", "list", "button"], "home.cards": ["stat", "list", "button"]}
-API = 3
+API = 4
 EVENT = re.compile(r"^[a-z][a-z0-9_]{1,23}\.[A-Za-z_][A-Za-z0-9_]{0,39}$")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 MOMENTS = {"assist"}
@@ -78,9 +78,12 @@ def check(folder):
         if key in seen: err(f'{where}: "{key}" is used twice')
         seen.add(key)
         kind = s.get("type", "text")
-        if kind not in ("text", "number", "switch", "secret"): err(f'{where}: "type" must be text, number, switch or secret')
-        if kind == "secret" and default not in (None, ""): err(f'{where}: a secret has no default')
         default = s.get("default")
+        if kind not in ("text", "number", "switch", "secret", "colour", "color", "choice"): err(f'{where}: "type" must be text, number, switch, secret, colour or choice')
+        if kind == "secret" and default not in (None, ""): err(f'{where}: a secret has no default')
+        if kind == "choice" and not s.get("options"): err(f'{where}: a choice needs "options"')
+        if kind in ("colour", "color") and default is not None and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(default)): err(f'{where}: the default of a colour looks like "#22e05a"')
+        if ("min" in s) != ("max" in s): err(f'{where}: give both "min" and "max", or neither')
         if kind == "number" and default is not None and not isinstance(default, (int, float)): err(f'{where}: the default of a number must be a number')
         if kind == "switch" and default is not None and not isinstance(default, bool): err(f'{where}: the default of a switch must be true or false')
         if not str(s.get("label", "")).strip(): warnings.append(f'{where}: no "label", so people will see "{key}"')

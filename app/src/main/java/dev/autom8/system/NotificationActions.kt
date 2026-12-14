@@ -38,7 +38,7 @@ object NotificationActions {
 
     fun describe(context: Context, sbn: StatusBarNotification): Map<String, Any?> {
         val n = sbn.notification; val e = n.extras
-        val label = runCatching { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
+        val label = PhoneFeatures.appLabel(context, sbn.packageName)
         // A conversation: who said what (the last few lines), whether it's a group, and whether the newest line is the user's own.
         val style = runCatching { androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n) }.getOrNull()
         val lines = style?.messages.orEmpty().filter { !it.text.isNullOrBlank() }.takeLast(8)
@@ -99,6 +99,15 @@ object NotificationActions {
     }
 
     fun dismiss(key: String) = listener().cancelNotification(key)
+    /** The big picture on an app's notification (a player's cover, a sender's face), newest first; null when it has none. */
+    fun picture(context: Context, pkg: String): android.graphics.Bitmap? {
+        init(context)
+        val n = listener().activeNotifications.orEmpty().filter { it.packageName == pkg && it.notification.getLargeIcon() != null }.maxByOrNull { it.postTime } ?: return null
+        val d = n.notification.getLargeIcon()?.loadDrawable(context) ?: return null
+        (d as? android.graphics.drawable.BitmapDrawable)?.bitmap?.let { return it }
+        val w = d.intrinsicWidth.coerceIn(1, 512); val h = d.intrinsicHeight.coerceIn(1, 512)
+        return android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { d.setBounds(0, 0, w, h); d.draw(android.graphics.Canvas(it)) }
+    }
     fun dismissAll(app: String?) { val l = listener(); l.activeNotifications.orEmpty().filter { it.isClearable && (app == null || it.packageName == app) }.forEach { l.cancelNotification(it.key) } }
     fun snooze(key: String, minutes: Int) = listener().snoozeNotification(key, minutes.coerceIn(1, 24 * 60) * 60_000L)
 
