@@ -62,6 +62,13 @@ import kotlinx.coroutines.withContext
     if (sheet) WatchInstallSheet(app, o, onMessage) { sheet = false }
 }
 
+/** The watch's own "update automatically", beside the phone's. */
+@Composable internal fun WatchAutoRow(app: Autom8App) {
+    var auto by remember { mutableStateOf(WatchUpdate.auto(app)) }
+    ListRow("Update the watch automatically", "When this phone has a newer Autom8 for your watch, the watch fetches and installs it by itself, without you opening anything. It waits while Autom8 is open on the watch or the watch is nearly flat.", Icons.Outlined.Autorenew, Accent.Logic,
+        trailing = { Switch(auto, { auto = it; app.db.set("settings", "watch.autoUpdate", it) }) })
+}
+
 /** Installing over the watch's wireless debugging: what to do on the watch, the six digits, and the progress. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun WatchInstallSheet(app: Autom8App, o: WatchUpdate.Overview, onMessage: (String) -> Unit, onDismiss: () -> Unit) {

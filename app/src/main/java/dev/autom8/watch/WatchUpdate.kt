@@ -19,6 +19,7 @@ object WatchUpdate {
     @Volatile private var looked = false
     @Volatile private var offeredAt = 0L
     @Volatile private var askedAt = 0L
+    @Volatile private var tickedAt = 0L
 
     /** The watch app inside this app, unpacked once per app update. Null when this build carries none. */
     fun carried(context: Context): Carried? {
@@ -59,7 +60,22 @@ object WatchUpdate {
         offeredAt = now
         val sent = Watch.send(context, "update", JSONObject().put("version", c.version).put("size", c.size).put("sha256", c.sha256).put("force", byHand))
         if (sent) note(context, "offered", "", c.version)
+        if (!sent) offeredAt = 0      // nothing was offered: try again as soon as the watch is back
         return if (sent) "Sent to the watch. It installs by itself in a minute or two." else "The watch isn't reachable."
+    }
+
+    /**
+     * Called every little while by the background engine, so a watch that's behind is brought up to date without anyone
+     * opening anything: straight after this app itself was updated, and again every half hour for as long as the watch
+     * hasn't taken it (out of reach, in use, nearly flat). Costs one stored-value read when there's nothing to do.
+     */
+    fun tick(context: Context) {
+        if (context.autom8.db.get("engine", "watch.status") == null || !auto(context) || !canUpdate(context)) return
+        val now = System.currentTimeMillis(); if (now - tickedAt < 30 * 60_000L) return
+        val c = carried(context) ?: run { tickedAt = now; return }
+        if (watchVersion(context) >= c.version) return
+        tickedAt = now
+        runCatching { check(context) }
     }
 
     /**

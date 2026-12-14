@@ -303,7 +303,7 @@ private fun permissionList(app: Autom8App): List<Permission> {
     var auto by remember { mutableStateOf(U.auto(app)) }
     val st = remember(tick) { U.state(app) }
     SectionHeader("Updates")
-    if (!U.available) { RowGroup { watch?.let { WatchAppRow(app, it, onMessage) } }; return }
+    if (!U.available) { RowGroup { watch?.let { WatchAppRow(app, it, onMessage); RowDivider(); WatchAutoRow(app) } }; return }
     RowGroup {
         val latest = st.latest
         ListRow(if (latest != null) "Autom8 ${latest.version} is available" else "Autom8 ${BuildConfig.VERSION_NAME}",
@@ -318,6 +318,6 @@ private fun permissionList(app: Autom8App): List<Permission> {
         RowDivider()
         ListRow("Update automatically", "Looks twice a day and installs when no automation is running. Android asks you the first time.", Icons.Outlined.Autorenew, Accent.Logic,
             trailing = { Switch(auto, { auto = it; U.setAuto(app, it) }) })
-        watch?.let { RowDivider(); WatchAppRow(app, it, onMessage) }
+        watch?.let { RowDivider(); WatchAppRow(app, it, onMessage); RowDivider(); WatchAutoRow(app) }
     }
 }

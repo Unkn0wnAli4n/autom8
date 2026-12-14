@@ -97,7 +97,7 @@ object Watch {
     }
 
     /** From the engine's regular tick: keeps the watch's copy of the automations and buttons current. */
-    fun tick(context: Context) = sync(context)
+    fun tick(context: Context) { sync(context); runCatching { WatchUpdate.tick(context) } }
 
     // ------------------------------------------------------------ The watch's state
 
@@ -194,7 +194,7 @@ object Watch {
             need(send(context, "taptime", o)); buzzed = true
         }
         val st = (context.autom8.db.get("engine", "watch.status") as? Map<*, *>).orEmpty()
-        return mapOf("on" to (stored["on"] == true), "buzzed" to buzzed, "liftBy" to st["liftBy"], "lift" to st["lift"], "supported" to (st["canUpdate"] == true))
+        return mapOf("on" to (stored["on"] == true), "buzzed" to buzzed, "liftBy" to st["liftBy"], "lift" to st["lift"], "supported" to (st["canUpdate"] == true), "binary" to (st["tapBinary"] == true))
     }
     fun vibrate(context: Context, args: Map<*, *>): Map<String, Any?> {
         val o = JSONObject(); val p = list(args["pattern"]).mapNotNull { (it as? Number)?.toLong() }

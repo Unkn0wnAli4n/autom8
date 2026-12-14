@@ -48,13 +48,11 @@ import kotlinx.coroutines.withContext
         }
         // The watch app: which one is on the watch, which one this app carries, and keeping them in step.
         SectionHeader("The watch app")
-        var auto by remember { mutableStateOf(dev.autom8.watch.WatchUpdate.auto(app)) }
         val carried = remember { dev.autom8.watch.WatchUpdate.carried(app) }
-        ToggleRow("Update the watch app by itself", "When your watch connects and this phone carries a newer Autom8 for it, the watch fetches and installs it. It waits while Autom8 is open on the watch or the watch is nearly flat.", auto, Icons.Outlined.SystemUpdate, Accent.Device) { auto = it; app.db.set("settings", "watch.autoUpdate", it) }
         val overview = rememberWatchApp(app).value
         if (carried == null) Text("This build of Autom8 doesn't carry a watch app.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else if (overview != null) {
-            RowGroup { WatchAppRow(app, overview, onMessage) }
+            RowGroup { WatchAppRow(app, overview, onMessage); RowDivider(); WatchAutoRow(app) }
             var install by remember { mutableStateOf(false) }
             TextButton(onClick = { install = true }, contentPadding = PaddingValues(0.dp)) { Text("Install it over the watch's wireless debugging") }
             if (install) WatchInstallSheet(app, overview, onMessage) { install = false }

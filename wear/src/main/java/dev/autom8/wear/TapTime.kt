@@ -27,6 +27,7 @@ object TapTime {
 
     /** The buzzes for a time of day, under the settings the phone sent ([cfg] is the "tapTime" part of the config). */
     fun pattern(hour: Int, minute: Int, cfg: JSONObject): Pattern {
+        if (cfg.optString("code") == "binary") return binary(hour, minute, cfg)
         val precision = cfg.optString("precision", "five")
         var h = hour; var m = minute.coerceIn(0, 59)
         val step = if (precision == "quarter") 15 else if (precision == "exact") 1 else 5
@@ -51,6 +52,43 @@ object TapTime {
             if (g < groups.lastIndex) { t += pause; a += 0 }
         }
         return Pattern(t.toLongArray(), a.toIntArray(), groups.joinToString(" | ") { it.second })
+    }
+
+    /**
+     * The same time as a binary clock: every place is one buzz, a short soft one for 0 and a longer, harder one for 1,
+     * and the wait after a 1 is longer than after a 0, so the two differ in three ways at once. Hours are four places
+     * (8 4 2 1; five with a 24-hour clock), then a pause, then the minutes: six places (32 16 8 4 2 1) when exact, four
+     * when counted in fives, two in quarters. The number of buzzes never changes, so a place is known by counting.
+     *   7:20 exact = 0111 | 01 0100        7:20 in fives = 0111 | 0100
+     */
+    private fun binary(hour: Int, minute: Int, cfg: JSONObject): Pattern {
+        var h = hour; var m = minute.coerceIn(0, 59)
+        val step = when (cfg.optString("precision", "exact")) { "quarter" -> 15; "five" -> 5; else -> 1 }
+        if (step > 1) { m = if (cfg.optString("round", "nearest") == "down") m / step * step else (m + step / 2) / step * step; if (m == 60) { m = 0; h += 1 } }
+        val day = cfg.optBoolean("day24")
+        h = if (day) h % 24 else (h % 12).let { if (it == 0) 12 else it }
+        val zeroMs = cfg.optLong("zeroMs", 60).coerceIn(20, 400); val oneMs = cfg.optLong("oneMs", 240).coerceIn(zeroMs + 30, 1200)
+        val zeroGap = cfg.optLong("zeroGap", 130).coerceIn(40, 1000); val oneGap = cfg.optLong("oneGap", 260).coerceIn(40, 1500)
+        val pause = cfg.optLong("pause", 700).coerceIn(maxOf(zeroGap, oneGap) + 100, 3000)
+        val inner = (pause / 2).coerceAtLeast(maxOf(zeroGap, oneGap) + 60)
+        val strong = (cfg.optInt("strength", 100).coerceIn(10, 100) * 255 / 100).coerceIn(1, 255)
+        val soft = (strong * cfg.optInt("zeroStrength", 45).coerceIn(10, 100) / 100).coerceIn(1, 255)
+        val low = cfg.optString("order", "high") == "low"
+        fun places(n: Int, width: Int) = (width - 1 downTo 0).map { (n shr it) and 1 }.let { if (low) it.reversed() else it }
+        // Chunks of places, each with the silence that follows it (0 after the last).
+        val chunks = ArrayList<Pair<List<Int>, Long>>()
+        chunks += places(h, if (day) 5 else 4) to pause
+        val minutes = places(m / step, when (step) { 15 -> 2; 5 -> 4; else -> 6 })
+        if (minutes.size == 6 && cfg.optBoolean("split", true)) { val cut = if (low) 4 else 2; chunks += minutes.take(cut) to inner; chunks += minutes.drop(cut) to 0L }
+        else chunks += minutes to 0L
+        val t = ArrayList<Long>(); val a = ArrayList<Int>()
+        t += cfg.optLong("lead", 250).coerceIn(0, 2000); a += 0
+        chunks.forEach { (bits, after) ->
+            bits.forEachIndexed { i, b -> t += if (b == 1) oneMs else zeroMs; a += if (b == 1) strong else soft; if (i < bits.lastIndex) { t += if (b == 1) oneGap else zeroGap; a += 0 } }
+            if (after > 0) { t += after; a += 0 }
+        }
+        val text = StringBuilder(); chunks.forEach { (bits, after) -> text.append(bits.joinToString("")); if (after == pause) text.append(" | ") else if (after > 0) text.append(' ') }
+        return Pattern(t.toLongArray(), a.toIntArray(), text.toString())
     }
 
     /** Buzzes a time now (the current one unless [hour] is given). Returns how it reads. */
