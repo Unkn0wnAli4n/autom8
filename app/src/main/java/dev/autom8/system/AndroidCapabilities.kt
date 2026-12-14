@@ -343,6 +343,14 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "btw.add"->{val k=args["key"];val o:Map<*,*> =(k as? Map<*,*>) ?: (k as? String)?.takeIf {it.trimStart().startsWith("{")}?.let {j->runCatching {org.json.JSONObject(j).let {x->x.keys().asSequence().associateWith {n->x.get(n)}}}.getOrNull()} ?: args;Btw.add(context,args["text"].toString(),o["key"]?.toString(),(o["hours"] as? Number)?.toDouble(),automation,o["open"]==true)}
         "context.now"->Btw.situation(context)
         "btw.remove"->Btw.remove(context,args["key"].toString())
+        "watch.status"->dev.autom8.watch.Watch.status(context)
+        "watch.vibrate"->dev.autom8.watch.Watch.vibrate(context,args)
+        "watch.tapTime"->dev.autom8.watch.Watch.tapTime(context,args,dev.autom8.data.UserAddons.owner(context.autom8.db,automation.id))
+        "watch.notify"->dev.autom8.watch.Watch.notify(context,args)
+        "watch.ask"->dev.autom8.watch.Watch.ask(context,args) {check(dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()!=true) {"Execution cancelled"}}
+        "watch.speak"->dev.autom8.watch.Watch.speak(context,args["text"].toString())
+        "watch.heartRate"->dev.autom8.watch.Watch.heartRate(context) {check(dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()!=true) {"Execution cancelled"}}
+        "watch.find"->dev.autom8.watch.Watch.find(context)
         "btw.list"->Btw.now(context).map {mapOf("id" to it.id,"text" to it.text,"kind" to it.kind,"from" to it.from)}
         "email.list"->dev.autom8.messaging.Mail.list(context,args)
         "email.read"->dev.autom8.messaging.Mail.read(context,args["id"].toString())

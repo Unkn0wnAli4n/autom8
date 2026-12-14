@@ -38,6 +38,18 @@ The only thing the updater contacts is GitHub.
 
 The full guide and API reference are inside the app, under **Docs**.
 
+## On a watch
+
+Autom8 has a small companion app for Wear OS watches. With it a watch can run your automations from a list or a tile,
+be a trigger (a button you named, put on or taken off, a shake, heart rate, steps, battery) and be somewhere to send
+things (`watch.vibrate`, `watch.notify`, `watch.ask`, `watch.speak`, `watch.heartRate`, `watch.tapTime`).
+
+The first install is by hand: download `autom8-watch.zip` from the [latest release](https://github.com/Unkn0wnAli4n/autom8/releases/latest),
+unzip it, and install the APK on the watch with `adb install` (turn on Wireless debugging in the watch's developer
+options). After that the phone keeps it up to date: every release of the phone app carries the watch app that goes with
+it, and when the paired watch connects with an older one it fetches and installs the new one by itself. Settings →
+Watch shows which version the watch has and can switch this off.
+
 ## Build from source
 
 Requires JDK 21, Android SDK 37, NDK 29.0.14206865 and CMake 3.31.6. Set `sdk.dir` in `local.properties` or `ANDROID_HOME`.

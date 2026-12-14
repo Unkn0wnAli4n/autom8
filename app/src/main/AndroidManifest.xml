@@ -145,5 +145,11 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/accessibility_service" />
         </service>
+        <!-- Autom8 on a Wear OS watch: what it sends, whether it's in reach, and fetching the watch app this phone carries. -->
+        <service android:name=".watch.WatchListener" android:exported="true">
+            <intent-filter><action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" /><data android:scheme="wear" android:host="*" android:pathPrefix="/a8/" /></intent-filter>
+            <intent-filter><action android:name="com.google.android.gms.wearable.CAPABILITY_CHANGED" /><data android:scheme="wear" android:host="*" android:path="/autom8_watch" /></intent-filter>
+            <intent-filter><action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" /><data android:scheme="wear" android:host="*" android:pathPrefix="/a8/apk/" /></intent-filter>
+        </service>
     </application>
 </manifest>

@@ -245,11 +245,22 @@ internal val Triggers = listOf(
     TriggerInfo("email.received", "New email", "When an email arrives in your inbox (looked for every few minutes). event.from, event.subject, event.text.", Icons.Outlined.Email, "Email set up in Settings → Email", group = "Apps & screen"),
     TriggerInfo("share.received", "Shared to Autom8", "When you share text, a link or a picture to Autom8 from any app's Share menu. event.text, event.url (the link in it), event.uri (a picture).", Icons.Outlined.Share, group = "Apps & screen"),
     TriggerInfo("custom", "Custom trigger", "Your own named trigger: another automation fires it with triggers.fire (other apps can too, if you allow it).", Icons.Outlined.Bolt, group = "Basics"),
+    TriggerInfo("watch.button", "Watch button", "When you tap a button you named, in Autom8 on your watch or on its tile.", Icons.Outlined.Watch, "Autom8 on your watch", group = "Watch"),
+    TriggerInfo("watch.onWrist", "Watch put on", "When you put your watch on.", Icons.Outlined.Watch, "Autom8 on your watch", group = "Watch"),
+    TriggerInfo("watch.offWrist", "Watch taken off", "When you take your watch off.", Icons.Outlined.WatchOff, "Autom8 on your watch", group = "Watch"),
+    TriggerInfo("watch.heartRate", "Heart rate above or below", "When your heart rate, as the watch measures it through the day, goes above or below a number.", Icons.Outlined.MonitorHeart, "Autom8 on your watch + its heart-rate permission", group = "Watch"),
+    TriggerInfo("watch.shake", "Watch shaken", "A firm shake of your wrist, twice.", Icons.Outlined.Vibration, "Autom8 on your watch", group = "Watch"),
+    TriggerInfo("watch.steps", "Watch step goal reached", "Once a day, when the steps your watch counted pass a number.", Icons.Outlined.DirectionsWalk, "Autom8 on your watch + its activity permission", group = "Watch"),
+    TriggerInfo("watch.battery", "Watch battery low", "When the watch's battery drops below a level.", Icons.Outlined.BatteryAlert, "Autom8 on your watch", group = "Watch"),
+    TriggerInfo("watch.charging", "Watch put on charge", "When the watch starts charging.", Icons.Outlined.BatteryChargingFull, "Autom8 on your watch", group = "Watch"),
+    TriggerInfo("watch.unplugged", "Watch taken off charge", "When the watch stops charging.", Icons.Outlined.BatteryStd, "Autom8 on your watch", group = "Watch"),
+    TriggerInfo("watch.connected", "Watch connected", "When the watch comes back in reach of the phone.", Icons.Outlined.BluetoothConnected, "Autom8 on your watch", group = "Watch"),
+    TriggerInfo("watch.disconnected", "Watch out of reach", "When the phone loses the watch (it's off, or you've walked away from one of them).", Icons.Outlined.BluetoothDisabled, "Autom8 on your watch", group = "Watch"),
 )
 /** Triggers that have settings (TriggerSettingsDialog). */
 internal val TriggersWithOptions = setOf("interval", "time.daily", "sun.rise", "sun.set", "calendar.before", "calendar.start", "location.enter", "location.exit", "wifi.connected", "wifi.disconnected",
     "bluetooth.connected", "bluetooth.disconnected", "nfc.tag", "app.closed", "screen.text", "webhook", "custom",
-    "notification.received", "notification.words", "app.foreground", "app.used", "screentime.limit", "steps.goal", "car.parked", "gesture.drawn", "qr.scanned", "clipboard.changed", "fingerprint.swipe")
+    "notification.received", "notification.words", "app.foreground", "app.used", "screentime.limit", "steps.goal", "car.parked", "gesture.drawn", "qr.scanned", "clipboard.changed", "fingerprint.swipe", "watch.button", "watch.heartRate", "watch.steps", "watch.battery")
 internal fun triggerInfo(canonical: String) = Triggers.firstOrNull { it.canonical == canonical }
     ?: if (canonical == dev.autom8.runtime.Modules.TRIGGER) TriggerInfo(canonical, "Module", "Shared functions: other automations load it with require. It never runs by itself.", Icons.Outlined.Extension) else TriggerInfo(canonical, canonical, "", Icons.Outlined.Bolt)
 internal fun triggerLabel(s: String) = triggerInfo(s).label

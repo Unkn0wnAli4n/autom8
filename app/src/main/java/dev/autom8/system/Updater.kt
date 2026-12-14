@@ -78,7 +78,7 @@ object Updater {
             val o = JSONObject(conn.inputStream.bufferedReader().readText())
             val version = o.optString("tag_name").removePrefix("v")
             val assets = o.optJSONArray("assets"); var apk: JSONObject? = null
-            if (assets != null) for (i in 0 until assets.length()) { val a = assets.getJSONObject(i); if (a.optString("name").endsWith(".apk")) { apk = a; break } }
+            if (assets != null) for (i in 0 until assets.length()) { val a = assets.getJSONObject(i); val n = a.optString("name"); if (n == "autom8.apk") { apk = a; break }; if (apk == null && n.endsWith(".apk") && !n.contains("watch")) apk = a }
             val r = if (apk != null && newer(version, BuildConfig.VERSION_NAME)) Release(version, apk.getString("browser_download_url"), o.optString("body").take(4000), apk.optLong("size")) else null
             save(c, r, null)
             File(c.cacheDir, "update").listFiles()?.forEach { f -> if (r == null || f.name != "autom8-${r.version}.apk") f.delete() }

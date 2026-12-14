@@ -54,6 +54,10 @@ object TriggerOptions {
         "app.used" -> "${text(o, "app").ifEmpty { "No app set" }} for ${num(o, "minutes", 20.0).toInt()} min"
         "screentime.limit" -> "${num(o, "minutes", 120.0).toInt()} min a day" + (text(o, "app").ifEmpty { null }?.let { " in $it" } ?: " on the phone")
         "steps.goal" -> "${num(o, "steps", 8000.0).toInt()} steps"
+        "watch.steps" -> "${num(o, "steps", 8000.0).toInt()} steps on the watch"
+        "watch.battery" -> "Below ${num(o, "below", 20.0).toInt()}%"
+        "watch.button" -> text(o, "button").ifEmpty { null }?.let { "“$it”" } ?: "No button name set"
+        "watch.heartRate" -> listOfNotNull(num(o, "above", 0.0).toInt().takeIf { it > 0 }?.let { "above $it" }, num(o, "below", 0.0).toInt().takeIf { it > 0 }?.let { "below $it" }).joinToString(" or ").ifEmpty { null }?.let { "$it bpm" } ?: "No limit set"
         "car.parked" -> text(o, "device").ifEmpty { "No car Bluetooth set" }
         "gesture.drawn" -> text(o, "gesture").ifEmpty { "Any saved gesture" }
         "qr.scanned", "clipboard.changed" -> text(o, "contains").ifEmpty { null }?.let { "Containing “$it”" }
@@ -90,8 +94,9 @@ object TriggerOptions {
             "qr.scanned", "clipboard.changed" -> text(o, "contains").isEmpty() || payload["text"]?.toString()?.contains(text(o, "contains"), true) == true
             "fingerprint.swipe" -> text(o, "direction").isEmpty() || payload["direction"] == text(o, "direction")
             "car.parked" -> text(o, "device").isEmpty() || payload["device"]?.toString()?.contains(text(o, "device"), true) == true
+            "watch.button" -> text(o, "button").isNotEmpty() && payload["button"]?.toString().equals(text(o, "button"), true)
             // These are dispatched per automation by the engine (it already checked the options).
-            "interval", "time.daily", "calendar.before", "calendar.start", "sun.rise", "sun.set", "location.enter", "location.exit", "screen.text", "webhook", "app.used", "screentime.limit", "steps.goal" -> (payload["slot"] ?: payload["automation"]) == a.optionsId
+            "interval", "time.daily", "calendar.before", "calendar.start", "sun.rise", "sun.set", "location.enter", "location.exit", "screen.text", "webhook", "app.used", "screentime.limit", "steps.goal", "watch.battery", "watch.heartRate", "watch.steps" -> (payload["slot"] ?: payload["automation"]) == a.optionsId
             // triggers.fire / the FIRE broadcast: the name must match; other apps only reach triggers that allow them.
             "custom" -> payload["name"]?.toString().equals(text(o, "name"), true) && (payload["external"] != true || o["external"] == true)
             else -> true

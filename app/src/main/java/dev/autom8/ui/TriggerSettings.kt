@@ -124,6 +124,17 @@ import dev.autom8.runtime.TriggerOptions
                     OutlinedTextField(str("minutes", "120"), { o["minutes"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Minutes a day") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(str("app"), { o["app"] = it }, Modifier.fillMaxWidth(), label = { Text("Only this app (optional: empty = the whole phone)") }, singleLine = true)
                 }
+                "watch.button" -> {
+                    OutlinedTextField(str("button"), { o["button"] = it.take(18) }, Modifier.fillMaxWidth(), label = { Text("Button name") }, placeholder = { Text("e.g. Lights") }, singleLine = true)
+                    Text("A button with this name appears in Autom8 on your watch and on its tile. Tapping it runs this.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                "watch.heartRate" -> {
+                    OutlinedTextField(str("above"), { o["above"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Above (beats a minute, optional)") }, placeholder = { Text("e.g. 120") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(str("below"), { o["below"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Below (optional)") }, placeholder = { Text("e.g. 45") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Text("The watch takes a reading every few minutes (more often when you're moving), so this isn't instant. It fires when your heart rate crosses the line, and again only after it has gone back. Not a medical alarm.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                "watch.steps" -> OutlinedTextField(str("steps", "8000"), { o["steps"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Steps") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                "watch.battery" -> OutlinedTextField(str("below", "20"), { o["below"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Below (percent)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                 "steps.goal" -> {
                     OutlinedTextField(str("steps", "8000"), { o["steps"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Steps") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     if (!dev.autom8.runtime.PhoneWatch.canCountSteps(app)) Callout("Needs the Physical activity permission.", icon = Icons.Outlined.Shield, color = Accent.Trigger, action = "Allow") { ask.launch(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION)) }

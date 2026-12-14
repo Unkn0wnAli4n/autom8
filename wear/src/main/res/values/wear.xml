@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- How the phone finds this app on the watch. -->
+    <string-array name="android_wear_capabilities">
+        <item>autom8_watch</item>
+    </string-array>
+    <string name="app_name">Autom8</string>
+</resources>

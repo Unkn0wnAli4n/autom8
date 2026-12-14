@@ -44,6 +44,7 @@ internal val ConnectionPages = listOf(
 )
 /** What automations themselves can use: part of the app, not extras. */
 internal val ToolPages = listOf(
+    SettingsPage("watch", "Watch", "Autom8 on your Wear OS watch", Icons.Outlined.Watch, Accent.Device),
     SettingsPage("gestures", "Gestures", "Draw a shape to run an automation", Icons.Outlined.Gesture, Accent.Logic),
     SettingsPage("agent", "Screen agent", "Recordings, learned skills, notes and background runs", Icons.Outlined.SmartToy, Accent.Ai),
     SettingsPage("places", "Places", "Named places for location triggers and conditions", Icons.Outlined.Place, Accent.Trigger),
@@ -63,6 +64,7 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
         id == "email" -> EmailSettings(modifier, app, onMessage)
         id == "developer" -> DeveloperTools(modifier, app, onMessage)
         id == "gestures" -> GestureSettings(modifier, app, onMessage)
+        id == "watch" -> WatchSettings(modifier, app, onMessage)
         id == "places" -> Page(modifier) { PlacesSettings(app) }
         id == "safety" -> SafetySettings(modifier, app, onMessage)
     }

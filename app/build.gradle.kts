@@ -13,8 +13,8 @@ android {
         applicationId = "dev.autom8"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.6.0"
+        versionCode = 11
+        versionName = "0.7.0"
         buildConfigField("String","LITERT_VERSION","\"2.3.2\"")
         // Where the app looks for newer versions of itself: a GitHub "owner/name" with releases (autom8.updateRepo in gradle.properties). Empty: it never looks.
         buildConfigField("String","UPDATE_REPO","\"${(project.findProperty("autom8.updateRepo") as String?).orEmpty()}\"")
@@ -27,7 +27,7 @@ android {
     buildTypes { release { isMinifyEnabled = false; if (keys != null) signingConfig = signingConfigs.getByName("release") } }
     testOptions { unitTests.isReturnDefaultValues = true }
     externalNativeBuild {cmake {path=file("src/main/cpp/CMakeLists.txt");version="3.31.6"}}
-    androidResources {noCompress += listOf("cact")}
+    androidResources {noCompress += listOf("cact", "apk")}
     buildFeatures { compose = true; buildConfig = true; aidl = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     packaging { jniLibs.excludes += "**/libOpenCL.so"; jniLibs.useLegacyPackaging = true; resources.excludes += listOf("META-INF/AL2.0", "META-INF/LGPL2.1", "META-INF/DEPENDENCIES", "META-INF/NOTICE.md", "META-INF/LICENSE.md") }
@@ -57,6 +57,8 @@ dependencies {
     // QR codes: read from the screen or an image on the device, and Google's own camera scanner (no camera permission needed).
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // The link to Autom8 on a Wear OS watch.
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // Email over IMAP and SMTP (the user's own account, straight from the phone).
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
@@ -72,4 +74,13 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
+}
+
+// The watch app travels inside the release build of the phone app (assets/watch/autom8-watch.apk), so the phone can update
+// the watch by itself: see watch/WatchUpdate.kt. Debug builds carry none.
+androidComponents { onVariants(selector().withBuildType("release")) { v -> v.sources.assets?.addGeneratedSourceDirectory(tasks.register<WatchAppAssets>("watchAppAssets${v.name.replaceFirstChar { it.uppercase() }}") { apk.set(project(":wear").layout.buildDirectory.file("outputs/apk/release/wear-release.apk")); dependsOn(":wear:assembleRelease") }, WatchAppAssets::out) } }
+abstract class WatchAppAssets : DefaultTask() {
+    @get:InputFile abstract val apk: RegularFileProperty
+    @get:OutputDirectory abstract val out: DirectoryProperty
+    @TaskAction fun copy() { val dir = out.get().asFile.resolve("watch"); dir.mkdirs(); apk.get().asFile.copyTo(dir.resolve("autom8-watch.apk"), overwrite = true) }
 }
