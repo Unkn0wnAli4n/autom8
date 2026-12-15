@@ -79,6 +79,8 @@ object Btw {
     fun now(c: Context): List<Item> {
         val now = System.currentTimeMillis(); val out = ArrayList<Item>()
         val app = c.autom8; val flows = runCatching { app.db.automations() }.getOrDefault(emptyList()).filter { !dev.autom8.runtime.Modules.isModule(it) }
+        // What an add-on runs for itself is the add-on working, not something done by hand.
+        val addons = runCatching { dev.autom8.data.UserAddons.hidden(app.db) }.getOrDefault(emptySet())
         val date = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault())
 
         // Your own automations' asides.
@@ -89,14 +91,14 @@ object Btw {
         class Seen(var last: Long = 0, var lastState: String = "", var lastTook: Long = 0, val hours: ArrayList<Int> = ArrayList(), var week: Int = 0, var lately: Int = 0, val errors: ArrayList<String> = ArrayList())
         val seen = HashMap<String, Seen>()
         runCatching {
-            app.db.readableDatabase.rawQuery("SELECT automation_id,state,started,ended,error FROM runs WHERE started>? ORDER BY started DESC", arrayOf((now - 35 * DAY).toString())).use { q ->
+            app.db.readableDatabase.rawQuery("SELECT automation_id,state,started,ended,error,(SELECT COUNT(*) FROM logs WHERE run_id=runs.id AND message LIKE 'Started by %') FROM runs WHERE started>? ORDER BY started DESC", arrayOf((now - 35 * DAY).toString())).use { q ->
                 val cal = java.util.Calendar.getInstance()
                 while (q.moveToNext()) {
                     val s = seen.getOrPut(q.getString(0)) { Seen() }; val started = q.getLong(2)
                     if (s.last == 0L) { s.last = started; s.lastState = q.getString(1); s.lastTook = (q.getLong(3) - started).coerceAtLeast(0) }
                     // The last three days: how many runs, and what stopped the ones that didn't finish (being cancelled by hand isn't a fault).
                     if (now - started < 3 * DAY && q.getString(1) != "running") { s.lately++; if (q.getString(1) in setOf("failed", "interrupted")) s.errors += plain(q.getString(4)) }
-                    if (now - started < 7 * DAY) { s.week++; cal.timeInMillis = started; s.hours += cal.get(java.util.Calendar.HOUR_OF_DAY) }
+                    if (now - started < 7 * DAY && q.getInt(5) == 0) { s.week++; cal.timeInMillis = started; s.hours += cal.get(java.util.Calendar.HOUR_OF_DAY) }
                 }
             }
         }
@@ -110,10 +112,10 @@ object Btw {
             } else if (s != null && s.lastState in setOf("failed", "interrupted") && now - s.last < DAY)
                 out += Item("failed:${a.id}:${s.last}", "“${a.name}” didn't finish at ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(s.last))}" + (s.errors.firstOrNull()?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") + ".", "failed", a.id, 50, run = a.id)
             // On, waiting for something, and nothing has set it off for a month.
-            if (a.enabled && a.trigger != "manual" && now - a.updated > 30 * DAY && last > 0 && now - last > 30 * DAY)
+            if (a.id !in addons && a.enabled && a.trigger != "manual" && now - a.updated > 30 * DAY && last > 0 && now - last > 30 * DAY)
                 out += Item("stale:${a.id}:${last / DAY}", "“${a.name}” is on but hasn't run since ${date.format(java.util.Date(last))}. Still needed?", "stale", a.id, 20)
             // Run by hand again and again at the same time of day: it could set itself off.
-            if (a.trigger == "manual" && s != null && s.week >= 4) {
+            if (a.id !in addons && a.trigger == "manual" && s != null && s.week >= 4) {
                 val (hour, n) = s.hours.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.toPair()
                 val near = s.hours.count { kotlin.math.abs(it - hour) <= 1 || kotlin.math.abs(it - hour) == 23 }
                 if (near >= 3 && n >= 2) out += Item("byhand:${a.id}:$hour", "You've run “${a.name}” by hand ${s.week} times this week, mostly around %02d:00. It could start itself.".format(hour), "habit", a.id, 40)
@@ -123,7 +125,7 @@ object Btw {
                 out += Item("slow:${a.id}:${s.last / DAY}", "“${a.name}” took ${s.lastTook / 1000} s of the ${a.timeoutSeconds} s it's allowed. One slow day and it gets cut off.", "slow", a.id, 35)
         }
         // Off for a long time, and several of them: tidy up?
-        flows.filter { !it.enabled && now - it.updated > 60 * DAY && (everRan[it.id] ?: 0L) < now - 60 * DAY }.takeIf { it.size >= 3 }?.let { old ->
+        flows.filter { it.id !in addons && !it.enabled && now - it.updated > 60 * DAY && (everRan[it.id] ?: 0L) < now - 60 * DAY }.takeIf { it.size >= 3 }?.let { old ->
             out += Item("unused:${old.size}", "${old.size} automations have been off and untouched for two months (${old.take(2).joinToString { it.name }}…).", "tidy", null, 5) }
 
         // AI spend this week against the week before.

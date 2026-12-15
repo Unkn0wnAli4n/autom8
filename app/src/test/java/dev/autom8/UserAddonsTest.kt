@@ -24,7 +24,7 @@ class UserAddonsTest {
         assertEquals(emptyList<String>(), f[1].params)
     }
     @Test fun makesAScriptNameFromATitle() {
-        assertEquals("camera_ring", UserAddons.idFor("Camera ring!"))
+        assertEquals("my_add_on", UserAddons.idFor("My add-on!"))
         assertEquals("x9_lives", UserAddons.idFor("9 lives"))
     }
 }

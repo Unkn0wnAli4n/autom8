@@ -45,7 +45,7 @@ internal val DocTopics: List<DocTopic> = listOf(
         table(
             "Automations" to "Your automations. Turn them on or off, run them, and see their last result.",
             "Activity" to "Every run with its result and log messages. Filter by result or automation.",
-            "Data" to "Values that automations remember: shared values, private values and AI conversation memory.",
+            "Data" to "Values that automations remember: shared values, each automation's own values, and files.",
             "Settings (⚙)" to "Background engine, permissions, and connections: messaging apps, AI models, speech and developer tools (secrets, HTTP endpoints, Lua modules).",
             "Docs (📖)" to "This documentation, including the full Lua API reference."
         ),
@@ -149,7 +149,7 @@ internal val DocTopics: List<DocTopic> = listOf(
             "Text / Number / True-false" to "A fixed value you type.",
             "Variable" to "A name set by an earlier **Set variable** or **Save result as**.",
             "Trigger detail" to "A field of `event`, such as the message text.",
-            "Shared value" to "A value from Data → Shared values.",
+            "Shared value" to "A shared value from Data.",
             "App" to "An installed app, for comparing with `event.app`.",
             "Lua expression" to "Anything else, such as `device.battery().percent`."
         ),
@@ -446,7 +446,7 @@ internal val DocTopics: List<DocTopic> = listOf(
         p("**Version history** (⋮ menu) keeps the last 30 versions of each automation, saved automatically as you edit. Open one to read it, then Restore (your current version is saved first).")
     ), related = listOf("testing", "lua")),
 
-    DocTopic("integrations", "Features", "Calendar, contacts and smart home", "Read and write your calendar, look up contacts, control Home Assistant", Icons.Outlined.CalendarMonth, Accent.Data, listOf(
+    DocTopic("integrations", "Features", "Calendar, contacts and other services", "Read and write your calendar, look up contacts, reach other services", Icons.Outlined.CalendarMonth, Accent.Data, listOf(
         code("""
             -- Add your next shift to the calendar (once)
             local shift = automations.run({automation = automations.CheckShift}).result
@@ -459,7 +459,6 @@ internal val DocTopics: List<DocTopic> = listOf(
         bullets(
             "Calendar and contacts need their permissions (Settings → Permissions) and the Calendar / Contacts access in the automation.",
             "Times can be numbers (milliseconds, like time.now()) or text like \"2026-11-16 11:00\".",
-            "Home Assistant is an add-on: install it on the Add-ons tab, then homeassistant.state and homeassistant.call work in any automation.",
             "Google Sheets: deploy a Google Apps Script web app that appends rows, and call its URL with http.request (or webhook.send to a topic it listens to)."
         )
     ), related = listOf("web", "triggers-more")),
@@ -618,15 +617,15 @@ internal val DocTopics: List<DocTopic> = listOf(
         p("**Quick Settings tiles**: pick a tile (1–5) in an automation's settings; tapping it in the pull-down panel runs the automation, or switches it on and off."),
     ), related = listOf("phone")),
 
-    DocTopic("context", "Features", "The moment & “By the way”", "Decide by what's going on right now, and leave things worth knowing without a notification", Icons.Outlined.TipsAndUpdates, Accent.Logic, listOf(
+    DocTopic("context", "Features", "The moment & Worth knowing", "Decide by what's going on right now, and leave things worth knowing without a notification", Icons.Outlined.TipsAndUpdates, Accent.Logic, listOf(
         Doc.H("The situation right now"),
         Doc.P("context.now() gives the moment in one table, so a script can decide what fits without asking a dozen things. Nothing is switched on to answer it: it's what the phone already knows."),
         Doc.Code("local now = context.now()\nif now.doNotDisturb then return end\nif now.place == \"Work\" and now.partOfDay == \"morning\" then\n  speech.say(\"Morning. \" .. (now.next and (now.next.what .. \" at \" .. now.next.time) or \"Nothing booked.\"))\nend"),
         Doc.Table(listOf("partOfDay, hour, minute, weekday, weekend" to "morning / afternoon / evening / night, and the clock", "screenOn, locked" to "Whether the phone is in use", "battery, charging, powerSave" to "Power",
             "headphones, musicPlaying" to "What you're hearing through", "doNotDisturb" to "Whether Do Not Disturb is on", "wifiName, place" to "The Wi-Fi, and the saved place you're at when a recent position is known",
             "next" to "{what, time, minutes}: the next alarm or calendar event", "btw" to "The thing most worth knowing right now, if there is one")),
-        Doc.H("By the way"),
-        Doc.P("Some things are worth knowing but not worth a notification. A “by the way” waits on the Automations screen. Autom8 leaves its own (an automation that keeps not finishing, one you keep running by hand at the same hour, a battery that won't last the night), and your automations can too."),
+        Doc.H("Worth knowing"),
+        Doc.P("Some things are worth knowing but not worth a notification. They wait under Worth knowing on the Automations screen. Autom8 leaves its own (an automation that keeps not finishing, one you keep running by hand at the same hour, a battery that won't last the night), and your automations can too."),
         Doc.Code("btw.add(\"The bins go out tonight\", {key = \"bins\", hours = 12})\nbtw.add(\"Rain from 4 pm\", {key = \"rain\", hours = 6, open = true})   -- tapping it opens this automation\nbtw.remove(\"bins\")"),
         Doc.Bullets(listOf("Adding the same key again replaces what was there, and it's said again even if the old one was waved away.", "It goes by itself after its hours (24 unless you say).", "btw.list() returns everything there is to mention right now, including Autom8's own.", "Turn off the assistant's mentions in Add-ons → Assistant → Does things for you.")),
         Doc.Tip("A notification says “look now”. A by-the-way says “next time you're here”. Use it for things that can wait until you'd see them anyway.")
@@ -703,7 +702,7 @@ internal val DocTopics: List<DocTopic> = listOf(
     DocTopic("data", "Features", "Data & storage", "Remember values between runs and share them", Icons.Outlined.Storage, Accent.Data, listOf(
         p("Each run starts fresh, so ordinary variables are forgotten when it ends. To remember something, store it."),
         h("Private values"),
-        p("Belong to one automation. No extra access needed. Inspect and edit them in Data → Private values."),
+        p("Belong to one automation. No extra access needed. See and edit them in Data, under the automation's name."),
         code("""
             local runs = storage.increment("runs", 1)   -- atomic counter
             storage.set("lastSeen", time.now())
@@ -712,7 +711,7 @@ internal val DocTopics: List<DocTopic> = listOf(
             log.info(storage.keys())
         """),
         h("Shared values"),
-        p("Created in Data → Shared values with a name and type (text, number, true/false, list or object). Any automation with **Shared data** access can read and update them, and their type is enforced. Updating one fires the **Shared data changes** trigger for other automations."),
+        p("Created in Data with a name and type (text, number, true/false, list or object). Any automation with **Shared data** access can read and update them, and their type is enforced. Updating one fires the **Shared data changes** trigger for other automations."),
         code("""
             local count = data.get(data.keys.Counter)
             data.increment(data.keys.Counter, 1)
@@ -876,7 +875,7 @@ internal val DocTopics: List<DocTopic> = listOf(
             log.info("AI replied: " .. reply.text)
         """),
         p("Result fields: `text` (the AI's reply), `incoming` and `sender` (the message it answered), `requested` (the reply was handed to the messaging app), `model`. `message` is optional and defaults to the message that triggered the run. Tapping **Run** has no incoming message, so test replies by sending a real message, or use `ai.chat` to try the model on its own."),
-        p("Memory is kept per conversation, either private to the automation or shared (needs Shared data access). View or clear it in Data → Conversation memory."),
+        p("Memory is kept per conversation, either private to the automation or shared (needs Shared data access). A script clears one with `memory.clear`."),
         tip("**ai.profiles.GeminiApp** uses the Gemini app on your phone (your Google account, no API costs): Autom8 types into a temporary chat on the hidden screen and reads the answer. About 10 seconds per answer; needs Screen control and Shizuku. Choose it for the assistant in Settings → Assistant, or at the top of Autom8 Chat."),
         tip("Rate limited or out of quota? The request is answered on the phone instead (Gemini Nano, which can also see pictures, or your best downloaded model), so automations keep running. The result then has `fellBack = true` and `fallbackFrom`. Turn it off in Settings → AI models."),
         h("AI builder"),

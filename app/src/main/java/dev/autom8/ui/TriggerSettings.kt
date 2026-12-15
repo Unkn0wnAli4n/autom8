@@ -54,7 +54,7 @@ import dev.autom8.runtime.TriggerOptions
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(str("every", "15"), { o["every"] = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.width(110.dp), label = { Text("Every") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                         SingleChoiceSegmentedButtonRow(Modifier.weight(1f).align(androidx.compose.ui.Alignment.CenterVertically)) {
-                            listOf("minutes", "hours", "days").forEachIndexed { i, u -> SegmentedButton(str("unit", "minutes") == u, { o["unit"] = u }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(u.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall) } }
+                            listOf("minutes", "hours", "days").forEachIndexed { i, u -> SegmentedButton(str("unit", "minutes") == u, { o["unit"] = u }, segShape(i, 3)) { Text(u.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.labelSmall) } }
                         }
                     }
                     Text("Runs while the background engine is on. Android may delay a run by a few minutes when the phone is idle; the shortest interval is 1 minute.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 package dev.autom8.ui
 
+import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,10 +28,12 @@ import dev.autom8.data.*
 import kotlinx.coroutines.*
 
 private data class Destination(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
-private const val ADDONS_TAB = 3
+private const val LIBRARY_TAB = 2
+private const val ADDONS_TAB = 4
 private val destinations = listOf(
     Destination("Automations", Icons.Outlined.AccountTree, Icons.Filled.AccountTree),
     Destination("Activity", Icons.Outlined.History, Icons.Filled.History),
+    Destination("Library", Icons.Outlined.LocalLibrary, Icons.Outlined.LocalLibrary),
     Destination("Data", Icons.Outlined.Storage, Icons.Filled.Storage),
     Destination("Add-ons", Icons.Outlined.Extension, Icons.Filled.Extension),
 )
@@ -56,6 +59,9 @@ internal sealed interface Overlay {
         var revision by remember { mutableIntStateOf(0) }
         val scope = rememberCoroutineScope()
         val snack = remember { SnackbarHostState() }
+        // "" asks for the Library tab, from a link or after something was removed.
+        if (dev.autom8.system.Library.open.value == "") LaunchedEffect(Unit) { settings = null; docs = null; editing = null; page = LIBRARY_TAB; dev.autom8.system.Library.open.value = null }
+        LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.system.Library.check(app) } } }
         LaunchedEffect(message) { message?.let { snack.showSnackbar(it); message = null } }
         LaunchedEffect(Unit) { while (true) { delay(1000); revision++ } }
         val flows = remember(revision) { app.db.automations() }
@@ -84,25 +90,32 @@ internal sealed interface Overlay {
                 }
                 else -> { BackHandler(page != 0) { page = 0 }; Scaffold(
                     topBar = {
-                        TopAppBar(
-                            title = { Text(destinations[page].label, fontWeight = FontWeight.SemiBold) },
+                        Column { TopAppBar(
+                            title = { Text(destinations[page].label, style = MaterialTheme.typography.titleLarge) },
                             actions = {
                                 IconButton(onClick = { openDocs(null) }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Docs") }
                                 IconButton(onClick = { settings = "" }) { Icon(Icons.Outlined.Settings, "Settings") }
+                                ProfileButton(app)
                             },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
-                        )
+                        ); HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
                     },
                     bottomBar = {
-                        NavigationBar {
+                        Column { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                             destinations.forEachIndexed { i, d ->
-                                NavigationBarItem(page == i, { page = i }, icon = { Icon(if (page == i) d.selectedIcon else d.icon, d.label) }, label = { Text(d.label, style = MaterialTheme.typography.labelSmall) })
+                                NavigationBarItem(page == i, { page = i }, icon = { BadgedBox(badge = { if (i == LIBRARY_TAB && dev.autom8.system.Library.updates.value.isNotEmpty()) Badge { Text("${dev.autom8.system.Library.updates.value.size}") } }) { Icon(if (page == i) d.selectedIcon else d.icon, d.label) } },
+                                    label = { Text(d.label, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified), fontWeight = if (page == i) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false) },
+                                    colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
                             }
-                        }
+                        } }
                     },
                     floatingActionButton = {
                         androidx.compose.animation.AnimatedVisibility(page == 0, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
-                            ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.pressScale())
+                            ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.pressScale(), shape = Square)
+                        }
+                        androidx.compose.animation.AnimatedVisibility(page == ADDONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
+                            ExtendedFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, icon = { Icon(Icons.Outlined.FileOpen, null) }, text = { Text("Import") }, modifier = Modifier.pressScale(), shape = Square)
                         }
                     },
                     snackbarHost = { SnackbarHost(snack) },
@@ -117,14 +130,15 @@ internal sealed interface Overlay {
                         1 -> Column(m) {
                             var insights by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-                                SegmentedButton(!insights, { insights = false }, SegmentedButtonDefaults.itemShape(0, 2), icon = { Icon(Icons.Outlined.History, null, Modifier.size(18.dp)) }) { Text("Runs") }
-                                SegmentedButton(insights, { insights = true }, SegmentedButtonDefaults.itemShape(1, 2), icon = { Icon(Icons.Outlined.Insights, null, Modifier.size(18.dp)) }) { Text("Insights") }
+                                SegmentedButton(!insights, { insights = false }, segShape(0, 2), icon = { Icon(Icons.Outlined.History, null, Modifier.size(18.dp)) }) { Text("Runs") }
+                                SegmentedButton(insights, { insights = true }, segShape(1, 2), icon = { Icon(Icons.Outlined.Insights, null, Modifier.size(18.dp)) }) { Text("Insights") }
                             }
                             if (insights) InsightsScreen(Modifier, app, flows, revision, onOpenAutomation = { editing = it.id })
                             else ActivityScreen(Modifier, app, runs, flows, onChanged = { revision++ }, onOpenAutomation = { editing = it })
                         }
-                        2 -> DataScreen(m, app, onChanged = { revision++ }, onMessage = { message = it })
-                        3 -> AddonsScreen(m, app, onMessage = { message = it })
+                        2 -> LibraryTab(m, app)
+                        3 -> DataScreen(m, app, onChanged = { revision++ }, onMessage = { message = it })
+                        4 -> AddonsScreen(m, app, onMessage = { message = it })
                     }
                     }
                 } }
@@ -139,8 +153,10 @@ internal sealed interface Overlay {
         // An add-on's page, when one is open, covers the app.
         Surface(color = MaterialTheme.colorScheme.background) { AddonPageHost(app) { message = it } }
         dev.autom8.system.InAppInputHost()
-        // A file opened with Autom8 from Files, a browser or a chat: ask, then add it.
-        dev.autom8.MainActivity.opened.value?.let { uri -> OpenedFileDialog(app, uri) { text, addon, one -> dev.autom8.MainActivity.opened.value = null; text?.let { message = it }; if (addon) { settings = null; docs = null; editing = null; page = ADDONS_TAB }; one?.let { settings = null; docs = null; editing = it }; revision++ } }
+        // The shared library (browse, sign in, share), over everything while it is open.
+        LibraryHost(app) { message = it }
+        // A file opened with Autom8 from Files, a browser, a chat or the library: ask, then add it.
+        dev.autom8.MainActivity.opened.value?.let { uri -> OpenedFileDialog(app, uri) { text, addon, one -> dev.autom8.system.Library.arrived(app, uri, addon || one != null || (text != null && !text.contains("couldn't") && !text.contains("isn't"))); dev.autom8.MainActivity.opened.value = dev.autom8.system.Library.next()?.let { android.net.Uri.fromFile(it) }; if (addon || one != null) dev.autom8.system.Library.open.value = null; text?.let { message = it }; if (addon) { settings = null; docs = null; editing = null; page = ADDONS_TAB }; one?.let { settings = null; docs = null; editing = it }; revision++ } }
         if (aiBuilder) AiBuilderDialog(app, { aiBuilder = false }) { aiBuilder = false; editing = it.id }
         if (creating) CreateAutomationSheet(app,
             onDismiss = { creating = false },
@@ -160,6 +176,7 @@ internal sealed interface Overlay {
             ActionCard("New module", "Shared functions other automations load with require(\"Name\").", Icons.Outlined.Extension, Accent.Lua) { val a = Automation(name = "MyModule", trigger = dev.autom8.runtime.Modules.TRIGGER, source = dev.autom8.runtime.Modules.STARTER.replace("NAME", "MyModule")); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
             ActionCard("Describe it to AI", "Get a paused draft you can review first.", Icons.Outlined.AutoAwesome, Accent.Ai, onAi)
             ActionCard("Import a file", "Open an exported automation, a pack of several, or an add-on.", Icons.Outlined.FileOpen, Accent.Data, onImport)
+            ActionCard("Browse the library", "Automations and add-ons other people have shared.", Icons.Outlined.LocalLibrary, Accent.Data) { onDismiss(); dev.autom8.system.Library.open.value = "" }
             SectionHeader("Templates")
             Templates.all.forEach { t -> ActionCard(t.title, t.description, if (t.lua) Icons.Outlined.SmartToy else triggerInfo(t.trigger).icon, if (t.lua) Accent.Ai else Accent.Trigger) { val a = t.create(app); app.db.save(a); if (t.lua) app.db.set("settings", "editorMode.${a.id}", "lua"); if (t.triggerOptions.isNotEmpty()) dev.autom8.runtime.TriggerOptions.set(app, a.id, t.triggerOptions); onCreated(a) } }
             Spacer(Modifier.height(24.dp))

@@ -30,8 +30,8 @@ internal fun conditionIcon(type: String): ImageVector = when (type) {
         if (set.list.size > 1) Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Run if", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             SingleChoiceSegmentedButtonRow {
-                SegmentedButton(set.mode == "all", { save(set.copy(mode = "all")) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("All match") }
-                SegmentedButton(set.mode == "any", { save(set.copy(mode = "any")) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Any matches") }
+                SegmentedButton(set.mode == "all", { save(set.copy(mode = "all")) }, segShape(0, 2)) { Text("All match") }
+                SegmentedButton(set.mode == "any", { save(set.copy(mode = "any")) }, segShape(1, 2)) { Text("Any matches") }
             }
         }
         set.list.forEachIndexed { i, c ->

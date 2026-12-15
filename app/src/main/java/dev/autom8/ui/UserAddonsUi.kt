@@ -58,7 +58,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
         if (on && needs(app, a).isNotEmpty()) { turningOn = a; return }
         app.refreshRegistry(); UserAddons.setOn(app, a, on) { grantsFor(app, it) }; tick++; addonChanges.intValue++
     }
-    SectionHeader("Installed", action = "Import", onAction = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) })
+    SectionHeader("Installed")
     var removing by remember { mutableStateOf<Any?>(null) }
     // One list: what came with the app and what was installed, the ones switched on first.
     val rows: List<Any> = remember(addons, builtIn) {
@@ -77,7 +77,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
                         row.below?.invoke()
                     }
                     is UserAddon -> ListRow(row.name, (if (UserAddons.library(app.db, row) == null) "Its code was deleted" else if (row.on) row.description.ifBlank { "On" } else "Off" + if (row.description.isBlank()) "" else " · ${row.description}").take(90),
-                        Icons.Outlined.Extension, if (row.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { open = row.id }, trailing = { Switch(row.on, { switch(row, it) }) }, onLongClick = { removing = row })
+                        icon(row.icon), if (row.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { open = row.id }, trailing = { Switch(row.on, { switch(row, it) }) }, onLongClick = { removing = row })
                 }
             }
         }
@@ -118,7 +118,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBadge(Icons.Outlined.Extension, if (a.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, 44); Spacer(Modifier.width(14.dp))
+                IconBadge(icon(a.icon), if (a.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, 44); Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(a.name, style = MaterialTheme.typography.titleLarge)
                     Text(listOfNotNull("v${a.version}", a.author.takeIf { it.isNotBlank() }?.let { "by $it" }).joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -137,7 +137,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
             // Grouped under their headings, each group on its own card.
             a.settings.groupBy { it.group }.forEach { (group, list) ->
                 if (group.isNotBlank()) Text(group, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp))
-                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(top = if (group.isBlank()) 6.dp else 0.dp)) {
+                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(top = if (group.isBlank()) 6.dp else 0.dp)) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         list.forEachIndexed { i, s -> key(a.id, s.key) {
                             if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
@@ -172,6 +172,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
 
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = { save.launch(UserAddons.fileName(a)) }, enabled = lib != null) { Icon(Icons.Outlined.IosShare, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Export") }
+                OutlinedButton(enabled = lib != null, onClick = { runCatching { val out = java.io.ByteArrayOutputStream(); UserAddons.write(app, a, out, dev.autom8.BuildConfig.VERSION_NAME); dev.autom8.system.Library.sharing.value = dev.autom8.system.Library.Share(a.name, a.description, out.toByteArray(), true); onDismiss() }.onFailure { onMessage(it.message ?: "That add-on can't be shared") } }) { Text("Share") }
                 OutlinedButton(onClick = { deleting = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
             }
             Text("The exported file holds the code, what it does by itself, the settings list and copies of its assets. It never holds access grants, API keys, stored data or what you set.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
@@ -185,7 +186,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
 /** Asked before any file is added, whether it was picked in the app or opened with Autom8 from another app: says what it is and what the risk is. */
 @Composable internal fun OpenedFileDialog(app: Autom8App, uri: android.net.Uri, onDone: (message: String?, addon: Boolean, opened: String?) -> Unit) {
     val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
+    var busy by remember(uri) { mutableStateOf(false) }
     val peek by produceState<Result<UserAddons.Peek>?>(null, uri) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.peek { app.contentResolver.openInputStream(uri) ?: error("That file couldn't be opened") } } } }
     val p = peek ?: return
     val info = p.getOrNull()

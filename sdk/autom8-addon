@@ -26,7 +26,7 @@ contacts context data device devices discord earbuds email endpoints errors even
 render runtime schedule screentime secrets sensors shizuku sms steps storage stt system time triggers tts ui usage vpn watch
 webhook whatsapp""".split())
 MAX_LUA, MAX_ASSET, MAX_TOTAL = 200_000, 20_000_000, 60_000_000
-KNOWN = {"format", "schema", "requires", "id", "name", "version", "author", "description", "access", "settings", "scripts", "contributes", "pages", "listens", "assets"}
+KNOWN = {"format", "schema", "requires", "id", "name", "version", "author", "description", "icon", "access", "settings", "scripts", "contributes", "pages", "listens", "assets"}
 
 
 def load(folder):

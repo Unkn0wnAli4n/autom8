@@ -85,14 +85,14 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
     LazyVerticalGrid(GridCells.Adaptive(150.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (assets.size < 4) Callout("Import sounds, images, text, video and documents; they are linked where they are in phone storage, not copied. Then use them in automations as assets.Name: play sounds, show pictures, clone voices, give AI a persona, share files and more.")
+                if (assets.size < 4) Callout("Imported files stay where they are in phone storage. Automations use them as assets.Name.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilledTonalButton(onClick = { import.launch(arrayOf("*/*")) }, enabled = !busy) { if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(6.dp)); Text("Import files") }
                     OutlinedButton(onClick = { cloning = Asset("", "", "audio", "", 0, "", 0) }) { Icon(Icons.Outlined.RecordVoiceOver, null); Spacer(Modifier.width(6.dp)); Text("Clone a voice") }
                     Spacer(Modifier.weight(1f))
                     if (assets.size > 1) AssetSort(sort) { sort = it; app.db.set("settings", "assets.sort", it) }
                 }
-                if (assets.size >= 6) OutlinedTextField(query, { query = it }, placeholder = { Text("Search assets") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth(),
+                if (assets.size >= 6) OutlinedTextField(query, { query = it }, placeholder = { Text("Search assets") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(3.dp), modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } })
                 if (kinds.size > 2) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { (k, l) -> FilterChip(kind == k, { kind = k }, label = { Text(l) }) } }
                 // Only offered while it would help: a pile of loose files of more than one kind.

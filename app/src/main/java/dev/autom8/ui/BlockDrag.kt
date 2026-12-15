@@ -42,7 +42,7 @@ internal val SnapBlockShape=GenericShape {size,_->
     val active=host.id!=null;val chosen=host.target==slot
     DisposableEffect(key) {onDispose {host.zones.remove(key)}}
     Box(Modifier.fillMaxWidth().height(if(active)24.dp else 8.dp).testTag("snap_$key").onGloballyPositioned {host.zones[key]=slot to it.boundsInRoot()},contentAlignment=Alignment.Center) {
-        if(active)Box(Modifier.fillMaxWidth().height(if(chosen)8.dp else 2.dp).background(if(chosen)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(6.dp)))
+        if(active)Box(Modifier.fillMaxWidth().height(if(chosen)8.dp else 2.dp).background(if(chosen)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(3.dp)))
     }
 }
 @Composable internal fun DragHandle(block:Block) {

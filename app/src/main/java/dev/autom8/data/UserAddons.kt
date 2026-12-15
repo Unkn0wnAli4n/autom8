@@ -27,11 +27,13 @@ data class UserAddon(val id: String, val name: String, val version: String = "1.
                      /** Access it asks for on top of what its code visibly uses (for add-ons that decide at run time what to call). */ val access: Set<String> = emptySet(),
                      /** The add-on level it asked for. */ val level: Int = 1,
                      /** Other add-ons it can't work without (their ids). */ val requires: List<String> = emptyList(),
-                     /** Events from other add-ons it wants to hear, each handed to one of its functions. */ val listens: List<Listen> = emptyList()) {
+                     /** Events from other add-ons it wants to hear, each handed to one of its functions. */ val listens: List<Listen> = emptyList(),
+                     /** The icon it is shown with in the add-on list: one of the page icon names, blank for the plain one. */ val icon: String = "") {
     fun toMap(): Map<String, Any?> = mapOf("id" to id, "name" to name, "version" to version, "author" to author, "description" to description, "library" to library, "automations" to automations, "assets" to assets, "imported" to imported,
-        "on" to on, "settings" to settings.map { it.toMap() }, "contributes" to contributes.map { it.toMap() }, "pages" to pages.map { it.toMap() }, "access" to access.toList(), "level" to level, "requires" to requires, "listens" to listens.map { it.toMap() })
+        "on" to on, "settings" to settings.map { it.toMap() }, "contributes" to contributes.map { it.toMap() }, "pages" to pages.map { it.toMap() }, "access" to access.toList(), "level" to level, "requires" to requires, "listens" to listens.map { it.toMap() }, "icon" to icon)
     companion object {
-        fun from(m: Map<*, *>) = UserAddon(m["id"].toString(), m["name"].toString(), m["version"]?.toString() ?: "1.0", m["author"]?.toString().orEmpty(), m["description"]?.toString().orEmpty(), m["library"]?.toString().orEmpty(),
+        fun from(m: Map<*, *>) = read(m).copy(icon = (m["icon"] as? String).orEmpty().take(24))
+        private fun read(m: Map<*, *>) = UserAddon(m["id"].toString(), m["name"].toString(), m["version"]?.toString() ?: "1.0", m["author"]?.toString().orEmpty(), m["description"]?.toString().orEmpty(), m["library"]?.toString().orEmpty(),
             (m["automations"] as? List<*>).orEmpty().map { it.toString() }, (m["assets"] as? List<*>).orEmpty().map { it.toString() }, m["imported"] == true, m["on"] == true,
             (m["settings"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { s -> AddonSetting.from(s) } },
             (m["contributes"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { c -> Contribution.from(c) } },
@@ -148,7 +150,7 @@ object UserAddons {
     /** The add-on a library belongs to, if this automation is one. */
     fun owning(db: Database, automationId: String): UserAddon? = all(db).firstOrNull { it.library == automationId }
 
-    /** "Camera ring" → "camera_ring". */
+    /** "My add-on" → "my_add_on". */
     fun idFor(name: String): String = name.trim().lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').let { if (it.isEmpty() || !it[0].isLetter()) "x$it" else it }.take(24).trimEnd('_')
 
     /** Why [id] can't be used as an add-on's name in scripts, or null when it can. */
@@ -366,7 +368,7 @@ object UserAddons {
                 val file = "assets/%02d-%s".format(i + 1, asset.fileName.replace(Regex("[^A-Za-z0-9._-]+"), "_").takeLast(80)); blobs += file to app.assets.bytes(asset)
                 assets.put(JSONObject().put("file", file).put("name", asset.name).put("mime", asset.mime).put("folder", asset.folder).put("description", asset.description))
             }
-            entry("addon.json", JSONObject().put("format", "autom8-addon").put("schema", SCHEMA).put("id", a.id).put("name", a.name).put("version", a.version).put("author", a.author).put("description", a.description)
+            entry("addon.json", JSONObject().put("format", "autom8-addon").put("schema", SCHEMA).put("id", a.id).put("name", a.name).put("version", a.version).put("author", a.author).put("description", a.description).put("icon", a.icon)
                 .put("settings", JSONArray(a.settings.map { JSONObject(it.toMap()) })).put("scripts", scripts).put("contributes", JSONArray(a.contributes.map { JSONObject(it.toMap()) })).put("pages", JSONArray(a.pages.map { JSONObject(it.toMap()) })).put("access", JSONArray(a.access.toList())).put("listens", JSONArray(a.listens.map { JSONObject(it.toMap()) })).put("requires", JSONObject().put("api", a.level).put("addons", JSONArray(a.requires))).put("assets", assets)
                 .put("app", appVersion).toString(2).toByteArray())
             entry("main.lua", lib.source.toByteArray())
@@ -389,7 +391,7 @@ object UserAddons {
                 val places = m.optJSONArray("contributes")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("place") } }.orEmpty().distinct().mapNotNull { when (it) { Places.INSIGHTS -> "Insights"; Places.HOME -> "the Automations screen"; else -> null } }
                 return Peek(true, name, listOfNotNull("Version ${m.optString("version", "1.0").take(20)}" + m.optString("author").take(80).let { if (it.isBlank()) "" else ", by $it" }, m.optString("description").take(400).ifBlank { null },
                     if (places.isNotEmpty()) "Adds to: ${places.joinToString()}." else null,
-                    m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).ifBlank { null } } }?.takeIf { it.isNotEmpty() }?.let { "Works with other add-ons it needs: ${it.joinToString()}." }).joinToString("\n\n"))
+                    m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).ifBlank { null } } }?.takeIf { it.isNotEmpty() }?.let { "Requires: ${it.joinToString()}." }).joinToString("\n\n"))
             }
             require(packed > 0) { "That zip has no automations or add-on in it" }
             return Peek(false, "$packed automation${if (packed == 1) "" else "s"}", "")
@@ -481,7 +483,8 @@ object UserAddons {
             contributes = maps("contributes").mapNotNull { Contribution.from(it) }.distinct(), pages = maps("pages").mapNotNull { AddonPage.from(it) }.distinctBy { it.id },
             requires = m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).takeIf { it.matches(ID) && it != id } } }.orEmpty().distinct(),
             listens = maps("listens").mapNotNull { Listen.from(it) }.distinct().take(40), level = needs,
-            access = m.optJSONArray("access")?.let { arr -> (0 until minOf(arr.length(), 40)).map { arr.optString(it) } }.orEmpty().filter { it.matches(Regex("[A-Za-z]{2,40}")) }.toSet())
+            access = m.optJSONArray("access")?.let { arr -> (0 until minOf(arr.length(), 40)).map { arr.optString(it) } }.orEmpty().filter { it.matches(Regex("[A-Za-z]{2,40}")) }.toSet(),
+            icon = m.optString("icon").take(24))
         save(db, addon); app.refreshRegistry()
         return Installed(addon, existing != null, scripts.size, assets.size, problems)
     }

@@ -1,0 +1,228 @@
+package dev.autom8.system
+
+import android.content.Context
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import dev.autom8.autom8
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/**
+ * The shared library at autom8-app.xyz: automations and add-ons people have shared. Browsing needs no account;
+ * installing, sharing, reviewing and reporting need one. The site gives this phone a token of its own when someone
+ * signs in (kept encrypted with the other secrets); the password itself is never kept. Once something from the library
+ * is on the phone the app asks the site, at most twice a day, whether a newer version exists; otherwise it only talks
+ * to the site while the library is open.
+ *
+ * Every call blocks on the network: use them off the main thread.
+ */
+object Library {
+    const val SITE = "https://autom8-app.xyz"
+    private const val API = "$SITE/api/v1"
+    private const val TOKEN = "library.token"
+
+    /** What the library is showing over the app: null for nothing, "" to bring up the Library tab, "@name" for a person, otherwise the id of one item. */
+    val open = mutableStateOf<String?>(null)
+    /** Something of the person's own waiting to be shared: the screen asks for a title and sends it. */
+    val sharing = mutableStateOf<Share?>(null)
+    /** True while the sign-in or account settings screen is showing. */
+    val account = mutableStateOf(false)
+    /** Goes up whenever the signed-in account changes, so screens look again. */
+    val changed = mutableIntStateOf(0)
+
+    class Share(val name: String, val description: String, val bytes: ByteArray, val addon: Boolean)
+    class Warning(val level: String, val text: String)
+    /** Something an item can't work without. [available] is false when it isn't in the library; then [id] is empty. */
+    class Dep(val id: String, val name: String, val kind: String, val author: String, val version: String, val addonId: String, val available: Boolean)
+    class Version(val n: Int, val version: String, val notes: String, val size: Long, val created: Long)
+    class Review(val user: String, val avatar: String, val rating: Int, val text: String, val created: Long, val mine: Boolean, val canRemove: Boolean)
+    class Reviews(val reviews: List<Review>, val total: Int, val page: Int, val pages: Int)
+    class Item(val id: String, val kind: String, val name: String, val description: String, val version: String, val count: Int, val size: Long, val created: Long, val updated: Long,
+               val downloads: Int, val author: String, val fileName: String, val url: String, val private: Boolean, val rating: Double?, val ratings: Int, val risk: Int, val versions: Int,
+               val sources: List<Triple<String, String, Boolean>> = emptyList(), val access: List<String> = emptyList(), val triggers: List<String> = emptyList(),
+               val uses: List<String> = emptyList(), val warnings: List<Warning> = emptyList(), val history: List<Version> = emptyList(), val myReview: Pair<Int, String>? = null,
+               val mine: Boolean = false, val canRemove: Boolean = false, val addonId: String = "", val requires: List<Dep> = emptyList(), val usedBy: List<Pair<String, String>> = emptyList(), val latest: Int = 0)
+    class Page(val items: List<Item>, val total: Int, val page: Int, val pages: Int)
+    class Mine(val username: String, val avatar: String, val role: String, val email: String, val emailVerified: Boolean, val bio: String, val items: List<Item>, val bytes: Long, val maxBytes: Long, val maxItems: Int)
+    class Person(val username: String, val avatar: String, val joined: Long, val bio: String, val role: String, val items: List<Item>, val downloads: Int)
+    class Config(val google: Boolean, val terms: String, val privacy: String, val maxFile: Long)
+    /** What the site said was wrong, in its own words. [pending] is the username still waiting for its emailed code. */
+    class Refused(message: String, val code: Int, val pending: String? = null) : Exception(message)
+
+    fun username(c: Context): String? = (c.autom8.db.get("settings", "library.user") as? String)?.takeIf { it.isNotBlank() && token(c) != null }
+    private fun token(c: Context): String? = runCatching { c.autom8.secrets.getOrNull(TOKEN) }.getOrNull()
+    /** The signed-in account's profile picture, as an address on the site, or "". */
+    fun avatar(c: Context): String = (c.autom8.db.get("settings", "library.avatar") as? String).orEmpty()
+    private fun keepAvatar(c: Context, url: String) { if (url != avatar(c)) { c.autom8.db.set("settings", "library.avatar", url); changed.intValue++ } }
+    private fun signedIn(c: Context, o: JSONObject): JSONObject { c.autom8.secrets.put(TOKEN, o.getString("token")); c.autom8.db.set("settings", "library.user", o.getString("username")); c.autom8.db.set("settings", "library.avatar", o.optString("avatar")); changed.intValue++; return o }
+    private fun forget(c: Context) { runCatching { c.autom8.secrets.delete(TOKEN) }; c.autom8.db.removeValue("settings", "library.user"); c.autom8.db.removeValue("settings", "library.avatar"); changed.intValue++ }
+
+    private val pictures = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    /** A profile picture from the site, kept in memory while the app runs. */
+    fun picture(url: String): ByteArray? {
+        if (!url.startsWith("$SITE/")) return null
+        pictures[url]?.let { return it }
+        return runCatching { val conn = URL(url).openConnection() as HttpURLConnection
+            try { conn.connectTimeout = 8_000; conn.readTimeout = 12_000; conn.instanceFollowRedirects = false; conn.setRequestProperty("User-Agent", "Autom8-app")
+                if (conn.responseCode == 200) conn.inputStream.use { it.readBounded(600_000) } else null } finally { conn.disconnect() }
+        }.getOrNull()?.also { if (pictures.size > 80) pictures.clear(); pictures[url] = it }
+    }
+    fun setAvatar(c: Context, image: ByteArray) { keepAvatar(c, obj(c, "POST", "/me/avatar", body = image).optString("avatar")) }
+    fun removeAvatar(c: Context) { call(c, "DELETE", "/me/avatar"); keepAvatar(c, "") }
+
+    private fun call(c: Context, method: String, path: String, json: JSONObject? = null, body: ByteArray? = null, raw: Boolean = false): ByteArray {
+        val conn = URL(API + path).openConnection() as HttpURLConnection
+        try {
+            conn.requestMethod = method; conn.connectTimeout = 12_000; conn.readTimeout = 30_000; conn.instanceFollowRedirects = false
+            conn.setRequestProperty("Accept", "application/json"); conn.setRequestProperty("User-Agent", "Autom8-app")
+            token(c)?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+            val send = json?.toString()?.toByteArray() ?: body
+            if (send != null) { conn.doOutput = true; conn.setRequestProperty("Content-Type", if (json != null) "application/json" else "application/octet-stream"); conn.setFixedLengthStreamingMode(send.size); conn.outputStream.use { it.write(send) } }
+            val code = conn.responseCode
+            val bytes = (if (code in 200..299) conn.inputStream else conn.errorStream)?.use { it.readBounded(if (raw) 4_000_000 else 1_500_000) } ?: ByteArray(0)
+            if (code !in 200..299) {
+                val o = runCatching { JSONObject(String(bytes)) }.getOrNull()
+                // A token the site no longer knows (signed out elsewhere, account deleted): this phone is signed out too.
+                if (code == 401 && token(c) != null && !path.startsWith("/login")) forget(c)
+                throw Refused(o?.optString("error").orEmpty().ifBlank { "The library answered with an error ($code)." }, code, o?.takeIf { it.optBoolean("pending") }?.optString("username")?.takeIf { it.isNotBlank() })
+            }
+            return bytes
+        } catch (e: Refused) { throw e
+        } catch (e: java.io.IOException) { throw Refused("The library can't be reached right now.", 0)
+        } finally { conn.disconnect() }
+    }
+    private fun java.io.InputStream.readBounded(max: Int): ByteArray { val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(16_384)
+        while (true) { val n = read(buf); if (n < 0) break; out.write(buf, 0, n); if (out.size() > max) throw java.io.IOException("too large") }; return out.toByteArray() }
+    private fun obj(c: Context, method: String, path: String, json: JSONObject? = null, body: ByteArray? = null) = JSONObject(String(call(c, method, path, json, body)))
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
+    private fun <T> list(a: JSONArray?, f: (JSONObject) -> T): List<T> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it)?.let(f) }
+    private fun item(o: JSONObject) = Item(o.optString("id"), o.optString("kind"), o.optString("name"), o.optString("description"), o.optString("version"), o.optInt("count", 1), o.optLong("size"),
+        o.optLong("created") * 1000, o.optLong("updated", o.optLong("created")) * 1000, o.optInt("downloads"), o.optString("author"), o.optString("filename"), o.optString("url"),
+        o.optString("visibility") == "private", if (o.isNull("rating")) null else o.optDouble("rating").takeIf { !it.isNaN() }, o.optInt("ratings"), o.optInt("risk"), o.optInt("versions", 1),
+        list(o.optJSONArray("sources")) { s -> Triple(s.optString("name"), s.optString("text"), s.optBoolean("cut")) },
+        strings(o.optJSONArray("access")), strings(o.optJSONArray("triggers")), strings(o.optJSONArray("uses")),
+        list(o.optJSONArray("warnings")) { w -> Warning(w.optString("level"), w.optString("text")) },
+        list(o.optJSONArray("history")) { v -> Version(v.optInt("n"), v.optString("version"), v.optString("notes"), v.optLong("size"), v.optLong("created") * 1000) },
+        o.optJSONObject("myReview")?.let { it.optInt("rating") to it.optString("text") }, o.optBoolean("mine"), o.optBoolean("canRemove"), o.optString("addonId"),
+        list(o.optJSONArray("requires")) { d -> Dep(d.optString("id"), d.optString("name"), d.optString("kind"), d.optString("author"), d.optString("version"), d.optString("addonId"), d.optBoolean("available") && d.optString("id").isNotBlank()) },
+        list(o.optJSONArray("usedBy")) { d -> d.optString("id") to d.optString("name") },
+        o.optInt("latest", o.optJSONArray("history")?.optJSONObject(0)?.optInt("n") ?: 0))
+
+    fun config(c: Context): Config = obj(c, "GET", "/config").let { Config(it.optBoolean("google"), it.optString("terms", "$SITE/terms"), it.optString("privacy", "$SITE/privacy"), it.optLong("maxFile", 2_097_152)) }
+
+    // ------------------------------------------------------------ The account
+
+    /** Makes the account, not yet usable: a code goes to [email] and [verify] finishes it. Returns the address as the site shows it. */
+    fun signUp(c: Context, username: String, email: String, password: String, accepted: Boolean): String =
+        obj(c, "POST", "/signup", JSONObject().put("username", username.trim()).put("email", email.trim()).put("password", password).put("accept", accepted)).optString("email", email.trim())
+    fun verify(c: Context, username: String, code: String) { signedIn(c, obj(c, "POST", "/verify", JSONObject().put("username", username.trim()).put("code", code.trim()))) }
+    fun resend(c: Context, username: String) { call(c, "POST", "/resend", JSONObject().put("username", username.trim())) }
+    /** Signs in with a username or an email address. True when the account still has no email address on it. */
+    fun signIn(c: Context, name: String, password: String): Boolean = signedIn(c, obj(c, "POST", "/login", JSONObject().put("username", name.trim()).put("password", password))).optBoolean("needsEmail")
+    fun forgot(c: Context, email: String) { call(c, "POST", "/forgot", JSONObject().put("email", email.trim())) }
+    fun reset(c: Context, email: String, code: String, password: String) { call(c, "POST", "/reset", JSONObject().put("email", email.trim()).put("code", code.trim()).put("password", password)) }
+    /** Puts an email address on the account (or changes it): a code goes there and [confirmEmail] finishes it. */
+    fun setEmail(c: Context, email: String, password: String): String = obj(c, "POST", "/email", JSONObject().put("email", email.trim()).put("password", password)).optString("email", email.trim())
+    fun confirmEmail(c: Context, code: String) { call(c, "POST", "/email/verify", JSONObject().put("code", code.trim())); changed.intValue++ }
+    /** Changing the password signs every device out; the site hands this one a new token straight away. */
+    fun setPassword(c: Context, current: String, password: String) { obj(c, "POST", "/password", JSONObject().put("current", current).put("password", password)).optString("token").takeIf { it.isNotBlank() }?.let { c.autom8.secrets.put(TOKEN, it) } }
+    fun setBio(c: Context, bio: String) { call(c, "POST", "/me", JSONObject().put("bio", bio.take(300))) }
+    /** The end of signing in with Google in the browser: the site hands the app a one-time code, swapped here for a token. */
+    fun exchange(c: Context, code: String) { signedIn(c, obj(c, "POST", "/exchange", JSONObject().put("code", code))) }
+    fun signOut(c: Context) { runCatching { call(c, "POST", "/logout", JSONObject()) }; forget(c) }
+    fun deleteAccount(c: Context, confirm: String) { call(c, "DELETE", "/me", JSONObject().put("confirm", confirm)); forget(c) }
+    fun mine(c: Context): Mine = obj(c, "GET", "/me").let { o -> keepAvatar(c, o.optString("avatar")); Mine(o.optString("username"), o.optString("avatar"), o.optString("role", "user"), o.optString("email"), o.optBoolean("emailVerified"), o.optString("bio"),
+        list(o.optJSONArray("items"), ::item), o.optLong("bytes"), o.optLong("maxBytes"), o.optInt("maxItems")) }
+    fun person(c: Context, name: String): Person = obj(c, "GET", "/users/${enc(name)}").let { o -> Person(o.optString("username"), o.optString("avatar"), o.optLong("joined") * 1000, o.optString("bio"), o.optString("role", "user"), list(o.optJSONArray("items"), ::item), o.optInt("downloads")) }
+
+    // ------------------------------------------------------------ What is shared
+
+    fun items(c: Context, query: String, kind: String, sort: String, page: Int): Page = obj(c, "GET", "/items?q=${enc(query)}&kind=${enc(kind)}&sort=${enc(sort)}&page=$page").let { o ->
+        Page(list(o.optJSONArray("items"), ::item), o.optInt("total"), o.optInt("page", 1), o.optInt("pages", 1)) }
+    fun item(c: Context, id: String): Item = item(obj(c, "GET", "/items/${enc(id)}"))
+    /** The file itself (the newest version unless [version] says otherwise), saved where "Open with Autom8" can read it. */
+    fun download(c: Context, id: String, fileName: String, version: Int? = null): java.io.File {
+        val bytes = call(c, "GET", "/items/${enc(id)}/download" + (version?.let { v -> "?v=$v" } ?: ""), raw = true)
+        val dir = java.io.File(c.cacheDir, "library").apply { mkdirs() }
+        return java.io.File(dir, id.filter { it.isLetterOrDigit() }.take(12) + "-" + fileName.replace(Regex("[^A-Za-z0-9._-]+"), "_").takeLast(80).ifBlank { "item.autom8" }).apply { writeBytes(bytes) }
+    }
+    private val waiting = java.util.ArrayDeque<java.io.File>()
+    /**
+     * Fetches [it] and, first, each of [with] (what it needs). The files are then offered one after another through
+     * the usual "add this?" question: the first is returned, [next] hands out the rest.
+     */
+    fun fetch(c: Context, it: Item, version: Int? = null, with: List<Dep> = emptyList()): java.io.File {
+        java.io.File(c.cacheDir, "library").listFiles()?.forEach { f -> f.delete() }
+        arriving.clear()
+        fun note(f: java.io.File, i: Item, n: Int) = f.also { arriving[it.path] = mapOf("id" to i.id, "n" to n, "name" to i.name, "kind" to i.kind, "addonId" to i.addonId) }
+        val files = with.filter { d -> d.available }.map { d -> val full = item(c, d.id); note(download(c, full.id, full.fileName), full, full.latest) } +
+            note(download(c, it.id, it.fileName, version), it, version ?: it.latest)
+        synchronized(waiting) { waiting.clear(); waiting.addAll(files.drop(1)) }
+        return files.first()
+    }
+    fun next(): java.io.File? = synchronized(waiting) { waiting.poll() }
+
+    // ------------------------------------------------------------ What is installed, and newer versions of it
+
+    class Update(val id: String, val name: String, val kind: String, val version: String, val notes: String, val n: Int)
+    /** Newer versions of things installed from the library. */
+    val updates = mutableStateOf<List<Update>>(emptyList())
+    private const val INSTALLED = "library.installed"
+    private val arriving = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any>>()
+    private fun records(c: Context): Map<String, Map<*, *>> = (c.autom8.db.get("settings", INSTALLED) as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) -> (v as? Map<*, *>)?.let { k.toString() to it } }.toMap()
+    /** The version of [id] on this phone that came from the library, or null. */
+    fun installedVersion(c: Context, id: String): Int? = (records(c)[id]?.get("n") as? Number)?.toInt()
+    /** A file from the library was offered: [added] says whether it went in. Remembers the version so a newer one can be pointed out. */
+    fun arrived(c: Context, uri: android.net.Uri, added: Boolean) {
+        val r = uri.path?.let { arriving.remove(it) } ?: return
+        if (!added) return
+        c.autom8.db.set("settings", INSTALLED, records(c) + (r["id"].toString() to (r + ("at" to System.currentTimeMillis()))))
+        updates.value = updates.value.filter { it.id != r["id"] }; changed.intValue++
+        if (token(c) != null) Thread { runCatching { call(c, "POST", "/items/${enc(r["id"].toString())}/installed", JSONObject().put("n", r["n"])) } }.start()
+    }
+    /** Asks the site for newer versions of what is installed: at most twice a day unless [now]. */
+    fun check(c: Context, now: Boolean = false) {
+        var mine = records(c)
+        // An add-on that was removed from the phone is no longer followed.
+        mine.filter { (_, r) -> r["addonId"].toString().isNotBlank() && dev.autom8.data.UserAddons.get(c.autom8.db, r["addonId"].toString()) == null }.keys.takeIf { it.isNotEmpty() }?.let { mine = mine - it; c.autom8.db.set("settings", INSTALLED, mine) }
+        if (mine.isEmpty()) { updates.value = emptyList(); return }
+        val last = (c.autom8.db.get("settings", "library.checked") as? Number)?.toLong() ?: 0
+        if (!now && System.currentTimeMillis() - last < 12 * 3_600_000L) return
+        val o = runCatching { obj(c, "POST", "/updates", JSONObject().put("items", JSONArray(mine.map { (id, r) -> JSONObject().put("id", id).put("n", (r["n"] as? Number)?.toInt() ?: 0) }))) }.getOrNull() ?: return
+        c.autom8.db.set("settings", "library.checked", System.currentTimeMillis())
+        strings(o.optJSONArray("gone")).takeIf { it.isNotEmpty() }?.let { c.autom8.db.set("settings", INSTALLED, mine - it.toSet()) }
+        updates.value = list(o.optJSONArray("updates")) { u -> Update(u.optString("id"), u.optString("name"), u.optString("kind"), u.optString("version"), u.optString("notes"), u.optInt("n")) }
+    }
+    fun share(c: Context, s: Share, title: String, description: String, private: Boolean): Item =
+        item(obj(c, "POST", "/items?title=${enc(title.take(100))}&description=${enc(description.take(400))}&visibility=${if (private) "private" else "public"}", body = s.bytes))
+    /** Sends [s] as a new version of something already shared. */
+    fun update(c: Context, id: String, s: Share, notes: String): Item = item(obj(c, "POST", "/items/${enc(id)}/versions?notes=${enc(notes.take(400))}", body = s.bytes))
+    fun edit(c: Context, id: String, title: String? = null, description: String? = null, private: Boolean? = null): Item =
+        item(obj(c, "POST", "/items/${enc(id)}", JSONObject().apply { title?.let { put("title", it) }; description?.let { put("description", it) }; private?.let { put("visibility", if (it) "private" else "public") } }))
+    fun remove(c: Context, id: String) { call(c, "DELETE", "/items/${enc(id)}") }
+    fun removeVersion(c: Context, id: String, n: Int) { call(c, "DELETE", "/items/${enc(id)}/versions/$n") }
+    fun reportUser(c: Context, name: String, reason: String) { call(c, "POST", "/users/${enc(name)}/report", JSONObject().put("reason", reason.take(300))) }
+    fun reportReview(c: Context, id: String, user: String, reason: String) { call(c, "POST", "/items/${enc(id)}/reviews/${enc(user)}/report", JSONObject().put("reason", reason.take(300))) }
+    fun report(c: Context, id: String, reason: String) { call(c, "POST", "/items/${enc(id)}/report", JSONObject().put("reason", reason.take(300))) }
+    fun reviews(c: Context, id: String, page: Int): Reviews = obj(c, "GET", "/items/${enc(id)}/reviews?page=$page").let { o ->
+        Reviews(list(o.optJSONArray("reviews")) { r -> Review(r.optString("user"), r.optString("avatar"), r.optInt("rating"), r.optString("text"), r.optLong("updated", r.optLong("created")) * 1000, r.optBoolean("mine"), r.optBoolean("canRemove")) }, o.optInt("total"), o.optInt("page", 1), o.optInt("pages", 1)) }
+    fun review(c: Context, id: String, rating: Int, text: String) { call(c, "POST", "/items/${enc(id)}/reviews", JSONObject().put("rating", rating).put("text", text.take(1000))) }
+    /** Takes a review away: your own, or [user]'s for a moderator. */
+    fun removeReview(c: Context, id: String, user: String? = null) { call(c, "DELETE", "/items/${enc(id)}/reviews" + (user?.let { "/${enc(it)}" } ?: "")) }
+
+    /** A link into the library opened from the website or the browser: autom8://library/item/<id>, a person, or the end of a Google sign-in. */
+    fun link(c: Context, uri: android.net.Uri) {
+        if (uri.scheme != "autom8" || uri.host != "library") return
+        val parts = uri.pathSegments
+        when {
+            parts.firstOrNull() == "item" && parts.size >= 2 && parts[1].matches(Regex("[A-Za-z0-9_-]{4,40}")) -> open.value = parts[1]
+            parts.firstOrNull() == "user" && parts.size >= 2 && parts[1].matches(Regex("[A-Za-z0-9_]{3,20}")) -> open.value = "@" + parts[1]
+            parts.firstOrNull() == "auth" -> { open.value = open.value ?: ""; uri.getQueryParameter("code")?.takeIf { it.length in 20..100 }?.let { code -> Thread { runCatching { exchange(c.applicationContext, code) } }.start() } }
+            else -> open.value = ""
+        }
+    }
+}

@@ -24,166 +24,150 @@ import dev.autom8.workflow.LuaSyntax
 import kotlinx.coroutines.delay
 import java.util.UUID
 
+/** Everything automations keep: the values they store (shared ones and each automation's own) and their files. */
 @Composable internal fun DataScreen(modifier: Modifier, app: Autom8App, onChanged: () -> Unit, onMessage: (String) -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var files by rememberSaveable { mutableStateOf(false) }
     Column(modifier.fillMaxSize()) {
-        SubTabs(listOf("Shared values", "Private values", "Assets", "Conversation memory"), tab) { tab = it }
-        when (tab) {
-            0 -> SharedValues(Modifier.weight(1f), app, onChanged, onMessage)
-            1 -> PrivateValues(Modifier.weight(1f), app)
-            2 -> AssetsTab(Modifier.weight(1f), app, onMessage)
-            3 -> ConversationMemory(Modifier.weight(1f), app)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            SegmentedButton(!files, { files = false }, segShape(0, 2), icon = { Icon(Icons.Outlined.DataObject, null, Modifier.size(18.dp)) }) { Text("Values") }
+            SegmentedButton(files, { files = true }, segShape(1, 2), icon = { Icon(Icons.Outlined.FolderOpen, null, Modifier.size(18.dp)) }) { Text("Files") }
         }
+        if (files) AssetsTab(Modifier.weight(1f), app, onMessage) else Values(Modifier.weight(1f), app, onChanged, onMessage)
     }
 }
 
+private const val SHARED = "shared"
 private fun preview(v: Any?) = if (v is String) v else Json.encode(v)
+private fun typeOf(v: Any?) = when (v) { is String -> "string"; is Number -> "number"; is Boolean -> "boolean"; is List<*> -> "array"; else -> "object" }
+private fun typeLabel(type: String) = when (type) { "string" -> "Text"; "number" -> "Number"; "boolean" -> "True/false"; "array" -> "List"; else -> "Object" }
 private fun typeColor(type: String) = when (type) { "number" -> Accent.Device; "boolean" -> Accent.Logic; "object", "array" -> Accent.Variable; else -> Accent.Messages }
 
-@Composable private fun SharedValues(modifier: Modifier, app: Autom8App, onChanged: () -> Unit, onMessage: (String) -> Unit) {
-    var tick by remember { mutableIntStateOf(0) }
-    var editing by remember { mutableStateOf<DataValue?>(null) }
-    var creating by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<DataValue?>(null) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
-    val shared = remember(tick) { app.db.sharedData() }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            if (shared.isEmpty()) Callout("Shared values are available to every automation that has Shared data access. Use them for counters, settings and state that several automations share.")
-            FilledTonalButton(onClick = { creating = true }, modifier = Modifier.padding(top = 10.dp)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text("Create value") }
-        }
-        if (shared.isEmpty()) item { EmptyState(Icons.Outlined.Storage, "No shared values yet", "Create a counter, text, list or object, then use it from blocks or Lua.") }
-        items(shared, key = { it.id }) { v ->
-            var menu by remember { mutableStateOf(false) }
-            val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-            val reference = "data.get(data.keys.${v.name})"
-            Box { ActionMenu(menu, { menu = false }, listOf(
-                MenuAction("Edit", Icons.Outlined.Edit) { editing = v },
-                MenuAction("Copy Lua reference", Icons.Outlined.ContentCopy) { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Lua reference", reference)); onMessage("Reference copied") },
-                MenuAction("Copy value", Icons.Outlined.ContentPaste) { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(v.name, preview(v.value))); onMessage("Value copied") },
-                MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = v })) }
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.animateItem().fillMaxWidth().pressScale().clip(MaterialTheme.shapes.medium)
-                .combinedClickable(onClick = { editing = v }, onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true })) {
-                Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(v.name, style = MaterialTheme.typography.titleMedium)
-                            StatusPill(v.type, typeColor(v.type), Modifier.padding(top = 2.dp))
-                        }
-                        IconButton(onClick = { editing = v }) { Icon(Icons.Outlined.Edit, "Edit ${v.name}") }
-                        IconButton(onClick = { deleting = v }) { Icon(Icons.Outlined.Delete, "Delete ${v.name}") }
-                    }
-                    Text(preview(v.value), style = MaterialTheme.typography.bodyLarge, fontFamily = if (v.type == "string") null else FontFamily.Monospace, modifier = Modifier.padding(vertical = 6.dp), maxLines = 5, overflow = TextOverflow.Ellipsis)
-                    if (v.description.isNotBlank()) Text(v.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(reference, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                        Text("Updated ${relativeTime(v.updated)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        IconButton(onClick = { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Lua reference", reference)); onMessage("Reference copied") }) { Icon(Icons.Outlined.ContentCopy, "Copy reference", Modifier.size(18.dp)) }
-                    }
-                }
-            }
-        }
-    }
-    if (creating || editing != null) DataValueDialog(editing, onDismiss = { creating = false; editing = null }) { value -> app.db.saveShared(value); app.refreshRegistry(); creating = false; editing = null; tick++; onChanged() }
-    deleting?.let { v -> ConfirmDialog("Delete ${v.name}?", "Automations that use data.keys.${v.name} will report a missing reference until you update them.", "Delete", onDismiss = { deleting = null }) { app.db.deleteShared(v.id); app.refreshRegistry(); deleting = null; tick++; onChanged() } }
-}
+/** One stored value being created or changed: [scope] is [SHARED] or the id of the automation it belongs to. */
+private data class Editing(val scope: String, val key: String, val value: Any?, val shared: DataValue? = null, val isNew: Boolean = false)
+private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom8.data.Automation, Map<String, Any?>>>, val automations: List<dev.autom8.data.Automation>)
 
-@Composable private fun PrivateValues(modifier: Modifier, app: Autom8App) {
-    val flows = remember { app.db.automations() }
-    var scopeId by rememberSaveable { mutableStateOf(flows.firstOrNull()?.id ?: "") }
+@Composable private fun Values(modifier: Modifier, app: Autom8App, onChanged: () -> Unit, onMessage: (String) -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
-    var editingLocal by remember { mutableStateOf<Pair<String, Any?>?>(null) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); tick++ } }
-    val local = remember(tick, scopeId) { if (scopeId.isBlank()) emptyMap() else app.db.values(scopeId) }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Callout("Private values belong to one automation. Scripts use storage.get(\"key\") and storage.set(\"key\", value); blocks use “Remember value”.")
-            if (flows.isEmpty()) EmptyState(Icons.Outlined.Lock, "No automations", "Private values appear once an automation stores something.")
-            else {
-                Box(Modifier.padding(top = 10.dp)) { Choice("Automation", scopeId, flows.map { it.id to it.name }) { scopeId = it } }
-                FilledTonalButton(onClick = { editingLocal = "" to "" }, modifier = Modifier.padding(top = 10.dp)) { Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(6.dp)); Text("Add private value") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var editing by remember { mutableStateOf<Editing?>(null) }
+    var deleting by remember { mutableStateOf<Editing?>(null) }
+    LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
+    val stored by produceState<Stored?>(null, tick) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching {
+            val all = app.db.automations()
+            Stored(app.db.sharedData(), all.sortedBy { it.name.lowercase() }.mapNotNull { a -> app.db.values(a.id).takeIf { it.isNotEmpty() }?.let { a to it } }, all.filter { !dev.autom8.runtime.Modules.isModule(it) }.sortedBy { it.name.lowercase() })
+        }.getOrNull() } ?: value
+    }
+    val s = stored ?: return
+    val q = query.trim()
+    fun hit(name: String, v: Any?) = q.isEmpty() || name.contains(q, true) || preview(v).contains(q, true)
+    val shared = s.shared.filter { hit(it.name, it.value) }
+    val owned = s.owned.mapNotNull { (a, values) -> values.filter { a.name.contains(q, true) || hit(it.key, it.value) }.takeIf { it.isNotEmpty() }?.let { a to it } }
+    val total = s.shared.size + s.owned.sumOf { it.second.size }
+    fun copy(label: String, text: String, said: String) { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text)); onMessage(said) }
+
+    if (total == 0) Box(modifier.fillMaxSize()) { EmptyState(Icons.Outlined.DataObject, "Nothing stored", "Values kept by automations are listed here.", action = "New value", onAction = { editing = Editing(SHARED, "", "", isNew = true) }) }
+    else LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 24.dp)) {
+        item("top") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (total > 6) OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f).padding(end = 10.dp), singleLine = true, placeholder = { Text("Search values") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null)
+                else Spacer(Modifier.weight(1f))
+                FilledTonalButton(onClick = { editing = Editing(SHARED, "", "", isNew = true) }) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New value") }
             }
         }
-        if (flows.isNotEmpty() && local.isEmpty()) item { Text("This automation hasn't stored anything yet.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp)) }
-        items(local.entries.toList(), key = { it.key }) { v ->
-            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(v.key, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { editingLocal = v.key to v.value }) { Icon(Icons.Outlined.Edit, "Edit ${v.key}") }
-                        IconButton(onClick = { app.db.removeValue(scopeId, v.key); tick++ }) { Icon(Icons.Outlined.Delete, "Delete ${v.key}") }
-                    }
-                    Text(Json.encode(v.value), maxLines = 4, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
-                    Text("storage.get(${LuaSyntax.quote(v.key)})", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp))
-                }
-            }
+        if (shared.isNotEmpty()) item("shared") {
+            SectionHeader("Shared")
+            RowGroup { shared.forEachIndexed { i, v ->
+                if (i > 0) ValueDivider()
+                val reference = "data.get(data.keys.${v.name})"
+                ValueRow(v.name, v.type, preview(v.value), v.description.ifBlank { null }, onClick = { editing = Editing(SHARED, v.name, v.value, v) }, actions = { listOf(
+                    MenuAction("Edit", Icons.Outlined.Edit) { editing = Editing(SHARED, v.name, v.value, v) },
+                    MenuAction("Copy Lua reference", Icons.Outlined.ContentCopy) { copy("Lua reference", reference, "Reference copied") },
+                    MenuAction("Copy value", Icons.Outlined.ContentPaste) { copy(v.name, preview(v.value), "Value copied") },
+                    MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = Editing(SHARED, v.name, v.value, v) }) })
+            } }
+        }
+        items(owned, key = { it.first.id }) { (a, values) ->
+            SectionHeader(a.name, action = "Add", onAction = { editing = Editing(a.id, "", "", isNew = true) })
+            RowGroup { values.entries.forEachIndexed { i, v ->
+                if (i > 0) ValueDivider()
+                ValueRow(v.key, typeOf(v.value), preview(v.value), null, onClick = { editing = Editing(a.id, v.key, v.value) }, actions = { listOf(
+                    MenuAction("Edit", Icons.Outlined.Edit) { editing = Editing(a.id, v.key, v.value) },
+                    MenuAction("Copy Lua reference", Icons.Outlined.ContentCopy) { copy("Lua reference", "storage.get(${LuaSyntax.quote(v.key)})", "Reference copied") },
+                    MenuAction("Copy value", Icons.Outlined.ContentPaste) { copy(v.key, preview(v.value), "Value copied") },
+                    MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = Editing(a.id, v.key, v.value) }) })
+            } }
+        }
+        if (shared.isEmpty() && owned.isEmpty()) item("none") { Text("No value matches “$q”.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp)) }
+    }
+
+    editing?.let { e ->
+        ValueDialog(e, s.automations, onDismiss = { editing = null }) { scope, name, type, value, description ->
+            if (scope == SHARED) { app.db.saveShared(DataValue(e.shared?.id ?: UUID.randomUUID().toString(), name, type, value, description, System.currentTimeMillis())); app.refreshRegistry(); onChanged() }
+            else app.db.set(scope, name, value)
+            editing = null; tick++
         }
     }
-    editingLocal?.let { v ->
-        var key by remember(v) { mutableStateOf(v.first) }
-        var json by remember(v) { mutableStateOf(if (v.first.isEmpty()) "" else Json.encode(v.second)) }
-        var error by remember { mutableStateOf<String?>(null) }
-        AppDialog(onDismissRequest = { editingLocal = null }, title = { Text(if (v.first.isEmpty()) "Add private value" else "Edit ${v.first}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(key, { key = it }, label = { Text("Key") }, singleLine = true, enabled = v.first.isEmpty())
-                    OutlinedTextField(json, { json = it }, label = { Text("Value as JSON") }, supportingText = { Text("Examples: 42, \"text\", true, [1, 2], {\"a\": 1}") }, minLines = 3, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = { TextButton(onClick = { try { require(key.isNotBlank()) { "Enter a key" }; app.db.set(scopeId, key, Json.decode(json)); tick++; editingLocal = null } catch (e: Exception) { error = e.message ?: "Invalid JSON" } }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { editingLocal = null }) { Text("Cancel") } })
+    deleting?.let { d ->
+        val owner = if (d.scope == SHARED) null else s.automations.firstOrNull { it.id == d.scope }?.name
+        ConfirmDialog("Delete ${d.key}?", if (d.shared != null) "Automations that use data.keys.${d.key} will report a missing reference until they are changed." else "${owner ?: "Its automation"} will find nothing under this key the next time it runs.", "Delete", onDismiss = { deleting = null }) {
+            if (d.shared != null) { app.db.deleteShared(d.shared.id); app.refreshRegistry(); onChanged() } else app.db.removeValue(d.scope, d.key)
+            deleting = null; tick++
+        }
     }
 }
 
-@Composable private fun DataValueDialog(original: DataValue?, onDismiss: () -> Unit, onSave: (DataValue) -> Unit) {
-    var name by remember { mutableStateOf(original?.name ?: "") }
-    var type by remember { mutableStateOf(original?.type ?: "string") }
-    var value by remember { mutableStateOf(original?.let { if (it.value is String) it.value else Json.encode(it.value) } ?: "") }
-    var description by remember { mutableStateOf(original?.description ?: "") }
+@Composable private fun ValueDivider() = HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+
+/** One value: its name and kind on the first line, what it holds underneath. Tap to change it, hold for more. */
+@Composable private fun ValueRow(name: String, type: String, value: String, note: String?, onClick: () -> Unit, actions: () -> List<MenuAction>) {
+    var menu by remember { mutableStateOf(false) }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box {
+        ActionMenu(menu, { menu = false }, if (menu) actions() else emptyList())
+        Column(Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true }).padding(horizontal = 16.dp, vertical = 11.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
+                Text(typeLabel(type), style = MaterialTheme.typography.labelSmall, color = typeColor(type))
+            }
+            Text(value.ifEmpty { "(empty)" }, style = MaterialTheme.typography.bodyMedium, fontFamily = if (type == "string") null else FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp)) }
+        }
+    }
+}
+
+/** Creates or changes a value. A new one can be shared or given to one automation; an existing one stays where it is. */
+@Composable private fun ValueDialog(e: Editing, automations: List<dev.autom8.data.Automation>, onDismiss: () -> Unit, onSave: (scope: String, name: String, type: String, value: Any?, description: String) -> Unit) {
+    var scope by remember { mutableStateOf(e.scope) }
+    var name by remember { mutableStateOf(e.key) }
+    var type by remember { mutableStateOf(e.shared?.type ?: if (e.isNew) "string" else typeOf(e.value)) }
+    var value by remember { mutableStateOf(if (e.isNew) "" else preview(e.value)) }
+    var description by remember { mutableStateOf(e.shared?.description ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
-    AppDialog(onDismissRequest = onDismiss, title = { Text(if (original == null) "Create shared value" else "Edit ${original.name}") }, text = {
+    val shared = scope == SHARED
+    AppDialog(onDismissRequest = onDismiss, title = { Text(if (e.isNew) "New value" else "Edit ${e.key}") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(name, { name = it }, modifier = Modifier.testTag("shared_name"), label = { Text("Name") }, supportingText = { Text("Letters, numbers and underscores. Used as data.keys.Name and can't be changed later.") }, enabled = original == null, singleLine = true)
+            if (e.isNew && automations.isNotEmpty()) Choice("Kept for", scope, listOf(SHARED to "Every automation (shared)") + automations.map { it.id to it.name }) { scope = it; error = null }
+            OutlinedTextField(name, { name = it }, modifier = Modifier.testTag("shared_name"), label = { Text(if (shared) "Name" else "Key") }, enabled = e.isNew, singleLine = true,
+                supportingText = if (shared && e.isNew) ({ Text("Letters, numbers and underscores. It can't be renamed later.") }) else null)
             Text("Type", style = MaterialTheme.typography.labelLarge)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("string" to "Text", "number" to "Number", "boolean" to "True/false", "array" to "List", "object" to "Object").forEach { (t, label) ->
-                    FilterChip(type == t, { type = t; value = when (t) { "number" -> "0"; "boolean" -> "false"; "object" -> "{}"; "array" -> "[]"; else -> "" } }, label = { Text(label) }, modifier = Modifier.testTag("type_$t"))
+                listOf("string", "number", "boolean", "array", "object").forEach { t ->
+                    FilterChip(type == t, { type = t; value = when (t) { "number" -> "0"; "boolean" -> "false"; "object" -> "{}"; "array" -> "[]"; else -> "" } }, label = { Text(typeLabel(t)) }, modifier = Modifier.testTag("type_$t"))
                 }
             }
             if (type == "boolean") Row(verticalAlignment = Alignment.CenterVertically) { Text("Value", Modifier.weight(1f)); Switch(value == "true", { value = it.toString() }) }
             else OutlinedTextField(value, { value = it }, modifier = Modifier.testTag("shared_value").fillMaxWidth(), label = { Text(if (type == "string") "Text" else if (type == "number") "Number" else "JSON") }, minLines = if (type in setOf("object", "array")) 3 else 1,
+                textStyle = if (type == "string") LocalTextStyle.current else LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
                 keyboardOptions = if (type == "number") androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal) else androidx.compose.foundation.text.KeyboardOptions.Default)
-            OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") })
+            if (shared) OutlinedTextField(description, { description = it }, label = { Text("Description (optional)") })
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }, confirmButton = {
-        TextButton(onClick = { try { val parsed = if (type == "string") value else Json.decode(value); onSave(DataValue(original?.id ?: UUID.randomUUID().toString(), name, type, parsed, description, System.currentTimeMillis())) } catch (e: Exception) { error = e.message ?: "Invalid value" } }) { Text("Save value") }
+        TextButton(onClick = { try {
+            require(name.isNotBlank()) { if (shared) "Enter a name" else "Enter a key" }
+            onSave(scope, name.trim(), type, if (type == "string") value else Json.decode(value), description)
+        } catch (x: Exception) { error = x.message ?: "That value can't be read" } }) { Text("Save") }
     }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
-}
-
-@Composable private fun ConversationMemory(modifier: Modifier, app: Autom8App) {
-    var tick by remember { mutableIntStateOf(0) }
-    var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
-    LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
-    val keys = remember(tick) { app.integrations.memoryKeys() }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Callout("AI replies remember each conversation separately. Private memory belongs to one automation; shared memory can be used by any automation with Shared data access.") }
-        if (keys.isEmpty()) item { EmptyState(Icons.Outlined.Psychology, "No conversation memory yet", "Memory is saved after an AI reply is sent or when a script calls memory.append.") }
-        items(keys, key = { it.first + "|" + it.second }) { pair ->
-            val owner = if (pair.first == "shared") "Shared" else app.db.automation(pair.first.removePrefix("automation:"))?.name ?: "Private automation"
-            val chat = app.integrations.chats().find { pair.second.endsWith("/" + it.id) }
-            Surface(onClick = { viewing = pair }, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-                ListRow(chat?.title ?: pair.second, "$owner · ${pair.second.substringBefore('/')}", Icons.Outlined.Psychology, Accent.Ai, onClick = { viewing = pair })
-            }
-        }
-    }
-    viewing?.let { pair ->
-        AppDialog(onDismissRequest = { viewing = null }, title = { Text("Conversation memory") }, text = {
-            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                app.integrations.history(pair.first, pair.second, 100).forEach { m -> Column { Text(m.role, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary); Text(m.text) } }
-            }
-        }, confirmButton = { TextButton(onClick = { viewing = null }) { Text("Done") } },
-            dismissButton = { TextButton(onClick = { app.integrations.clearMemory(pair.first, pair.second); viewing = null; tick++ }) { Text("Clear this memory", color = MaterialTheme.colorScheme.error) } })
-    }
 }

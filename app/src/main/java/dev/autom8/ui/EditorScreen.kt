@@ -167,8 +167,8 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                 })
             if (!landscape) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                    SegmentedButton(!codeMode, { codeMode = false }, SegmentedButtonDefaults.itemShape(0, 2), icon = { Icon(Icons.Outlined.Widgets, null, Modifier.size(16.dp)) }) { Text("Blocks") }
-                    SegmentedButton(codeMode, { codeMode = true }, SegmentedButtonDefaults.itemShape(1, 2), icon = { Icon(Icons.Outlined.Code, null, Modifier.size(16.dp)) }) { Text("Lua") }
+                    SegmentedButton(!codeMode, { codeMode = false }, segShape(0, 2), icon = { Icon(Icons.Outlined.Widgets, null, Modifier.size(16.dp)) }) { Text("Blocks") }
+                    SegmentedButton(codeMode, { codeMode = true }, segShape(1, 2), icon = { Icon(Icons.Outlined.Code, null, Modifier.size(16.dp)) }) { Text("Lua") }
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(if (enabled) "On" else "Off", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 6.dp))
@@ -284,7 +284,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("If it fails, try again", style = MaterialTheme.typography.bodyLarge)
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf(0, 1, 2, 3, 5).forEachIndexed { i, n -> SegmentedButton(policy.retries == n, { update(policy.copy(retries = n)) }, SegmentedButtonDefaults.itemShape(i, 5)) { Text(if (n == 0) "Never" else "${n}×") } }
+                        listOf(0, 1, 2, 3, 5).forEachIndexed { i, n -> SegmentedButton(policy.retries == n, { update(policy.copy(retries = n)) }, segShape(i, 5)) { Text(if (n == 0) "Never" else "${n}×") } }
                     }
                     if (policy.retries > 0) {
                         Text("First retry after ${policy.retryDelay} s, then twice as long each time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -316,8 +316,8 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                     if (policy.maxUsdDay > 0 || policy.maxUsdMonth > 0) {
                         Text("When it's reached", style = MaterialTheme.typography.bodyMedium)
                         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                            SegmentedButton(policy.overBudget == "free", { update(policy.copy(overBudget = "free")) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Use free models") }
-                            SegmentedButton(policy.overBudget == "stop", { update(policy.copy(overBudget = "stop")) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Stop AI steps") }
+                            SegmentedButton(policy.overBudget == "free", { update(policy.copy(overBudget = "free")) }, segShape(0, 2)) { Text("Use free models") }
+                            SegmentedButton(policy.overBudget == "stop", { update(policy.copy(overBudget = "stop")) }, segShape(1, 2)) { Text("Stop AI steps") }
                         }
                         Text(if (policy.overBudget == "free") "Carries on with an on-device model (or your Gemini app) until the budget resets." else "AI steps fail with “budget reached” until it resets.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -478,8 +478,8 @@ internal fun snippet(c: Capability, registry: Registry): String {
             }
             slot?.let { sl ->
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(sl.mode == "run", { dev.autom8.system.QuickTiles.assign(app, sl.index, id, "run"); slot = dev.autom8.system.QuickTiles.slotOf(app, id) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Tap runs it") }
-                    SegmentedButton(sl.mode == "toggle", { dev.autom8.system.QuickTiles.assign(app, sl.index, id, "toggle"); slot = dev.autom8.system.QuickTiles.slotOf(app, id) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Tap turns it on/off") }
+                    SegmentedButton(sl.mode == "run", { dev.autom8.system.QuickTiles.assign(app, sl.index, id, "run"); slot = dev.autom8.system.QuickTiles.slotOf(app, id) }, segShape(0, 2)) { Text("Tap runs it") }
+                    SegmentedButton(sl.mode == "toggle", { dev.autom8.system.QuickTiles.assign(app, sl.index, id, "toggle"); slot = dev.autom8.system.QuickTiles.slotOf(app, id) }, segShape(1, 2)) { Text("Tap turns it on/off") }
                 }
             }
             Text("Tiles marked · already hold another automation (choosing one replaces it). If the tile isn't in your panel yet, edit Quick Settings and drag in “Autom8 tile N”.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

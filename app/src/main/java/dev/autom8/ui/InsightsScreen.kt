@@ -38,7 +38,7 @@ import dev.autom8.data.Database
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(1 to "Today", 7 to "7 days", 30 to "30 days").forEachIndexed { i, (d, l) -> SegmentedButton(days == d, { days = d }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(l) } }
+                listOf(1 to "Today", 7 to "7 days", 30 to "30 days").forEachIndexed { i, (d, l) -> SegmentedButton(days == d, { days = d }, segShape(i, 3)) { Text(l) } }
             }
         }
         item {

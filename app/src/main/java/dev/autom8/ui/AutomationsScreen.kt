@@ -151,6 +151,7 @@ import kotlinx.coroutines.launch
         MenuAction("Duplicate", Icons.Outlined.ContentCopy) { app.db.save(a.copy(id = java.util.UUID.randomUUID().toString(), name = (a.name + " copy").take(120), enabled = false)); onChanged() },
         MenuAction(if (a.group.isEmpty()) "Add to group…" else "Move to group…", Icons.Outlined.DriveFileMove, onClick = onMove),
         MenuAction("Export", Icons.Outlined.FolderZip, onClick = onExport),
+        MenuAction("Share to the library", Icons.Outlined.Public) { runCatching { dev.autom8.system.Library.sharing.value = dev.autom8.system.Library.Share(a.name, "", dev.autom8.data.AutomationPack.one(app.db, a).toString(2).toByteArray(), false) }.onFailure { onMessage(it.message ?: "That automation can't be shared") } },
         MenuAction("Add to home screen", Icons.Outlined.AddToHomeScreen) { if (!dev.autom8.agent.RunActivity.pin(app, a)) onMessage("Your launcher doesn't support shortcuts") },
         MenuDivider,
         MenuAction("Delete automation", Icons.Outlined.Delete, destructive = true, onClick = onDelete),
@@ -266,7 +267,7 @@ import kotlinx.coroutines.launch
     if (items.isEmpty()) return
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 6.dp)) {
-            Text("By the way", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Worth knowing", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             (if (all) items else items.take(3)).forEach { it ->
                 val target = it.open?.let { id -> flows.firstOrNull { f -> f.id == id } }
                 Row(Modifier.fillMaxWidth().then(if (target != null || it.open == "settings") Modifier.clickable { if (target != null) onOpen(target) else onSettings() } else Modifier).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

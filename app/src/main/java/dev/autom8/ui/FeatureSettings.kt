@@ -68,7 +68,7 @@ private val dayTime get() = java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.
                 if (i > 0) RowDivider()
                 val isShape = remember(g) { Gestures.shape(g.points) }
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GesturePreview(g.points, Modifier.size(52.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), Accent.Logic)
+                    GesturePreview(g.points, Modifier.size(52.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), Accent.Logic)
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(g.name, style = MaterialTheme.typography.bodyLarge)
                         val used = remember(tick) { dev.autom8.runtime.TriggerSlots.all(app).filter { it.trigger == "gesture.drawn" && dev.autom8.runtime.TriggerOptions.text(dev.autom8.runtime.TriggerOptions.get(app, it.optionsId), "gesture").equals(g.name, true) }.map { it.name }.distinct() }
@@ -95,7 +95,7 @@ private val dayTime get() = java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.
                 RowDivider()
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf("left" to "Left edge", "right" to "Right edge").forEachIndexed { i, (id, l) -> SegmentedButton(side == id, { side = id; app.db.set("settings", "gestures.handleSide", id); Gestures.sync(app) }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(l) } }
+                        listOf("left" to "Left edge", "right" to "Right edge").forEachIndexed { i, (id, l) -> SegmentedButton(side == id, { side = id; app.db.set("settings", "gestures.handleSide", id); Gestures.sync(app) }, segShape(i, 2)) { Text(l) } }
                     }
                     Text("How far down", style = MaterialTheme.typography.labelMedium)
                     Slider(position, { position = it }, valueRange = 5f..95f, onValueChangeFinished = { app.db.set("settings", "gestures.handlePosition", position.toInt()); Gestures.sync(app) })
@@ -107,7 +107,7 @@ private val dayTime get() = java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.
             var icon by remember { mutableStateOf(Gestures.padIcon(app)) }
             ToggleRow("Gesture pad app icon", "Adds a “Gesture pad” icon so the side button can open it: Settings → Advanced features → Side button → Double press → Open app → Gesture pad.", icon, Icons.Outlined.Apps, Accent.Logic) { icon = it; Gestures.setPadIcon(app, it) }
         }
-        Callout("With the display fully off, this phone's touch panel drops into a low-power mode that only reports wake-up taps, and switching it out of that mode is reserved for Samsung's own system apps. So a drawing on a sleeping screen can't be read by any app. “Right after waking” is the closest thing: double-tap the dark screen, then draw.", icon = Icons.Outlined.Info)
+        Callout("A drawing on a fully dark screen can't be read by any app. Use “Right after waking” instead: double-tap the dark screen, then draw.", icon = Icons.Outlined.Info)
         SectionHeader("Fingerprint sensor swipes")
         val swipes = dev.autom8.system.ScreenAdapter.current?.fingerprintSwipes()
         Text(when (swipes) { true -> "This phone's sensor reports swipes: use the “Fingerprint swipe” trigger."; false -> "This phone's fingerprint sensor doesn't report swipes (in-display sensors don't), so the “Fingerprint swipe” trigger won't fire here."; else -> "Turn on Autom8 UI automation to check whether this phone's sensor supports swipes." },
@@ -125,7 +125,7 @@ private val dayTime get() = java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Draw it in one stroke. The dot marks where you started.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val color = Accent.Logic
-            Canvas(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).pointerInput(Unit) {
+            Canvas(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).pointerInput(Unit) {
                 detectDragGestures(onDragStart = { o -> points.clear(); points += o.x to o.y; error = null }) { change, _ -> points += change.position.x to change.position.y }
             }) {
                 if (points.size > 1) {

@@ -185,8 +185,8 @@ private val commonExpressions = listOf("device.battery().percent" to "Battery pe
             if (Conditions.parse(text) == null) Text("This expression is edited as Lua. Simple comparisons can use the builder.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             if (condition.clauses.size > 1) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(!condition.any, { condition = condition.copy(any = false) }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("All match") }
-                SegmentedButton(condition.any, { condition = condition.copy(any = true) }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Any matches") }
+                SegmentedButton(!condition.any, { condition = condition.copy(any = false) }, segShape(0, 2)) { Text("All match") }
+                SegmentedButton(condition.any, { condition = condition.copy(any = true) }, segShape(1, 2)) { Text("Any matches") }
             }
             condition.clauses.forEachIndexed { i, clause ->
                 key(i, condition.clauses.size) {
@@ -252,7 +252,7 @@ private fun defaultClause(ctx: FlowContext): Conditions.Clause {
         onSave(block.copy(header = indent + header))
     }) {
         val types = listOf("Repeat", "For each", "While") + if (parsed == null) listOf("Lua") else emptyList()
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { types.forEachIndexed { i, t -> SegmentedButton(type == i, { type = i }, SegmentedButtonDefaults.itemShape(i, types.size)) { Text(t) } } }
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) { types.forEachIndexed { i, t -> SegmentedButton(type == i, { type = i }, segShape(i, types.size)) { Text(t) } } }
         when (type) {
             0 -> {
                 Text("Run the steps inside a fixed number of times. “$counter” counts 1, 2, 3…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -288,8 +288,8 @@ private fun defaultClause(ctx: FlowContext): Conditions.Clause {
         onSave(block.copy(code = indent + code))
     }) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            SegmentedButton(mode == 0, { mode = 0 }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Set") }
-            SegmentedButton(mode == 1, { mode = 1; if (Conditions.kind(value) != Kind.Number) value = "1" }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Change by") }
+            SegmentedButton(mode == 0, { mode = 0 }, segShape(0, 2)) { Text("Set") }
+            SegmentedButton(mode == 1, { mode = 1; if (Conditions.kind(value) != Kind.Number) value = "1" }, segShape(1, 2)) { Text("Change by") }
         }
         Text(if (mode == 0) "Store a value under a name to use in later steps." else "Add to a number variable. Use a negative number to subtract.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(name, { name = it }, label = { Text("Variable name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
@@ -406,7 +406,7 @@ internal fun parseLog(code: String): Pair<String, List<String>>? {
         onSave(block.copy(code = indent + "$level(" + values.filter { it.isNotBlank() }.joinToString(", ") + ")\n"))
     }) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            LogLevels.forEachIndexed { i, (path, label) -> SegmentedButton(level == path, { level = path }, SegmentedButtonDefaults.itemShape(i, LogLevels.size)) { Text(label, style = MaterialTheme.typography.labelSmall) } }
+            LogLevels.forEachIndexed { i, (path, label) -> SegmentedButton(level == path, { level = path }, segShape(i, LogLevels.size)) { Text(label, style = MaterialTheme.typography.labelSmall) } }
         }
         Text("Values are written on one line, separated by spaces. Tables are shown as JSON.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         values.forEachIndexed { i, v ->

@@ -391,9 +391,9 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
     val models = remember(tick) { dev.autom8.ai.LocalModels.all(app) }
     val busy = remember(tick) { models.filter { m -> runCatching { androidx.work.WorkManager.getInstance(app).getWorkInfosForUniqueWork("models.${m.bundle}").get().any { !it.state.isFinished } }.getOrDefault(false) }.map { it.bundle }.toSet() }
     val (mine, rest) = models.partition { ModelFiles.ready(app, it.bundle) || it.bundle in busy || it.custom || ModelFiles.diskBytes(app, it.bundle) > 0 }
-    Text("Private chat that runs on this phone, offline and from background automations. Bigger models answer better but are slower and use more memory; this phone can run all of them. One model is loaded at a time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Private chat that runs on this phone, offline and from background automations. Bigger models answer better but are slower and use more memory. One model is loaded at a time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     @Composable fun card(m: dev.autom8.ai.LocalModels.Model) = ModelCard(app, m.bundle, m.title, "${m.description}\nIn code: ai.profiles.${m.name} · needs about ${"%.1f".format(m.ramGb)} GB of memory · ${m.license}", custom = m.custom, onDeleted = { tick++ })
-    if (mine.isEmpty()) Callout("No on-device chat model yet. Browse the list below; Qwen 3.5 2B or Gemma 4 E2B are good places to start.", icon = Icons.Outlined.Download)
+    if (mine.isEmpty()) Callout("No on-device chat model yet. Choose one from the list below.", icon = Icons.Outlined.Download)
     mine.forEach { card(it) }
     OutlinedButton(onClick = { browse = !browse }, modifier = Modifier.fillMaxWidth()) {
         Icon(if (browse) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null); Spacer(Modifier.width(6.dp)); Text(if (browse) "Hide models" else "Browse ${rest.size} more models")
@@ -413,7 +413,7 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
     val scope = rememberCoroutineScope()
     AppDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Outlined.Download, null) }, title = { Text("Add a local model") }, text = {
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Paste a Hugging Face link to a GGUF model (or owner/name). Models of up to about 8 GB run on this phone; Q4_0 files are the fastest here.", style = MaterialTheme.typography.bodySmall)
+            Text("Paste a Hugging Face link to a GGUF model (or owner/name).", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(link, { link = it.trim(); files = emptyList(); chosen = null; error = null }, label = { Text("Link") }, placeholder = { Text("unsloth/Qwen3.5-2B-GGUF") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (files.isNotEmpty()) {
                 Choice("File", chosen?.file ?: "", files.map { it.file to "${it.file} · ${it.bytes / 1_000_000} MB" }) { f -> chosen = files.first { it.file == f } }
@@ -657,7 +657,7 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         FieldGroup("Voice model", "Which model tts.Engine.Audio8 uses. 0.6B: English and Japanese. 0.1B: 11 languages, fewer CPU cores. If only one is downloaded, that one is used.") {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("0.6b" to "0.6B", "0.1b" to "0.1B").forEachIndexed { i, (id, l) ->
-                    SegmentedButton(model == id, { model = id; app.db.set("settings", "audio8Model", id); dev.autom8.speech.SpeechBackend.unloadAudio8() }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(l) }
+                    SegmentedButton(model == id, { model = id; app.db.set("settings", "audio8Model", id); dev.autom8.speech.SpeechBackend.unloadAudio8() }, segShape(i, 2)) { Text(l) }
                 }
             }
         }
@@ -671,7 +671,7 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         FieldGroup("Audio8 performance", "Fast uses more CPU cores and gets the phone warmer. When the phone is already warm, Audio8 automatically uses fewer cores.") {
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                 listOf("cool" to "Cool", "balanced" to "Balanced", "fast" to "Fast").forEachIndexed { i, (id, l) ->
-                    SegmentedButton(perf == id, { perf = id; app.db.set("settings", "audio8Performance", id); dev.autom8.speech.SpeechBackend.unloadAudio8(); if (keepReady) dev.autom8.speech.SpeechBackend.preload(app) }, SegmentedButtonDefaults.itemShape(i, 3)) { Text(l) }
+                    SegmentedButton(perf == id, { perf = id; app.db.set("settings", "audio8Performance", id); dev.autom8.speech.SpeechBackend.unloadAudio8(); if (keepReady) dev.autom8.speech.SpeechBackend.preload(app) }, segShape(i, 3)) { Text(l) }
                 }
             }
         }
@@ -683,7 +683,7 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         if (sttReady.size > 1) {
             var chosen by remember { mutableStateOf(dev.autom8.speech.Transcriber.model(app) ?: sttReady.first()) }
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf("whisper-base" to "Use Base", "whisper-turbo" to "Use Turbo").forEachIndexed { i, (id, l) -> SegmentedButton(chosen == id, { chosen = id; app.db.set("settings", "whisperModel", id) }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(l) } }
+                listOf("whisper-base" to "Use Base", "whisper-turbo" to "Use Turbo").forEachIndexed { i, (id, l) -> SegmentedButton(chosen == id, { chosen = id; app.db.set("settings", "whisperModel", id) }, segShape(i, 2)) { Text(l) } }
             }
         }
         SectionHeader("Your voices", action = "Clone", onAction = { cloning = true })
@@ -1082,7 +1082,7 @@ internal val EndpointTemplates = listOf(
                 trailing = { IconButton(onClick = { dev.autom8.runtime.Places.delete(app, p.name); places = dev.autom8.runtime.Places.all(app) }) { Icon(Icons.Outlined.Delete, "Delete") } })
         }
         if (places.isNotEmpty()) RowDivider()
-        ListRow("Save where I am now", "For “when I arrive at / leave …” routines (or tell it “save this place as work”)", Icons.Outlined.AddLocationAlt, onClick = { naming = true; name = "" })
+        ListRow("Save where I am now", "For automations that start when you arrive or leave", Icons.Outlined.AddLocationAlt, onClick = { naming = true; name = "" })
     }
     msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
     if (naming) AppDialog(onDismissRequest = { naming = false }, icon = { Icon(Icons.Outlined.Place, null) }, title = { Text("Name this place") },

@@ -69,7 +69,7 @@ internal val SettingsKeywords = mapOf(
             // Find a setting by name instead of hunting through the pages.
             var query by remember { mutableStateOf("") }
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 4.dp), placeholder = { Text("Search settings") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }, shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp))
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }, shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp))
             if (query.isNotBlank()) {
                 val words = query.trim().lowercase().split(Regex("\\s+"))
                 val found = (FeaturePages + ConnectionPages + SettingsPage("permissions", "Permissions", "What Autom8 is allowed to do, accessibility, Shizuku", Icons.Outlined.Shield, Accent.Device))
@@ -233,7 +233,7 @@ private fun permissionList(app: Autom8App): List<Permission> {
             Text("Automatic uses the GPU when it works on this device and falls back to the CPU.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
                 val options = listOf("auto" to "Automatic", "gpu" to "GPU", "cpu" to "CPU")
-                options.forEachIndexed { i, (v, label) -> SegmentedButton(pref == v, { pref = v; app.db.set("settings", "aiAccelerator", v); LocalChat.reset() }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(label) } }
+                options.forEachIndexed { i, (v, label) -> SegmentedButton(pref == v, { pref = v; app.db.set("settings", "aiAccelerator", v); LocalChat.reset() }, segShape(i, options.size)) { Text(label) } }
             }
             Text("Detected: " + devices.joinToString().ifBlank { "CPU" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             Text("NPU: Hexagon acceleration needs a vendor-specific build and isn't included yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -274,7 +274,7 @@ private fun permissionList(app: Autom8App): List<Permission> {
             }
         }
         if (dev.autom8.system.AccessibilityKeeper.canWrite(app)) Text("Autom8 reconnects this by itself after the app is closed, so you shouldn't need to switch it on again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else Text("Tip: with Shizuku running, Autom8 can reconnect this by itself after the app is fully closed (it grants itself permission to the first time).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else Text("With Shizuku running, Autom8 reconnects this by itself after the app is fully closed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         when {
             connected -> Callout("Connected. Grant “Screen control” to each automation that should tap or read the screen.", icon = Icons.Outlined.CheckCircle, color = runColor("succeeded"))
             listed -> Callout("Autom8 is switched on in Accessibility, but Android is blocking it from connecting. This usually means restricted settings haven't been allowed yet (step 1), or it needs switching off and on again (step 2).", icon = Icons.Outlined.Warning, color = Accent.Trigger)

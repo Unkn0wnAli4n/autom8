@@ -93,7 +93,11 @@ object AddonNav {
 private val ElementIcons: Map<String, ImageVector> = mapOf("payments" to Icons.Outlined.Payments, "chart" to Icons.Outlined.Insights, "bolt" to Icons.Outlined.Bolt, "star" to Icons.Outlined.StarOutline, "time" to Icons.Outlined.Schedule,
     "check" to Icons.Outlined.CheckCircleOutline, "warning" to Icons.Outlined.WarningAmber, "heart" to Icons.Outlined.FavoriteBorder, "message" to Icons.Outlined.ChatBubbleOutline, "sparkle" to Icons.Outlined.AutoAwesome,
     "mic" to Icons.Outlined.Mic, "delete" to Icons.Outlined.DeleteOutline, "settings" to Icons.Outlined.Settings, "person" to Icons.Outlined.PersonOutline, "note" to Icons.Outlined.StickyNote2, "play" to Icons.Outlined.PlayArrow,
-    "add" to Icons.Outlined.Add, "info" to Icons.Outlined.Info, "memory" to Icons.Outlined.Psychology, "open" to Icons.Outlined.OpenInNew)
+    "add" to Icons.Outlined.Add, "info" to Icons.Outlined.Info, "memory" to Icons.Outlined.Psychology, "open" to Icons.Outlined.OpenInNew,
+    "watch" to Icons.Outlined.Watch, "vibration" to Icons.Outlined.Vibration, "camera" to Icons.Outlined.PhotoCamera, "home" to Icons.Outlined.Home, "notifications" to Icons.Outlined.NotificationsNone,
+    "phone" to Icons.Outlined.Smartphone, "music" to Icons.Outlined.MusicNote, "place" to Icons.Outlined.Place, "calendar" to Icons.Outlined.CalendarMonth, "mail" to Icons.Outlined.MailOutline, "battery" to Icons.Outlined.BatteryStd,
+    "light" to Icons.Outlined.Lightbulb, "sleep" to Icons.Outlined.Bedtime, "pulse" to Icons.Outlined.MonitorHeart, "calm" to Icons.Outlined.SelfImprovement, "assistant" to Icons.Outlined.SmartToy, "layers" to Icons.Outlined.Layers,
+    "lock" to Icons.Outlined.Lock, "wifi" to Icons.Outlined.Wifi, "car" to Icons.Outlined.DirectionsCar, "code" to Icons.Outlined.Code, "search" to Icons.Outlined.Search, "weather" to Icons.Outlined.WbSunny)
 internal fun icon(name: Any?): ImageVector = ElementIcons[name?.toString()] ?: Icons.Outlined.Extension
 private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.toString()?.take(max).orEmpty()
 
@@ -166,7 +170,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
             (e.data["messages"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.takeLast(200).forEach { m ->
                 val mine = m["from"] == "me"
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Surface(Modifier.widthIn(max = 320.dp), shape = RoundedCornerShape(18.dp), color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(Modifier.widthIn(max = 320.dp), shape = RoundedCornerShape(3.dp), color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Text(m["text"]?.toString()?.take(8000).orEmpty(), Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
@@ -236,7 +240,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
     LaunchedEffect(Unit) { if (voice && input["listen"] == true) speak() }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(text, { text = it.take(4000) }, placeholder = { Text(input["hint"]?.toString()?.take(60) ?: "Type here") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4, enabled = enabled)
+            OutlinedTextField(text, { text = it.take(4000) }, placeholder = { Text(input["hint"]?.toString()?.take(60) ?: "Type here") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(3.dp), maxLines = 4, enabled = enabled)
             if (voice) IconButton(onClick = speak, enabled = enabled) { Icon(Icons.Outlined.Mic, "Speak") }
             IconButton(onClick = { val t = text.trim(); if (t.isNotEmpty()) { text = ""; onSend(t) } }, enabled = enabled && text.isNotBlank()) { Icon(Icons.AutoMirrored.Outlined.Send, "Send") }
         }

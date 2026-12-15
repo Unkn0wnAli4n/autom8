@@ -62,7 +62,11 @@ object Overlay {
      * The cutout's outline is exact where the phone gives one; its bounding box often runs up to the screen edge, so for that
      * the hole is taken to be a circle as wide as the box's short side, at the end away from the edge.
      */
-    fun cameraArea(context: Context, padding: Int, dx: Int, dy: Int, size: Int? = null): android.graphics.Rect {
+    fun cameraArea(context: Context, padding: Int, dx: Int, dy: Int, size: Int? = null, withPhone: Boolean = false): android.graphics.Rect {
+        // A nudge is set with the phone upright. [withPhone] keeps it pointing the same way on the phone itself when the screen turns,
+        // so a ring lined up in portrait stays lined up in landscape.
+        @Suppress("DEPRECATION") val turn = if (withPhone) runCatching { context.getSystemService(WindowManager::class.java).defaultDisplay.rotation }.getOrDefault(0) else 0
+        val (dx, dy) = when (turn) { android.view.Surface.ROTATION_90 -> dy to -dx; android.view.Surface.ROTATION_180 -> -dx to -dy; android.view.Surface.ROTATION_270 -> -dy to dx; else -> dx to dy }
         check(Build.VERSION.SDK_INT >= 30) { "area = \"camera\" needs Android 11 or newer" }
         val wm = context.getSystemService(WindowManager::class.java)
         val cutout = wm.currentWindowMetrics.windowInsets.displayCutout ?: error("This screen has no camera cutout")
@@ -107,7 +111,7 @@ object Overlay {
         var boxW = (args["width"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxH = (args["height"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxShift = 0
         fun place(c: Context): android.graphics.Rect {
             val w = boxW; val h = boxH
-            if (w == null || h == null) return cameraArea(c, padding, dx, dy, size)
+            if (w == null || h == null) return cameraArea(c, padding, dx, dy, size, withPhone = true)
             val hole = cameraArea(c, padding, dx, dy, null)
             return android.graphics.Rect(hole.centerX() - w / 2 + boxShift, hole.top, hole.centerX() + w / 2 + boxShift, hole.top + h)
         }

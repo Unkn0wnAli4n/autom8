@@ -49,8 +49,8 @@ doesn't mention.
 {
   "format": "autom8-addon",
   "schema": 2,
-  "id": "camring",
-  "name": "Camera ring",
+  "id": "my_addon",
+  "name": "My add-on",
   "version": "1.2",
   "author": "You",
   "description": "A ring around the camera hole: red when no app is using a camera, green when one is.",
@@ -69,6 +69,7 @@ doesn't mention.
 | `name` | What people see on the Add-ons tab. |
 | `version` | Any text, shown to people. |
 | `author`, `description` | Shown before installing and on the add-on's page. |
+| `icon` | Optional. The icon it has in the add-on list: one of the icon names listed under Elements. Older versions of Autom8 ignore it. |
 | `requires` | Optional: `{"api": 2, "addons": ["other_id"]}`: the lowest add-on level it works on (see [Compatibility](#compatibility)) and the add-ons it can't work without (see [Working with other add-ons](#working-with-other-add-ons)). |
 | `listens` | See [Working with other add-ons](#working-with-other-add-ons). |
 | `access` | Optional: access to ask for on top of what Autom8 finds in your code. See [Access and safety](#access-and-safety). |
@@ -100,7 +101,7 @@ end
 return M
 ```
 
-- **Everything on the returned table is public.** The add-on's own scripts call it as `camring.update()`, and so can
+- **Everything on the returned table is public.** The add-on's own scripts call it as `my_addon.update()`, and so can
   any automation the person writes. Functions appear in the editor's suggestions.
 - **A line starting with `---` above a function is its description.**
 - **Names starting with `_` are private**: `function M._helper()` is not offered to anyone.
@@ -109,7 +110,7 @@ return M
 - **`open`** is special: if it exists and the add-on has no [pages](#pages-screens-of-your-own), its entry shows an
   **Open** button that runs it. With pages, **Open** shows the first page.
 - **`settings`, `data`, `show`, `emit` and `api`** are provided by Autom8 on your add-on's name, so don't name functions that.
-- **Inside `main.lua`, refer to yourself by id**: `camring.settings`, `camring.update()`.
+- **Inside `main.lua`, refer to yourself by id**: `my_addon.settings`, `my_addon.update()`.
 
 ## Settings
 
@@ -172,7 +173,7 @@ Keep scripts short and put the work in `main.lua`:
 
 ```lua
 -- scripts/camera.lua
-camring.update()
+my_addon.update()
 ```
 
 ## Places: putting things into Autom8's screens
@@ -191,7 +192,7 @@ Autom8's own style. Switch the add-on off and its elements are gone.
 function M.insights(args)
   local use = usage.ai({days = args.days})
   return {
-    {kind = "stat", label = "AI cost", value = use.text, icon = "payments"},
+    {kind = "stat", label = "Usage", value = use.text, icon = "payments"},
   }
 end
 ```
@@ -217,8 +218,8 @@ it and Autom8 draws it.
 
 ```json
 "pages": [
-  {"id": "chat", "title": "Assistant", "function": "chat", "opens_on": ["assist"]},
-  {"id": "cost", "title": "AI cost", "function": "cost"}
+  {"id": "chat", "title": "Chat", "function": "chat", "opens_on": ["assist"]},
+  {"id": "cost", "title": "Usage", "function": "cost"}
 ]
 ```
 
@@ -226,7 +227,7 @@ it and Autom8 draws it.
 function M.cost(args)
   local use = usage.ai({days = 30})
   return {
-    title = "AI cost",
+    title = "Usage",
     elements = {
       {kind = "stat", label = "30 days", value = use.text, icon = "payments"},
       {kind = "button", label = "Reset", style = "danger", action = {call = "reset"}},
@@ -262,7 +263,7 @@ panel at the bottom of the screen, with the app above it still usable. The perso
 bubble anywhere, tap it to bring the panel back, and drag it to the bottom of the screen (or long-press it) to close.
 
 ```json
-"pages": [{"id": "bubble", "title": "Assistant", "function": "bubble", "float": true, "opens_on": ["assist"]}]
+"pages": [{"id": "bubble", "title": "Chat", "function": "bubble", "float": true, "opens_on": ["assist"]}]
 ```
 
 It is an ordinary page otherwise: the same elements, actions and `input`. Two things are worth knowing:
@@ -329,7 +330,10 @@ API key under Settings → AI models, and to allow the microphone; without them 
 | `divider`, `space` | | A line; a gap. |
 
 `icon` is one of: `payments`, `chart`, `bolt`, `star`, `time`, `check`, `warning`, `heart`, `message`, `sparkle`,
-`mic`, `delete`, `settings`, `person`, `note`, `play`, `add`, `info`, `memory`, `open`.
+`mic`, `delete`, `settings`, `person`, `note`, `play`, `add`, `info`, `memory`, `open`, `watch`, `vibration`, `camera`,
+`home`, `notifications`, `phone`, `music`, `place`, `calendar`, `mail`, `battery`, `light`, `sleep`, `pulse`, `calm`,
+`assistant`, `layers`, `lock`, `wifi`, `car`, `code`, `search`, `weather`. A name this version does not know is drawn as the
+plain add-on icon.
 
 ### Actions
 
@@ -482,7 +486,7 @@ Files the add-on brings: sounds, pictures, text.
 
 ```json
 "assets": [
-  {"file": "assets/chime.wav", "name": "RingChime", "folder": "Camera ring", "description": "Played when the camera opens"}
+  {"file": "assets/chime.wav", "name": "RingChime", "folder": "My add-on", "description": "Played when the camera opens"}
 ]
 ```
 
@@ -495,7 +499,7 @@ Autom8 guards anything sensitive behind access the person grants: notifications,
 on. Autom8 reads your code, works out which access its functions require, and asks the person for exactly that when
 they switch the add-on on:
 
-> **Turn on Camera ring?** It will be allowed to use: Screen control.
+> **Turn on My add-on?** It will be allowed to use: Screen control.
 
 An add-on that decides while running what to call (an assistant picking a tool, say) can't be read that way. It
 lists the extra access in `addon.json`, by the names Autom8 uses: `"access": ["ai", "speech", "launch"]`. The person is
