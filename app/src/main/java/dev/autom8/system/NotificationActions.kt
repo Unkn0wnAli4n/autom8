@@ -55,7 +55,73 @@ object NotificationActions {
             "time" to sbn.postTime, "ongoing" to sbn.isOngoing, "clearable" to sbn.isClearable,
             "actions" to n.actions.orEmpty().map { it.title?.toString().orEmpty() },
             "canReply" to n.actions.orEmpty().any { a -> a.remoteInputs.orEmpty().any { it.allowFreeFormInput } },
-        )
+        ) + live(sbn, context)
+    }
+
+    /**
+     * What an ongoing notification is keeping track of: its category ("alarm", "progress", "navigation", "call",
+     * "stopwatch", "transport"…), a clock it shows ({start} counting up from, or {ends} counting down to, in ms
+     * since 1970), a bar ({value, max} or indeterminate), and its small line (subText). Empty bits are left out.
+     */
+    fun live(sbn: android.service.notification.StatusBarNotification, context: Context? = null): Map<String, Any?> {
+        val n = sbn.notification; val e = n.extras
+        val out = mutableMapOf<String, Any?>("category" to n.category, "subText" to e.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString())
+        if (e.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) && n.`when` > 0) {
+            out["clock"] = if (e.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)) mapOf("ends" to n.`when`) else mapOf("start" to n.`when`)
+        }
+        val max = e.getInt(Notification.EXTRA_PROGRESS_MAX, 0); val indeterminate = e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        if (max > 0 || indeterminate) out["progress"] = mapOf("value" to e.getInt(Notification.EXTRA_PROGRESS, 0), "max" to max, "indeterminate" to indeterminate)
+        if (n.color != 0 && n.color != Notification.COLOR_DEFAULT) out["color"] = String.format("#%06x", n.color and 0xffffff)
+        // Apps that draw their own notification (Clock timers and stopwatches, some recorders) keep the clock and words in that drawing, not in the extras.
+        if (context != null && (n.contentView != null || n.bigContentView != null)) runCatching { drawn(context, sbn) }.getOrNull()?.let { d ->
+            if (out["clock"] == null) d["clock"]?.let { out["clock"] = it }
+            if (out["progress"] == null) d["progress"]?.let { out["progress"] = it }
+            val texts = (d["texts"] as? List<*>).orEmpty().map { it.toString() }
+            if (e.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank()) texts.getOrNull(0)?.let { out["title"] = it }
+            if (e.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank()) texts.drop(1).joinToString(" · ").takeIf { it.isNotBlank() }?.let { out["text"] = it.take(300) }
+        }
+        return out.filterValues { it != null }
+    }
+
+    private val drawnCache = android.util.LruCache<String, Map<String, Any?>>(24)
+    /** What an app's own notification drawing shows: its running clock, its words and its bar (made the way a home screen makes a widget, never shown). */
+    private fun drawn(context: Context, sbn: android.service.notification.StatusBarNotification): Map<String, Any?> {
+        val id = "${sbn.key}:${sbn.postTime}:${sbn.notification.`when`}"
+        drawnCache.get(id)?.let { return it }
+        val main = android.os.Looper.getMainLooper()
+        var result: Map<String, Any?> = emptyMap()
+        val work = Runnable { runCatching {
+            val views = sbn.notification.contentView ?: sbn.notification.bigContentView ?: return@runCatching
+            val root = views.apply(context, android.widget.FrameLayout(context))
+            val texts = mutableListOf<String>(); var clock: Map<String, Any?>? = null; var progress: Map<String, Any?>? = null
+            fun walk(v: android.view.View) {
+                if (v.visibility != android.view.View.VISIBLE) return
+                when (v) {
+                    is android.widget.Chronometer -> if (clock == null) {
+                        val started = runCatching { android.widget.Chronometer::class.java.getDeclaredField("mStarted").apply { isAccessible = true }.getBoolean(v) }.getOrDefault(true)
+                        val shift = v.base - android.os.SystemClock.elapsedRealtime(); val wall = System.currentTimeMillis()
+                        val down = android.os.Build.VERSION.SDK_INT >= 24 && v.isCountDown
+                        clock = when {
+                            !started -> mapOf("paused" to true, "left" to (if (down) shift else -shift).coerceAtLeast(0) / 1000.0, "down" to down)
+                            down -> mapOf("ends" to wall + shift)
+                            else -> mapOf("start" to wall + shift)
+                        }
+                    }
+                    is android.widget.TextView -> v.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && texts.size < 4 }?.let { texts += it }
+                    is android.widget.ProgressBar -> if (progress == null && v.javaClass == android.widget.ProgressBar::class.java) progress = mapOf("value" to v.progress, "max" to v.max, "indeterminate" to v.isIndeterminate)
+                }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(root)
+            result = mapOf("clock" to clock, "progress" to progress, "texts" to texts)
+        } }
+        if (android.os.Looper.myLooper() == main) work.run() else {
+            val done = java.util.concurrent.CountDownLatch(1)
+            android.os.Handler(main).post { work.run(); done.countDown() }
+            done.await(1500, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
+        drawnCache.put(id, result)
+        return result
     }
 
     /** Active notifications from other apps, newest first; [app] narrows to one package. */

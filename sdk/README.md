@@ -415,6 +415,19 @@ Things an overlay often needs: `apps.icon({package, size})` and `media.art({size
 address for an `<img>`; `media.nowPlaying()` says what is playing (with `appName`), `media.open()` opens that player;
 `device.state().app` is the app in front.
 
+Keeping track of things that are going on (level 11):
+
+| | |
+|---|---|
+| `media.changed` trigger | Something started or stopped playing, the track changed, it jumped, or the cover arrived. `event.change` is `track`, `playing`, `paused`, `stopped`, `jumped` or `art`; with `title`, `artist`, `album`, `app`, `appName`, `playing`, `position` and `duration` (seconds), `at` (when `position` was true, in ms) and `canSeek`. Plain progress isn't an event: work the position out from `position`, `playing` and `at`. |
+| `media.seek({seconds})` / `media.seek({by})` | Jump to a point in the track, or by some seconds from where it is (negative goes back). `canSeek` in `media.nowPlaying()` says whether the player allows it. `nowPlaying().position` is now where the track is at this moment. |
+| `notification.removed` trigger | A notification went away (swiped, or taken down by its app: a timer that finished, a download that completed). `key`, `package`, `appName`, `title`, `ongoing`. |
+| On notifications | Events and `notifications.list()` also give `category` (`alarm`, `call`, `navigation`, `progress`, `transport`…), `subText`, `color`, a running clock as `clock` (`{ends}` counting down or `{start}` counting up, in ms; `{paused, left}` when it is stopped) and a bar as `progress` (`{value, max, indeterminate}`). These come from the app's own drawing too, so Clock timers and stopwatches have them. |
+
+To hear about ongoing notifications as well, give the trigger `{"type": "notification.received", "options": {"ongoing": true}}`
+in `scripts`. A notification that only updates its clock or bar counts again only when the clock starts or stops, or the bar
+moves on by a tenth.
+
 Nothing should sit still on the screen for hours: draw when there is something to show, and take it away again.
 
 ## Storage
@@ -682,6 +695,7 @@ level 5.
 | 8 | 0.10.7 | `echo` detector and `sweep` (distance to moving things), `feed` on `sound.listen`, `live.send`, and the `html` page element. |
 | 9 | 0.10.8 | Live pages on the watch (`opens_on` `watch`, `live.watch`, `live.watchInstructions`), `live.awake`. `direction` and `closest` on the `echo` detector (an `angle` for each target, from two microphones), and its `hearing`, `profile`, `peak`, `needs` readings. Echoes are measured more reliably. |
 | 10 | 0.10.8 | The `card` element; `via` in live tool calls. `automations.get` and `automations.compose` (write a new automation with AI, or change one as asked), with the Create and change automations access (`automations`). A `stop` function that runs when the add-on is switched off. Functions starting with `_` can be called by its own pages but aren't offered to automations. `grab` on `html`. `gestures.list`, `save`, `delete`, `config` and `configure` (changing them needs the `gestures` access). |
+| 11 | 0.10.9 | `media.changed` and `notification.removed` triggers, `media.seek`, and live details on notifications: `category`, `clock`, `progress`, `color`, `subText` (read from the app's own drawing when it draws its own). |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

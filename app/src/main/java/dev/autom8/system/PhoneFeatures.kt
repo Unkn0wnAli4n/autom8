@@ -153,9 +153,33 @@ object PhoneFeatures {
         context.getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(context, dev.autom8.runtime.NotificationEvents::class.java))
     }.getOrElse { error("Media control needs Autom8's notification access (Settings → Messaging → step 1)") }
 
+    /** The player that matters: one that is playing, else the newest. */
+    fun pick(list: List<android.media.session.MediaController>): android.media.session.MediaController? =
+        list.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
+
+    /** Where the track is now: players report a position at a moment, and it moves on while playing. */
+    fun positionMs(ps: android.media.session.PlaybackState?): Long {
+        ps ?: return 0
+        val base = ps.position.coerceAtLeast(0)
+        if (ps.state != android.media.session.PlaybackState.STATE_PLAYING || ps.lastPositionUpdateTime <= 0) return base
+        return base + ((android.os.SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime) * ps.playbackSpeed.coerceAtLeast(0f)).toLong()
+    }
+
+    /** Jumps in what is playing: to [seconds] from the start, or by [by] seconds (negative goes back). */
+    fun seek(context: Context, seconds: Double?, by: Double?): Map<String, Any?> {
+        val s = pick(sessions(context)) ?: error("Nothing is playing")
+        val now = positionMs(s.playbackState)
+        val duration = s.metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 }
+        var to = when { seconds != null -> (seconds * 1000).toLong(); by != null -> now + (by * 1000).toLong(); else -> error("Give seconds (where to) or by (how far)") }
+        to = to.coerceAtLeast(0); if (duration != null) to = to.coerceAtMost(duration - 500)
+        if ((s.playbackState?.actions ?: 0L) and android.media.session.PlaybackState.ACTION_SEEK_TO == 0L) error("${appLabel(context, s.packageName)} doesn't allow jumping within a track")
+        s.transportControls.seekTo(to)
+        return mapOf("position" to to / 1000.0, "app" to s.packageName)
+    }
+
     fun media(context: Context, action: String): Map<String, Any?> {
         val code = when (action) { "play" -> KeyEvent.KEYCODE_MEDIA_PLAY; "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE; "toggle" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE; "next" -> KeyEvent.KEYCODE_MEDIA_NEXT; "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; "stop" -> KeyEvent.KEYCODE_MEDIA_STOP; else -> error("Unknown media action") }
-        val session = sessions(context).firstOrNull()
+        val session = pick(sessions(context))
         if (session != null) {
             val t = session.transportControls
             when (action) { "play" -> t.play(); "pause" -> t.pause(); "next" -> t.skipToNext(); "previous" -> t.skipToPrevious(); "stop" -> t.stop()
@@ -190,7 +214,7 @@ object PhoneFeatures {
 
     /** The cover of what is playing, as a small picture a page can show; null when there is none. Players differ in where they put it: the session's picture, an address to it, or only the big picture on their notification. */
     fun art(context: Context, size: Int): Map<String, Any?>? {
-        val s = sessions(context).firstOrNull() ?: return null; val md = s.metadata
+        val s = pick(sessions(context)) ?: return null; val md = s.metadata
         var b: android.graphics.Bitmap? = md?.getBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(android.media.MediaMetadata.METADATA_KEY_ART) ?: md?.getBitmap(android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if (b == null) for (key in listOf(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART_URI, android.media.MediaMetadata.METADATA_KEY_ART_URI, android.media.MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)) {
             val uri = md?.getString(key)?.takeIf { it.startsWith("content://") || it.startsWith("android.resource://") } ?: continue
@@ -202,18 +226,18 @@ object PhoneFeatures {
 
     /** Opens the app that is playing, at what it is playing where the player says how. */
     fun openPlayer(context: Context): Map<String, Any?> {
-        val s = sessions(context).firstOrNull() ?: error("Nothing is playing")
+        val s = pick(sessions(context)) ?: error("Nothing is playing")
         val sent = runCatching { s.sessionActivity?.send(); s.sessionActivity != null }.getOrDefault(false)
         if (!sent) context.startActivity((context.packageManager.getLaunchIntentForPackage(s.packageName) ?: error("Can't open ${appLabel(context, s.packageName)}")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         return mapOf("opened" to true, "app" to s.packageName)
     }
 
     fun nowPlaying(context: Context): Map<String, Any?>? {
-        val s = sessions(context).firstOrNull() ?: return null
+        val s = pick(sessions(context)) ?: return null
         val md = s.metadata
         return mapOf("app" to s.packageName, "appName" to appLabel(context, s.packageName), "title" to md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE), "artist" to md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST),
             "album" to md?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM), "playing" to (s.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING),
-            "position" to s.playbackState?.position?.div(1000.0), "duration" to md?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 }?.div(1000.0))
+            "position" to s.playbackState?.let { positionMs(it) / 1000.0 }, "canSeek" to ((s.playbackState?.actions ?: 0L) and android.media.session.PlaybackState.ACTION_SEEK_TO != 0L), "duration" to md?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 }?.div(1000.0))
     }
 
     // ------------------------------------------------------------ Do Not Disturb, alarms, state

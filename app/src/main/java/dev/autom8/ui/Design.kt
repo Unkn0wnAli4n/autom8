@@ -267,6 +267,8 @@ internal val Triggers = listOf(
     TriggerInfo("call.ended", "Call ended", "When a call ends (event.missed says if it was missed).", Icons.Outlined.CallEnd, "Phone"),
     TriggerInfo("device.boot", "Device restarts", "After the phone finishes booting.", Icons.Outlined.RestartAlt),
     TriggerInfo("notification.received", "Notification arrives", "When an app posts a notification (optionally only one app's, or ones with certain words).", Icons.Outlined.NotificationsActive, "Notification access", group = "Apps & screen"),
+    TriggerInfo("notification.removed", "Notification goes away", "When a notification is swiped away or its app takes it down: a timer that finished, a download that completed, a call that ended.", Icons.Outlined.NotificationsOff, "Notification access", group = "Apps & screen"),
+    TriggerInfo("media.changed", "Music or video changes", "When something starts or stops playing, the track changes, or it skips back or jumps. event.change says which: track, playing, paused, stopped, jumped, or art (the cover arrived).", Icons.Outlined.MusicNote, "Notification access", group = "Apps & screen"),
     TriggerInfo("notification.words", "Notification with certain words", "When a notification contains any of your words, e.g. “delivered” or a name. Reply to it with notifications.reply and event.key.", Icons.Outlined.MarkChatUnread, "Notification access", group = "Apps & screen"),
     TriggerInfo("messages.received", "Message received", "When a new message arrives in an approved conversation.", Icons.Outlined.Forum, "Notification access + approved conversations", group = "Apps & screen"),
     TriggerInfo("app.foreground", "App opened", "When a chosen app comes to the foreground.", Icons.Outlined.OpenInNew, "Usage access", group = "Apps & screen"),
@@ -298,7 +300,7 @@ internal val Triggers = listOf(
 /** Triggers that have settings (TriggerSettingsDialog). */
 internal val TriggersWithOptions = setOf("automation.finished", "interval", "time.daily", "sun.rise", "sun.set", "calendar.before", "calendar.start", "location.enter", "location.exit", "wifi.connected", "wifi.disconnected",
     "bluetooth.connected", "bluetooth.disconnected", "nfc.tag", "app.closed", "screen.text", "webhook", "custom",
-    "notification.received", "notification.words", "app.foreground", "app.used", "screentime.limit", "steps.goal", "car.parked", "gesture.drawn", "qr.scanned", "clipboard.changed", "fingerprint.swipe", "watch.button", "watch.heartRate", "watch.steps", "watch.battery")
+    "notification.received", "notification.words", "notification.removed", "media.changed", "app.foreground", "app.used", "screentime.limit", "steps.goal", "car.parked", "gesture.drawn", "qr.scanned", "clipboard.changed", "fingerprint.swipe", "watch.button", "watch.heartRate", "watch.steps", "watch.battery")
 internal fun triggerInfo(canonical: String) = Triggers.firstOrNull { it.canonical == canonical }
     ?: if (canonical == dev.autom8.runtime.Modules.TRIGGER) TriggerInfo(canonical, "Module", "Shared functions: other automations load it with require. It never runs by itself.", Icons.Outlined.Extension) else TriggerInfo(canonical, canonical, "", Icons.Outlined.Bolt)
 internal fun triggerLabel(s: String) = triggerInfo(s).label

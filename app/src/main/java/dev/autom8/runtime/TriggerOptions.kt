@@ -99,6 +99,7 @@ object TriggerOptions {
                     (if (type == "notification.words") words.isNotEmpty() && words.any { it in body } else words.isEmpty() || words.any { it in body }) &&
                     (o["ongoing"] == true || payload["ongoing"] != true)
             }
+            "notification.removed", "media.changed" -> text(o, "app").let { app -> app.isEmpty() || payload["package"] == app || payload["appName"]?.toString()?.contains(app, true) == true }
             "gesture.drawn" -> text(o, "gesture").isEmpty() || payload["gesture"]?.toString().equals(text(o, "gesture"), true)
             "qr.scanned", "clipboard.changed" -> text(o, "contains").isEmpty() || payload["text"]?.toString()?.contains(text(o, "contains"), true) == true
             "fingerprint.swipe" -> text(o, "direction").isEmpty() || payload["direction"] == text(o, "direction")

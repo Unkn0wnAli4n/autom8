@@ -40,7 +40,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     val calls = registry.capabilities().filter { c -> c.permission != null && Regex("(^|[^\\w.])" + Regex.escape(c.path) + "\\s*\\(").containsMatchIn(source) }.mapNotNull { it.permission }
     // Add-on functions run with this automation's access, so it needs whatever the add-on's code uses.
     val addons = registry.capabilities().filter { c -> c.needs.isNotEmpty() && Regex("(^|[^\\w.])" + Regex.escape(c.path) + "\\s*\\(").containsMatchIn(source) }.flatMap { it.needs }.toSet()
-    val fromTrigger = when (trigger) { "notification.received", "notification.words" -> setOf("notificationEvents"); "messages.received" -> setOf("messagesRead"); else -> emptySet() }
+    val fromTrigger = when (trigger) { "notification.received", "notification.words", "notification.removed" -> setOf("notificationEvents"); "messages.received" -> setOf("messagesRead"); else -> emptySet() }
     val shared = if (Regex("(^|[^\\w.])data\\.(get|set|increment)\\s*\\(").containsMatchIn(source)) setOf("sharedData") else emptySet()
     // Sending to people first: WhatsApp presses Send through UI control; Discord uses the network.
     val extra = buildSet {

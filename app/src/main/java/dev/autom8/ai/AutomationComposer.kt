@@ -28,7 +28,9 @@ object AutomationComposer {
         "webhook" to "text, title, topic", "custom" to "name, data", "nfc.tag" to "tag", "screen.text" to "text, package", "calendar.before" to "title, start (ms), event", "calendar.start" to "title, start (ms), event",
         "time.daily" to "time", "interval" to "every (minutes)", "data.changed" to "key, origin", "gesture.drawn" to "gesture (its name), score", "clipboard.changed" to "text", "qr.scanned" to "text", "share.received" to "text, url, subject, uri, type, from", "email.received" to "id, from, fromAddress, subject, text, time",
         "steps.goal" to "steps, goal", "screentime.limit" to "minutes, limit, app (if it's for one app)", "car.parked" to "lat, lon, device", "flashlight.on" to "on", "flashlight.off" to "on", "camera.inUse" to "inUse, camera", "camera.released" to "inUse, camera",
-        "notification.words" to "app, package, title, text, key, canReply, word (the one that matched)")
+        "notification.words" to "app, package, title, text, key, canReply, word (the one that matched)",
+        "notification.removed" to "app, package, title, key, category, ongoing",
+        "media.changed" to "change (track, playing, paused, stopped, jumped, art), title, artist, album, app, appName, playing, position, duration, at (ms), canSeek")
 
     private const val OPTIONS = """Trigger settings ("options"), only for these triggers (others: {}):
 - time.daily {time: "07:00", days: [1,2,3,4,5]}  (1 = Monday; leave days out for every day)
@@ -197,7 +199,7 @@ To speak: tts.speak."""
         val diagnostics=Diagnostics(registry).check(a.source)
         // Access it needs: what its functions use, plus what its trigger needs to receive events at all.
         val grants=registry.capabilities().filter {a.source.contains(it.path+"(") || a.source.contains("'${it.path}'") || a.source.contains("\"${it.path}\"")}.mapNotNull {it.permission}.toSet()+
-            when(a.trigger) {"notification.received","notification.words"->setOf("notificationEvents");"messages.received"->setOf("messagesRead");else->emptySet()}
+            when(a.trigger) {"notification.received","notification.words","notification.removed"->setOf("notificationEvents");"messages.received"->setOf("messagesRead");else->emptySet()}
         // A named place becomes real coordinates (from Places).
         val options=composedOptions.toMutableMap()
         if(a.trigger=="location.enter" || a.trigger=="location.exit") dev.autom8.runtime.Places.find(context,options["place"]?.toString())?.let {options.putAll(dev.autom8.runtime.Places.options(it))}

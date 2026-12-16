@@ -107,6 +107,8 @@ internal object RunStory {
             "location.enter" -> "you arrived at " + (s("place") ?: "a place")
             "location.exit" -> "you left " + (s("place") ?: "a place")
             "notification.received", "notification.words" -> "a notification arrived" + (s("appName")?.let { " from $it" } ?: "")
+            "notification.removed" -> "a notification went away" + (s("appName")?.let { " from $it" } ?: "")
+            "media.changed" -> when (s("change")) { "track" -> "the track changed" + (s("title")?.let { " to $it" } ?: ""); "playing" -> "playback started"; "paused" -> "playback paused"; "stopped" -> "playback stopped"; else -> "the track jumped" }
             "messages.received" -> "a message arrived" + (s("sender")?.let { " from $it" } ?: "")
             "call.ringing" -> "the phone rang"
             "call.ended" -> "a call ended"

@@ -48,6 +48,8 @@ internal fun eventFields(trigger: String): List<Pair<String, String>> = when (tr
     "location.enter", "location.exit" -> listOf("event.place" to "Place name", "event.distance" to "Distance from its centre (m)")
     "wifi.connected", "wifi.disconnected" -> listOf("event.ssid" to "Network name")
     "bluetooth.connected", "bluetooth.disconnected" -> listOf("event.device" to "Device name")
+    "notification.removed" -> listOf("event.app" to "App", "event.title" to "Title", "event.package" to "Package name", "event.key" to "Notification", "event.category" to "Kind")
+    "media.changed" -> listOf("event.change" to "What changed", "event.title" to "Title", "event.artist" to "Artist", "event.appName" to "App", "event.playing" to "Playing", "event.position" to "Position (s)", "event.duration" to "Length (s)")
     "notification.received", "notification.words" -> listOf("event.app" to "App", "event.title" to "Title", "event.text" to "Text", "event.package" to "Package name", "event.key" to "Notification (to reply / act on)", "event.canReply" to "Can be replied to")
     "messages.received" -> listOf("event.text" to "Message text", "event.sender" to "Sender", "event.app" to "App", "event.conversation" to "Conversation", "event.isGroup" to "Is a group chat", "event.canReply" to "Can reply", "event.messageId" to "Message id")
     "app.foreground" -> listOf("event.app" to "App opened", "event.package" to "Package name")

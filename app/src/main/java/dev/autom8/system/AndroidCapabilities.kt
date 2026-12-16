@@ -201,6 +201,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "clipboard.get"->PhoneFeatures.getClipboard(context) ?: runCatching {(ShizukuClient.call(context,"clipboard") as? Map<*,*>)?.get("text") as? String}.getOrNull()
         "media.play","media.pause","media.toggle","media.next","media.previous","media.stop"->PhoneFeatures.media(context,name.substringAfter('.'))
         "media.nowPlaying"->PhoneFeatures.nowPlaying(context)
+        "media.seek"->PhoneFeatures.seek(context,(args["seconds"] as? Number)?.toDouble(),(args["by"] as? Number)?.toDouble())
         "media.open"->PhoneFeatures.openPlayer(context)
         "media.art"->PhoneFeatures.art(context,(args["size"] as? Number)?.toInt() ?: 160)
         "apps.icon"->PhoneFeatures.appIcon(context,(args["package"] ?: args["app"] ?: error("Give the app's package")).toString(),(args["size"] as? Number)?.toInt() ?: 96)
