@@ -14,6 +14,7 @@ You need a text editor and Python 3. You do not need Android Studio.
 - [Scripts: what it does by itself](#scripts-what-it-does-by-itself)
 - [Places: putting things into Autom8's screens](#places-putting-things-into-autom8s-screens)
 - [Assets](#assets)
+- [Buzzes and sounds on the watch](#buzzes-and-sounds-on-the-watch)
 - [Access and safety](#access-and-safety)
 - [Testing on a phone](#testing-on-a-phone)
 - [Limits](#limits)
@@ -494,6 +495,48 @@ Files the add-on brings: sounds, pictures, text.
 They are added to the person's assets when the add-on is installed, and code uses them like any asset:
 `audio.play({asset = assets.RingChime})`. One asset can be 20 MB at most, all of them together 60 MB.
 
+
+## Buzzes and sounds on the watch
+
+The watch plays whatever it is given, so how something buzzes or sounds is decided by your add-on alone. What to play
+is a score: a line of symbols, one step each, and a table saying what each symbol is.
+
+```lua
+watch.play({
+  code = "0a1b1",
+  symbols = {
+    ["0"] = {ms = 60,  buzz = 45,  sound = {hz = 1080, to = 720}},
+    ["1"] = {ms = 240, buzz = 100, sound = {hz = 1600, to = 2400, harmonics = {1, 0, 0.35, 0, 0.2}}},
+    a = {ms = 130},                       -- a gap: no buzz, no sound
+    b = {ms = 260},
+  },
+  volume = 60, stopWhenLowered = true,
+})
+```
+
+A symbol has `ms` (how long the step lasts), `buzz` (how hard, 0 to 100; 0 or missing is still), `sound`, and `text`
+(how it reads in the watch's note of what it played; `""` for a gap). Symbols missing from the table are skipped.
+
+A sound is a tone made on the watch:
+
+| Field | Meaning |
+|---|---|
+| `hz`, `to` | The pitch, gliding from `hz` to `to` over the step |
+| `wave` | `sine`, `triangle`, `square`, `saw` or `noise` |
+| `harmonics` | Overtones by strength, instead of a named wave: `{1, 0, 0.35}` |
+| `volume` | 0 to 1 |
+| `attack`, `release` | Fade in and out, in ms (default 4) |
+| `decay` | Dies away, halving every this many ms, like a pluck |
+| `delay` | Starts this many ms into the step |
+| `layers` | Several sounds at once: `{sound, sound}` |
+
+or a sound file your add-on brings: `{clip = assets.Name, fit = "cut", rate = 1}`. `fit` is `cut` (stops with the step),
+`loop` (repeats to fill it), `whole` (plays to its end) or `stretch` (sped up or slowed to fit). A file can be 2 MB at
+most; it crosses to the watch once and stays there while something uses it.
+
+`watch.tapTime` takes the same symbols, with `times`: one score per minute of the day, 1440 of them (or 720 for a
+12-hour clock), worked out by your add-on. The watch then plays the score for the minute it is lifted in.
+
 ## Access and safety
 
 Autom8 guards anything sensitive behind access the person grants: notifications, the network, screen control and so
@@ -560,6 +603,7 @@ level 5.
 | 3 | 0.5.0 | Floating pages (`float`, `bubble`, `input.continue`, `spoken`), `secret` settings. |
 | 4 | 0.6.0 | Live voice on floating pages (`live`). Settings: `colour`, `choice`, sliders (`min`, `max`, `step`, `unit`), `group`, `help`. Overlays: `handler`, `width` and `height`, and the page's `hole`, `resize`, `region`, `focus`, `outside`, `haptic`. `apps.icon`, `media.art`, `media.open`. |
 | 5 | 0.10.0 | `health.today`, `health.week` and `health.summary` (Health Connect, needs the Health data access). Page icons `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`. `howto`. |
+| 6 | 0.10.4 | `watch.play`: buzz and sound anything on the watch from a score (see [Buzzes and sounds on the watch](#buzzes-and-sounds-on-the-watch)). `watch.tapTime` takes scores too, and sound files as `{clip = assets.Name}`. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

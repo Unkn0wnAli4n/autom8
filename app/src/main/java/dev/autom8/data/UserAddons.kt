@@ -126,7 +126,7 @@ object UserAddons {
      * level N runs on every later level. An add-on says the lowest level it needs ("requires": {"api": N}) and can read
      * the level it is running on as id.api, to use newer things only where they exist.
      */
-    const val API = 5
+    const val API = 6
     const val NS = "addons.user"
     const val MAX_ASSET = 20_000_000
     const val MAX_TOTAL = 60_000_000L

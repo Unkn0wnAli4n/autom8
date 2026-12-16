@@ -1,9 +1,6 @@
 package dev.autom8.wear
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -11,8 +8,6 @@ import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
-import android.os.VibrationEffect
-import android.os.Vibrator
 import org.json.JSONObject
 import java.util.Calendar
 
@@ -96,92 +91,33 @@ object TapTime {
     }
 
     /** Buzzes a time now (the current one unless [hour] is given), with its sound if asked. Returns how it reads. */
-    fun buzz(c: Context, cfg: JSONObject, hour: Int? = null, minute: Int? = null): String = play(c, cfg, hour, minute).text
+    fun buzz(c: Context, cfg: JSONObject, hour: Int? = null, minute: Int? = null): String = play(c, cfg, hour, minute, lift = false).text
 
-    private fun play(c: Context, cfg: JSONObject, hour: Int? = null, minute: Int? = null): Pattern {
+    /**
+     * How a time buzzes and sounds. An add-on that sends its own scores ("times": one per minute of the day, 1440 of them,
+     * or 720 for a 12-hour clock; and "symbols", see [Sound]) decides everything about it, so a new code or sound needs no
+     * new watch app. Without them the codes built in here are used, as add-ons from before scores expect.
+     */
+    fun score(hour: Int, minute: Int, cfg: JSONObject): Sound.Score {
+        val times = Sound.perMinute(cfg, "times"); val symbols = cfg.optJSONObject("symbols")
+        if (times != null && symbols != null && (times.size == 1440 || times.size == 720)) {
+            val i = ((hour * 60 + minute.coerceIn(0, 59)) % times.size + times.size) % times.size
+            return Sound.score(times[i], symbols)
+        }
+        val p = pattern(hour, minute, cfg)
+        // The tones of 0.10.3, for its add-on: a 0 low and falling, a 1 high, rising and brighter.
+        val z = cfg.optDouble("zeroHz", 900.0).coerceIn(200.0, 4000.0); val o = cfg.optDouble("oneHz", 2000.0).coerceIn(200.0, 4000.0)
+        val zero = JSONObject().put("hz", z * 1.2).put("to", z * 0.8).put("volume", 0.75)
+        val one = JSONObject().put("hz", o * 0.8).put("to", o * 1.2).put("harmonics", org.json.JSONArray(listOf(1, 0, 0.35, 0, 0.2))).put("volume", 0.9)
+        return Sound.Score(p.timings, p.amplitudes, p.kinds.map { when (it) { 1 -> zero; 2 -> one; else -> null } }, p.text)
+    }
+
+    private fun play(c: Context, cfg: JSONObject, hour: Int?, minute: Int?, lift: Boolean): Sound.Score {
         val now = Calendar.getInstance()
-        val p = pattern(hour ?: now.get(Calendar.HOUR_OF_DAY), minute ?: now.get(Calendar.MINUTE), cfg)
-        stop(c)
-        if (cfg.optBoolean("sound")) runCatching { sound(p, cfg.optInt("soundVolume", 60).coerceIn(5, 100)) }
-        val v = c.getSystemService(Vibrator::class.java)
-        runCatching { v.vibrate(if (v.hasAmplitudeControl()) VibrationEffect.createWaveform(p.timings, p.amplitudes, -1) else VibrationEffect.createWaveform(p.timings, -1)) }
-        return p
-    }
-
-    // ------------------------------------------------------------ The sound: one tone per place, as long as its buzz
-
-    @Volatile private var track: AudioTrack? = null
-    private const val RATE = 22_050
-
-    /**
-     * The whole pattern as one sound, laid out on the same timings as the buzzes: a lower, softer tone for a 0 and a
-     * higher, fuller one for a 1, each exactly as long as its buzz, silence in between. Faded in and out over a few
-     * milliseconds so the tones don't click.
-     */
-    private fun sound(p: Pattern, volume: Int) {
-        val total = p.timings.sum(); if (total <= 0) return
-        val pcm = ShortArray((total * RATE / 1000).toInt() + 1)
-        var at = 0
-        p.timings.forEachIndexed { i, ms ->
-            val n = (ms * RATE / 1000).toInt()
-            val kind = p.kinds.getOrElse(i) { 0 }
-            if (kind > 0) {
-                val hz = if (kind == 2) 1046.5 else 659.3          // C6 for a 1, E5 for a 0
-                val peak = 32767 * volume / 100.0 * (if (kind == 2) 1.0 else 0.7)
-                val fade = minOf(RATE * 4 / 1000, n / 3)
-                for (j in 0 until n) {
-                    if (at + j >= pcm.size) break
-                    val env = when { j < fade -> j.toDouble() / fade; j >= n - fade -> (n - j).toDouble() / fade; else -> 1.0 }
-                    pcm[at + j] = (Math.sin(2 * Math.PI * hz * j / RATE) * peak * env).toInt().toShort()
-                }
-            }
-            at += n
-        }
-        val t = AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-            .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size * 2).build()
-        t.write(pcm, 0, pcm.size); t.play(); track = t
-        handler.postDelayed({ if (track === t) { track = null; runCatching { t.release() } } }, total + 500)
-    }
-
-    /** Stops the buzzing and its sound at once. */
-    fun stop(c: Context) {
-        runCatching { c.getSystemService(Vibrator::class.java).cancel() }
-        track?.let { t -> track = null; runCatching { t.stop(); t.release() } }
-        lowered?.let { (sm, l) -> lowered = null; runCatching { sm.unregisterListener(l) } }
-    }
-
-    // ------------------------------------------------------------ Lowering the wrist stops it
-
-    @Volatile private var lowered: Pair<SensorManager, SensorEventListener>? = null
-
-    /**
-     * While a lift's buzzing lasts, watches which way the face points. Held up to be read, the face points mostly at the
-     * sky; with the arm lowered it turns to the side or down. Once it has been turned away for a fifth of a second, the
-     * buzzing and the sound stop.
-     */
-    private fun stopWhenLowered(c: Context, lasts: Long) {
-        val sm = c.getSystemService(SensorManager::class.java)
-        val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
-        val started = System.currentTimeMillis(); var awaySince = 0L; var z = 9.8f; var g = 9.8f
-        val l = object : SensorEventListener {
-            override fun onSensorChanged(e: SensorEvent) {
-                // Smoothed, so a shake or a tap on the wrist isn't taken for a lowered arm.
-                z += (e.values[2] - z) * 0.3f
-                val m = Math.sqrt((e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]).toDouble()).toFloat()
-                g += (m - g) * 0.3f
-                val now = System.currentTimeMillis()
-                if (now - started < 250) return
-                val up = if (g > 1f) z / g else 1f
-                if (up < 0.35f) { if (awaySince == 0L) awaySince = now else if (now - awaySince >= 200) { note(c, "lowered", null, "stopped: wrist lowered"); stop(c) } }
-                else awaySince = 0L
-            }
-            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
-        }
-        lowered = sm to l
-        sm.registerListener(l, sensor, SensorManager.SENSOR_DELAY_GAME, handler)
-        handler.postDelayed({ if (lowered?.second === l) { lowered = null; runCatching { sm.unregisterListener(l) } } }, lasts + 200)
+        val s = score(hour ?: now.get(Calendar.HOUR_OF_DAY), minute ?: now.get(Calendar.MINUTE), cfg)
+        Sound.perform(c, s, cfg.optInt("soundVolume", 60).coerceIn(0, 100), sound = cfg.optBoolean("sound", cfg.has("symbols")),
+            stopWhenLowered = lift && cfg.optBoolean("cancelOnLower", true), onLowered = { note(c, "lowered", null, "stopped: wrist lowered") })
+        return s
     }
 
     @Volatile private var lastAt = 0L
@@ -204,8 +140,7 @@ object TapTime {
         fun go(lux: Float?) {
             val limit = cfg.optDouble("lux", 3.0).toFloat()
             if (cfg.optBoolean("covered", true) && lux != null && lux > limit) { note(app, source, lux, "in view"); lastAt = 0; runCatching { wake.release() }; return }
-            val p = play(app, cfg); note(app, source, lux, p.text)
-            if (cfg.optBoolean("cancelOnLower", true)) stopWhenLowered(app, p.timings.sum())
+            val p = play(app, cfg, null, null, lift = true); note(app, source, lux, p.text)
             handler.postDelayed({ runCatching { wake.release() } }, 9_000)
         }
         if (!cfg.optBoolean("covered", true)) { go(null); return }

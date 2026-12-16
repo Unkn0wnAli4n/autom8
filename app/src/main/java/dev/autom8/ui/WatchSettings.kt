@@ -64,7 +64,7 @@ import kotlinx.coroutines.withContext
         SectionHeader("What you can do with it")
         Text("On the watch\n• Automations: run any of them from the list.\n• Buttons you named, in the app and on the Autom8 tile, one swipe from the watch face.\n\n" +
             "As triggers (pick them in an automation, under Watch)\n• A watch button · watch put on / taken off · heart rate above or below a number · a wrist shake · step goal · battery low · on / off charge · connected / out of reach\n\n" +
-            "From automations\n• watch.vibrate, watch.notify, watch.ask (buttons to tap), watch.speak, watch.heartRate, watch.find, watch.status, watch.tapTime\n\n" +
+            "From automations\n• watch.vibrate, watch.notify, watch.ask (buttons to tap), watch.speak, watch.heartRate, watch.find, watch.status, watch.play, watch.tapTime\n\n" +
             "The watch only keeps the sensors on that one of your automations uses, so it costs no battery until you use it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

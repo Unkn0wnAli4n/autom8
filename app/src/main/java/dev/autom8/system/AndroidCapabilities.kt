@@ -348,7 +348,8 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "btw.remove"->Btw.remove(context,args["key"].toString())
         "watch.status"->dev.autom8.watch.Watch.status(context)
         "watch.vibrate"->dev.autom8.watch.Watch.vibrate(context,args)
-        "watch.tapTime"->dev.autom8.watch.Watch.tapTime(context,args,dev.autom8.data.UserAddons.owner(context.autom8.db,automation.id))
+        "watch.play"->dev.autom8.watch.WatchSounds.play(context,registry,args)
+        "watch.tapTime"->dev.autom8.watch.Watch.tapTime(context,dev.autom8.watch.WatchSounds.prepareTapTime(context,registry,args),dev.autom8.data.UserAddons.owner(context.autom8.db,automation.id))
         "watch.notify"->dev.autom8.watch.Watch.notify(context,args)
         "watch.ask"->dev.autom8.watch.Watch.ask(context,args) {check(dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()!=true) {"Execution cancelled"}}
         "watch.speak"->dev.autom8.watch.Watch.speak(context,args["text"].toString())

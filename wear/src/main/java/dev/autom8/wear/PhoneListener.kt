@@ -20,6 +20,7 @@ class PhoneListener : WearableListenerService() {
             "piece" -> Link.piece(o)?.let { Link.answered(it) }
             "reply" -> Link.answered(o)
             "vibrate" -> buzz(this, o)
+            "play" -> runCatching { Sound.fromPhone(this, o) }
             // Try the time buzz now, with the settings as they are on the phone this moment (and a made-up time if given).
             "taptime" -> runCatching { TapTime.buzz(this, o.optJSONObject("settings") ?: Link.config(this).optJSONObject("tapTime") ?: JSONObject(), o.optInt("hour", -1).takeIf { it >= 0 }, o.optInt("minute", -1).takeIf { it >= 0 }) }
             // The phone carries a newer copy of this app: fetch it and install it.
@@ -38,6 +39,8 @@ class PhoneListener : WearableListenerService() {
                 "/a8/automations" -> { val json = map.getString("json", "[]"); fun shape(j: String?) = Link.automationsShape(j)
                     val changed = shape(json) != shape(getSharedPreferences("autom8", MODE_PRIVATE).getString("automations", "[]"))
                     Link.saveAutomations(this, json); if (changed) runCatching { androidx.wear.tiles.TileService.getUpdater(this).requestUpdate(QuickTile::class.java) } }
+                // Sound files an add-on plays on the watch (see Sound.Clips).
+                "/a8/sounds" -> runCatching { Sound.Clips.sync(this, map) }
                 "/a8/config" -> { val json = map.getString("json", "{}"); val was = Link.config(this).toString(); Link.saveConfig(this, json)
                     if (runCatching { JSONObject(json).toString() }.getOrDefault(json) == was) continue
                     SensorService.sync(this); PassiveService.sync(this); runCatching { androidx.wear.tiles.TileService.getUpdater(this).requestUpdate(QuickTile::class.java) } }
@@ -74,7 +77,7 @@ object Status {
             .put("onWrist", if (p.contains("onWrist")) p.getBoolean("onWrist", true) else JSONObject.NULL)
             .put("heartRate", p.getInt("hr", 0).takeIf { it > 0 } ?: JSONObject.NULL).put("heartRateAt", p.getLong("hrAt", 0))
             .put("steps", p.getInt("steps", -1).takeIf { it >= 0 } ?: JSONObject.NULL).put("model", android.os.Build.MODEL).put("time", System.currentTimeMillis())
-            .put("version", Update.version(c)).put("versionName", runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "").put("canUpdate", true).put("tapBinary", true).put("tapSound", true).put("tapCancel", true).put("speaker", c.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_AUDIO_OUTPUT)).put("amplitude", runCatching { c.getSystemService(android.os.Vibrator::class.java).hasAmplitudeControl() }.getOrDefault(false))
+            .put("version", Update.version(c)).put("versionName", runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "").put("canUpdate", true).put("tapBinary", true).put("play", Sound.VERSION).put("tapSound", true).put("tapCancel", true).put("speaker", c.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_AUDIO_OUTPUT)).put("amplitude", runCatching { c.getSystemService(android.os.Vibrator::class.java).hasAmplitudeControl() }.getOrDefault(false))
             .put("liftBy", p.getString("liftBy", "")).put("lift", TapTime.last(c) ?: JSONObject.NULL)
     }
 }

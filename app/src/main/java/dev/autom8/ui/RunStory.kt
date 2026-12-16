@@ -36,6 +36,9 @@ internal object RunStory {
             "audio.setRinger" -> "set" to "the ringer to ${first.lowercase().ifBlank { "a mode" }}"
             "audio.setVolume" -> "change" to "the volume"
             "device.vibrate" -> "vibrate" to ""
+            "watch.vibrate" -> "vibrate" to "your watch"
+            "watch.play" -> "play" to "something on your watch"
+            "watch.tapTime" -> if (summary.contains("test")) "play" to "the time on your watch" else "set" to "up the time on your watch"
             "time.sleep" -> "wait" to ""
             "storage.set", "storage.delete", "storage.increment" -> "save" to "a value"
             "data.set", "data.increment" -> "update" to "the shared value" + (if (first.isNotBlank()) " $first" else "")
@@ -119,14 +122,16 @@ internal object RunStory {
         val effects = story.calls.filter { Effects.hasEffect(it.first) }.let { list -> list.filterIndexed { i, c -> i == 0 || c != list[i - 1] } }
         val failed = state == "failed" || state == "interrupted"
         if (failed) {
-            val why = error.lineSequence().firstOrNull().orEmpty().trim().replace(Regex("^Line \\d+:\\s*"), "").removeSuffix(".").take(160).replaceFirstChar { it.lowercase() }.ifEmpty { "it stopped" }
+            val why = error.lineSequence().firstOrNull().orEmpty().trim().replace(Regex("^Line \\d+:\\s*"), "").removeSuffix(".").take(160).let { e -> if (e.length > 1 && e[1].isUpperCase()) e else e.replaceFirstChar { it.lowercase() } }.ifEmpty { "it stopped" }
             val attempt = effects.lastOrNull()?.let { todo(it.first, it.second) } ?: "run"
             return "Tried to $attempt, but $why"
         }
         if (state == "cancelled") return "Stopped before it finished" + (effects.takeIf { it.isNotEmpty() }?.let { " (it had " + did(it.last().first, it.last().second) + ")" } ?: "")
         if (effects.isEmpty()) return if (story.calls.isEmpty()) "Ran because $reason" else "Checked things because $reason, and changed nothing"
-        val shown = effects.distinct().take(3).map { did(it.first, it.second) }
-        val extra = effects.distinct().size - shown.size + story.more
+        // Two calls that read the same ("set up the time on your watch" twice) are said once.
+        val phrases = effects.distinct().map { did(it.first, it.second) }.distinct()
+        val shown = phrases.take(3)
+        val extra = phrases.size - shown.size + story.more
         val list = when {
             extra > 0 -> shown.joinToString(", ") + " and $extra more thing${if (extra == 1) "" else "s"}"
             shown.size == 1 -> shown[0]
