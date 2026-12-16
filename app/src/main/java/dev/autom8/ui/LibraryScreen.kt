@@ -540,9 +540,9 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     }
 }
 
-@Composable private fun Secret(value: String, label: String, tag: String, help: String? = null, onChange: (String) -> Unit) =
-    OutlinedTextField(value, { onChange(it.take(200)) }, label = { Text(label) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = Modifier.fillMaxWidth().testTag(tag), supportingText = help?.let { { Text(it) } })
+@Composable private fun Secret(value: String, label: String, tag: String, help: String? = null, onChange: (String) -> Unit) { val pwHidden = rememberHidden()
+    OutlinedTextField(value, { onChange(it.take(200)) }, label = { Text(label) }, singleLine = true, visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        modifier = Modifier.fillMaxWidth().testTag(tag), supportingText = help?.let { { Text(it) } }) }
 @Composable private fun CodeField(value: String, onChange: (String) -> Unit) =
     OutlinedTextField(value, { onChange(it.filter(Char::isDigit).take(6)) }, label = { Text("6-digit code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth().testTag("account_code"))
 

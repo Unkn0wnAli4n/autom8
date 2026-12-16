@@ -37,7 +37,8 @@ import kotlinx.coroutines.withContext
         var restoring by remember { mutableStateOf<android.net.Uri?>(null) }
         val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> restoring = uri }
         Text("One file with everything Autom8 holds: automations, settings, data and your saved keys. It's locked with a password you choose; without it the file can't be read, by anyone. To keep it in Google Drive, choose Drive when you save it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password (8 or more characters)") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+        val pwHidden = rememberHidden()
+        OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password (8 or more characters)") }, singleLine = true, visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = password.length >= 8, onClick = { save.launch("autom8-${java.time.LocalDate.now()}.a8backup") }) { Text("Save a backup…") }
             OutlinedButton(enabled = password.length >= 8, onClick = { pick.launch(arrayOf("*/*")) }) { Text("Restore…") }

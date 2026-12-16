@@ -576,3 +576,10 @@ internal val AppearExit = androidx.compose.animation.fadeOut(androidx.compose.an
         p.third?.let { runCatching { app.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(it)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
     }
 }
+
+/** A password or key field's hidden state: dots until the eye is tapped. */
+@androidx.compose.runtime.Stable internal class Hidden { var on by androidx.compose.runtime.mutableStateOf(true) }
+@Composable internal fun rememberHidden() = androidx.compose.runtime.remember { Hidden() }
+internal val Hidden.mask: androidx.compose.ui.text.input.VisualTransformation get() = if (on) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None
+@Composable internal fun Eye(h: Hidden) = androidx.compose.material3.IconButton(onClick = { h.on = !h.on }) {
+    androidx.compose.material3.Icon(if (h.on) androidx.compose.material.icons.Icons.Outlined.Visibility else androidx.compose.material.icons.Icons.Outlined.VisibilityOff, if (h.on) "Show" else "Hide") }

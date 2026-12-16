@@ -212,7 +212,8 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
     AppDialog(onDismissRequest = onDismiss, title = { Text("Discord bot") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Discord only lets bots message people. Create one at discord.com/developers → New Application → Bot → Reset Token, invite it to a server you share with the people you want to message, and paste the token here. It's stored encrypted on this device.", style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(token, { token = it.trim() }, label = { Text(if (hasToken) "Replace token" else "Bot token") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+            val pwHidden = rememberHidden()
+            OutlinedTextField(token, { token = it.trim() }, label = { Text(if (hasToken) "Replace token" else "Bot token") }, singleLine = true, visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) }, modifier = Modifier.fillMaxWidth())
         }
     }, confirmButton = { TextButton(enabled = token.length > 20, onClick = { app.secrets.put(dev.autom8.messaging.People.DISCORD_TOKEN, token); onDismiss() }) { Text("Save") } },
         dismissButton = { if (hasToken) TextButton(onClick = { app.secrets.delete(dev.autom8.messaging.People.DISCORD_TOKEN); onDismiss() }) { Text("Remove", color = MaterialTheme.colorScheme.error) } else TextButton(onClick = onDismiss) { Text("Cancel") } })
@@ -514,7 +515,8 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         pv.note?.let { Callout(it, icon = Icons.Outlined.Info) }
         if (pv.keyPage != null) FieldGroup("API key", "Get one at ${pv.keyPage}") {
             if (app.secrets.names().isNotEmpty()) Choice("Saved key", secret, listOf("" to "None") + app.secrets.names().map { it to it }) { secret = it }
-            OutlinedTextField(key, { key = it.trim() }, label = { Text(if (existing != null || secret.isNotBlank()) "Replace with a new key" else "Paste API key") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+            val pwHidden = rememberHidden()
+            OutlinedTextField(key, { key = it.trim() }, label = { Text(if (existing != null || secret.isNotBlank()) "Replace with a new key" else "Paste API key") }, visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
         FieldGroup("Model", "Load the list from the provider, or type a model id.") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -810,8 +812,9 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
     Page(modifier) {
         Text("Connect your own email account and automations can read, search and send email (email.list, email.read, email.send, and the “New email” trigger). It talks to your provider directly from this phone; nothing goes anywhere else.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(address, { address = it.trim(); if (!servers) { imap = ""; smtp = "" } }, Modifier.fillMaxWidth(), label = { Text("Email address") }, singleLine = true)
+        val pwHidden = rememberHidden()
         OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (hasPassword) "Replace the password" else "Password (usually an app password)") }, singleLine = true,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(), supportingText = { Text(if ('@' in address) M.hint(address) + " Stored encrypted on this phone." else "Stored encrypted on this phone.") })
+            visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) }, supportingText = { Text(if ('@' in address) M.hint(address) + " Stored encrypted on this phone." else "Stored encrypted on this phone.") })
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name, as people should see it (optional)") }, singleLine = true)
         TextButton(onClick = { servers = !servers; if (servers && '@' in address) { val p = M.preset(address); if (imap.isBlank()) imap = "${p.imapHost}:${p.imapPort}"; if (smtp.isBlank()) smtp = "${p.smtpHost}:${p.smtpPort}" } }) { Text(if (servers) "Hide server settings" else "Server settings (filled in for you)") }
         if (servers) {
@@ -909,7 +912,8 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
             Text("Read with secrets.get(\"name\") after granting the automation Secrets access. Values never appear in exports or logs.", style = MaterialTheme.typography.bodySmall)
             names.forEach { n -> Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Key, null, Modifier.size(18.dp)); Text(n, Modifier.weight(1f).padding(start = 8.dp), fontFamily = FontFamily.Monospace); IconButton(onClick = { app.secrets.delete(n); names = app.secrets.names(); onChanged() }) { Icon(Icons.Outlined.Delete, "Delete $n") } } }
             OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.padding(top = 8.dp))
-            OutlinedTextField(value, { value = it }, label = { Text("Secret value") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            val pwHidden = rememberHidden()
+            OutlinedTextField(value, { value = it }, label = { Text("Secret value") }, visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) }, singleLine = true)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }, confirmButton = { TextButton(onClick = { try { app.secrets.put(name, value); value = ""; name = ""; names = app.secrets.names(); onChanged() } catch (e: Exception) { error = e.message ?: "Could not encrypt secret" } }) { Text("Save encrypted") } },
@@ -1047,7 +1051,8 @@ internal val EndpointTemplates = listOf(
             Text("ElevenLabs", style = MaterialTheme.typography.titleSmall)
             if (!hasKey) {
                 Text("Paste your API key from elevenlabs.io → Profile → API keys. It's stored encrypted on the phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("API key") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                val pwHidden = rememberHidden()
+                OutlinedTextField(key, { key = it.trim() }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("API key") }, visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) })
                 Button(enabled = key.length > 10, onClick = { dev.autom8.speech.ElevenLabs.setKey(app, key); key = ""; hasKey = true }) { Text("Save key") }
             } else {
                 if (voices.isNotEmpty()) Choice("Voice", voice, voices.map { (id, name, cat) -> id to (name + if (cat.isNotBlank()) " · $cat" else "") }) { id ->

@@ -267,10 +267,12 @@ private fun colourOf(hex: String?): androidx.compose.ui.graphics.Color = runCatc
                 // Never shown again once saved: only whether there is one.
                 var text by remember { mutableStateOf("") }
                 var has by remember { mutableStateOf(UserAddons.hasSecret(app.secrets, a, s.key)) }
+                val pwHidden = rememberHidden()
                 OutlinedTextField(text, { text = it.take(4000) }, label = { Text(if (has) "${s.label} (saved; type to replace)" else s.label) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    trailingIcon = if (text.isNotBlank()) ({ IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, text.trim()); text = ""; has = true; applied() }) { Icon(Icons.Outlined.Check, "Save ${s.label}") } })
-                        else if (has) ({ IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, ""); has = false; applied() }) { Icon(Icons.Outlined.DeleteOutline, "Forget ${s.label}") } }) else null)
+                    visualTransformation = pwHidden.mask,
+                    trailingIcon = { Row { Eye(pwHidden)
+                        if (text.isNotBlank()) IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, text.trim()); text = ""; has = true; applied() }) { Icon(Icons.Outlined.Check, "Save ${s.label}") }
+                        else if (has) IconButton(onClick = { UserAddons.setSecret(app.secrets, a, s.key, ""); has = false; applied() }) { Icon(Icons.Outlined.DeleteOutline, "Forget ${s.label}") } } })
                 Help()
             }
             else -> {
