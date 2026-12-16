@@ -74,7 +74,7 @@ object Status {
             .put("onWrist", if (p.contains("onWrist")) p.getBoolean("onWrist", true) else JSONObject.NULL)
             .put("heartRate", p.getInt("hr", 0).takeIf { it > 0 } ?: JSONObject.NULL).put("heartRateAt", p.getLong("hrAt", 0))
             .put("steps", p.getInt("steps", -1).takeIf { it >= 0 } ?: JSONObject.NULL).put("model", android.os.Build.MODEL).put("time", System.currentTimeMillis())
-            .put("version", Update.version(c)).put("versionName", runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "").put("canUpdate", true).put("tapBinary", true).put("amplitude", runCatching { c.getSystemService(android.os.Vibrator::class.java).hasAmplitudeControl() }.getOrDefault(false))
+            .put("version", Update.version(c)).put("versionName", runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "").put("canUpdate", true).put("tapBinary", true).put("tapSound", true).put("tapCancel", true).put("speaker", c.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_AUDIO_OUTPUT)).put("amplitude", runCatching { c.getSystemService(android.os.Vibrator::class.java).hasAmplitudeControl() }.getOrDefault(false))
             .put("liftBy", p.getString("liftBy", "")).put("lift", TapTime.last(c) ?: JSONObject.NULL)
     }
 }
