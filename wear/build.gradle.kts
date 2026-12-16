@@ -18,7 +18,7 @@ android {
         // every change without anyone remembering to raise it: it is the time the newest source file was last changed
         // (minutes since 2026). The same sources always give the same number.
         versionCode = watchVersion
-        versionName = "0.10.4"
+        versionName = "0.10.5"
     }
     // Signed with the same key as the phone app (keystore.properties), or the debug key when there is none.
     val keys = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }

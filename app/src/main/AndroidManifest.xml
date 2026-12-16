@@ -67,7 +67,7 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="com.wireguard.android.permission.CONTROL_TUNNELS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
-    <queries><package android:name="com.google.android.apps.healthdata" /><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent><package android:name="moe.shizuku.privileged.api" /><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent></queries>
+    <queries><package android:name="com.google.android.apps.healthdata" /><intent><action android:name="android.intent.action.TTS_SERVICE" /></intent><package android:name="moe.shizuku.privileged.api" /><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent></queries>
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Steps (the phone's step counter), the screenshot organiser, and wake-up calls that ring on time. -->
