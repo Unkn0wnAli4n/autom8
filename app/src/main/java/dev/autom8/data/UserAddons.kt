@@ -28,11 +28,12 @@ data class UserAddon(val id: String, val name: String, val version: String = "1.
                      /** The add-on level it asked for. */ val level: Int = 1,
                      /** Other add-ons it can't work without (their ids). */ val requires: List<String> = emptyList(),
                      /** Events from other add-ons it wants to hear, each handed to one of its functions. */ val listens: List<Listen> = emptyList(),
-                     /** The icon it is shown with in the add-on list: one of the page icon names, blank for the plain one. */ val icon: String = "") {
+                     /** The icon it is shown with in the add-on list: one of the page icon names, blank for the plain one. */ val icon: String = "",
+                     /** How to use it, in the author's words (plain text). */ val howto: String = "") {
     fun toMap(): Map<String, Any?> = mapOf("id" to id, "name" to name, "version" to version, "author" to author, "description" to description, "library" to library, "automations" to automations, "assets" to assets, "imported" to imported,
-        "on" to on, "settings" to settings.map { it.toMap() }, "contributes" to contributes.map { it.toMap() }, "pages" to pages.map { it.toMap() }, "access" to access.toList(), "level" to level, "requires" to requires, "listens" to listens.map { it.toMap() }, "icon" to icon)
+        "on" to on, "settings" to settings.map { it.toMap() }, "contributes" to contributes.map { it.toMap() }, "pages" to pages.map { it.toMap() }, "access" to access.toList(), "level" to level, "requires" to requires, "listens" to listens.map { it.toMap() }, "icon" to icon, "howto" to howto)
     companion object {
-        fun from(m: Map<*, *>) = read(m).copy(icon = (m["icon"] as? String).orEmpty().take(24))
+        fun from(m: Map<*, *>) = read(m).copy(icon = (m["icon"] as? String).orEmpty().take(24), howto = (m["howto"] as? String).orEmpty().take(2000))
         private fun read(m: Map<*, *>) = UserAddon(m["id"].toString(), m["name"].toString(), m["version"]?.toString() ?: "1.0", m["author"]?.toString().orEmpty(), m["description"]?.toString().orEmpty(), m["library"]?.toString().orEmpty(),
             (m["automations"] as? List<*>).orEmpty().map { it.toString() }, (m["assets"] as? List<*>).orEmpty().map { it.toString() }, m["imported"] == true, m["on"] == true,
             (m["settings"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { s -> AddonSetting.from(s) } },
@@ -484,7 +485,7 @@ object UserAddons {
             requires = m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).takeIf { it.matches(ID) && it != id } } }.orEmpty().distinct(),
             listens = maps("listens").mapNotNull { Listen.from(it) }.distinct().take(40), level = needs,
             access = m.optJSONArray("access")?.let { arr -> (0 until minOf(arr.length(), 40)).map { arr.optString(it) } }.orEmpty().filter { it.matches(Regex("[A-Za-z]{2,40}")) }.toSet(),
-            icon = m.optString("icon").take(24))
+            icon = m.optString("icon").take(24), howto = m.optString("howto").take(2000))
         save(db, addon); app.refreshRegistry()
         return Installed(addon, existing != null, scripts.size, assets.size, problems)
     }

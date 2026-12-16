@@ -60,8 +60,9 @@ internal sealed interface Overlay {
         val scope = rememberCoroutineScope()
         val snack = remember { SnackbarHostState() }
         // "" asks for the Library tab, from a link or after something was removed.
+        dev.autom8.MainActivity.tab.value?.let { t -> LaunchedEffect(t) { settings = null; docs = null; editing = null; page = t; dev.autom8.MainActivity.tab.value = null } }
         if (dev.autom8.system.Library.open.value == "") LaunchedEffect(Unit) { settings = null; docs = null; editing = null; page = LIBRARY_TAB; dev.autom8.system.Library.open.value = null }
-        LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.system.Library.check(app) } } }
+        LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.system.Library.check(app) }; runCatching { dev.autom8.system.Library.checkInbox(app) } } }
         LaunchedEffect(message) { message?.let { snack.showSnackbar(it); message = null } }
         LaunchedEffect(Unit) { while (true) { delay(1000); revision++ } }
         val flows = remember(revision) { app.db.automations() }
@@ -104,7 +105,7 @@ internal sealed interface Overlay {
                         Column { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                             destinations.forEachIndexed { i, d ->
-                                NavigationBarItem(page == i, { page = i }, icon = { BadgedBox(badge = { if (i == LIBRARY_TAB && dev.autom8.system.Library.updates.value.isNotEmpty()) Badge { Text("${dev.autom8.system.Library.updates.value.size}") } }) { Icon(if (page == i) d.selectedIcon else d.icon, d.label) } },
+                                NavigationBarItem(page == i, { page = i }, icon = { BadgedBox(badge = { if (i == LIBRARY_TAB && (dev.autom8.system.Library.updates.value.isNotEmpty() || dev.autom8.system.Library.inbox.value.isNotEmpty())) Badge { Text("${dev.autom8.system.Library.updates.value.size + dev.autom8.system.Library.inbox.value.size}") } }) { Icon(if (page == i) d.selectedIcon else d.icon, d.label) } },
                                     label = { Text(d.label, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified), fontWeight = if (page == i) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false) },
                                     colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
                             }

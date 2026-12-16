@@ -25,16 +25,21 @@ import kotlinx.coroutines.withContext
         var links by remember { mutableStateOf(app.db.get("settings", "safety.linksFromApps") == true) }
         ToggleRow("Let other apps run my automations", "Off: only your home-screen icons and Autom8's own tiles can. On: any app that knows an automation's link can run it.", links, Icons.Outlined.Link, Accent.Trigger) { links = it; app.db.set("settings", "safety.linksFromApps", it) }
 
-        SectionHeader("Backup")
+        SectionHeader("Google backup")
+        Text("When backup is on in your phone's settings, your automations, add-ons, settings, stored values and files are saved to your Google account with the rest of your phone, and come back when you set up a new phone. Saved keys and passwords stay on this phone, so add them again after a restore, or use a backup file below to take them along.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton(onClick = { runCatching { app.startActivity(android.content.Intent("android.settings.BACKUP_AND_RESET_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .recoverCatching { app.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }) { Text("Open the phone's backup settings") }
+
+        SectionHeader("Backup file")
         var password by remember { mutableStateOf("") }
         val save = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
             if (uri != null) { val pw = password; scope.launch { val m = withContext(Dispatchers.IO) { runCatching { app.contentResolver.openOutputStream(uri)!!.use { "Backed up ${dev.autom8.safety.Backup.create(app, pw, it)}." } }.getOrElse { it.message ?: "The backup failed" } }; onMessage(m) } } }
         var restoring by remember { mutableStateOf<android.net.Uri?>(null) }
         val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> restoring = uri }
-        Text("One file with everything Autom8 holds: automations, settings, data and your saved keys. It's locked with a password you choose; without it the file can't be read, by anyone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("One file with everything Autom8 holds: automations, settings, data and your saved keys. It's locked with a password you choose; without it the file can't be read, by anyone. To keep it in Google Drive, choose Drive when you save it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Backup password (8 or more characters)") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = password.length >= 8, onClick = { save.launch("autom8-${java.time.LocalDate.now()}.a8backup") }) { Text("Back up") }
+            Button(enabled = password.length >= 8, onClick = { save.launch("autom8-${java.time.LocalDate.now()}.a8backup") }) { Text("Save a backup…") }
             OutlinedButton(enabled = password.length >= 8, onClick = { pick.launch(arrayOf("*/*")) }) { Text("Restore…") }
         }
         Text("If you forget the password the backup is lost: there's no way round it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -56,6 +61,6 @@ import kotlinx.coroutines.withContext
         SectionHeader("Where your data goes")
         Text("• Your keys and passwords are encrypted with a key held by the phone's secure hardware; they never leave it except to the service they belong to.\n" +
             "• When an automation uses a cloud AI model, what it sends goes to that service and nowhere else. On-device models send nothing.\n" +
-            "• Autom8 has no server of its own: there is no account and nothing is uploaded to us. It checks GitHub for new versions of itself, and that is all.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            "• An account is only needed for the library. Nothing is shared there unless you share it yourself. Autom8 checks GitHub for new versions of itself.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

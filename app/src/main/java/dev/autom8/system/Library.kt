@@ -45,7 +45,9 @@ object Library {
                val sources: List<Triple<String, String, Boolean>> = emptyList(), val access: List<String> = emptyList(), val triggers: List<String> = emptyList(),
                val uses: List<String> = emptyList(), val warnings: List<Warning> = emptyList(), val history: List<Version> = emptyList(), val myReview: Pair<Int, String>? = null,
                val mine: Boolean = false, val canRemove: Boolean = false, val addonId: String = "", val requires: List<Dep> = emptyList(), val usedBy: List<Pair<String, String>> = emptyList(), val latest: Int = 0,
-               /** Where it works: "phone", "watch", "earbuds". Empty when the library did not say. */ val devices: List<String> = emptyList())
+               /** Where it works: "phone", "watch", "earbuds". Empty when the library did not say. */ val devices: List<String> = emptyList(),
+               /** Checked by the library team. */ val verified: Boolean = false, /** How to use it, in the author's words. */ val howto: String = "",
+               /** The collection's note on it, inside a collection. */ val note: String = "")
     class Page(val items: List<Item>, val total: Int, val page: Int, val pages: Int)
     class Mine(val username: String, val avatar: String, val role: String, val email: String, val emailVerified: Boolean, val bio: String, val items: List<Item>, val bytes: Long, val maxBytes: Long, val maxItems: Int)
     class Person(val username: String, val avatar: String, val joined: Long, val bio: String, val role: String, val items: List<Item>, val downloads: Int)
@@ -111,7 +113,8 @@ object Library {
         o.optJSONObject("myReview")?.let { it.optInt("rating") to it.optString("text") }, o.optBoolean("mine"), o.optBoolean("canRemove"), o.optString("addonId"),
         list(o.optJSONArray("requires")) { d -> Dep(d.optString("id"), d.optString("name"), d.optString("kind"), d.optString("author"), d.optString("version"), d.optString("addonId"), d.optBoolean("available") && d.optString("id").isNotBlank()) },
         list(o.optJSONArray("usedBy")) { d -> d.optString("id") to d.optString("name") },
-        o.optInt("latest", o.optJSONArray("history")?.optJSONObject(0)?.optInt("n") ?: 0), strings(o.optJSONArray("devices")))
+        o.optInt("latest", o.optJSONArray("history")?.optJSONObject(0)?.optInt("n") ?: 0), strings(o.optJSONArray("devices")),
+        o.optBoolean("verified"), o.optString("howto").take(2000), o.optString("note").take(400))
 
     fun config(c: Context): Config = obj(c, "GET", "/config").let { Config(it.optBoolean("google"), it.optString("terms", "$SITE/terms"), it.optString("privacy", "$SITE/privacy"), it.optLong("maxFile", 2_097_152)) }
 
@@ -167,6 +170,28 @@ object Library {
     }
     fun next(): java.io.File? = synchronized(waiting) { waiting.poll() }
 
+    // ------------------------------------------------------------ Sent to this phone from the website
+
+    class Sent(val box: String, val at: Long, val n: Int, val item: Item)
+    /** What was sent to this phone from the website and not installed or dismissed yet. */
+    val inbox = mutableStateOf<List<Sent>>(emptyList())
+    fun checkInbox(c: Context) { if (token(c) == null) { inbox.value = emptyList(); return }
+        inbox.value = list(obj(c, "GET", "/me/inbox").optJSONArray("items")) { e -> e.optJSONObject("item")?.let { Sent(e.optString("id"), e.optLong("at") * 1000, e.optInt("n"), item(it)) } }.filterNotNull() }
+    fun dismiss(c: Context, box: String) { runCatching { call(c, "DELETE", "/me/inbox/${enc(box)}") }; inbox.value = inbox.value.filter { it.box != box } }
+    /** Puts [id] in the signed-in person's inbox, for their other phones. */
+    fun send(c: Context, id: String) { call(c, "POST", "/items/${enc(id)}/send", JSONObject()) }
+
+    // ------------------------------------------------------------ Collections
+
+    class Shelf(val id: String, val title: String, val description: String, val author: String, val featured: Boolean, val count: Int, val devices: List<String>, val url: String, val preview: List<String>, val items: List<Item> = emptyList())
+    private fun shelf(o: JSONObject, items: List<Item> = emptyList()) = Shelf(o.optString("id"), o.optString("title"), o.optString("description"), o.optString("author"), o.optBoolean("featured"), o.optInt("count", items.size),
+        strings(o.optJSONArray("devices")), o.optString("url"), list(o.optJSONArray("preview")) { it.optString("name") }, items)
+    fun collections(c: Context, page: Int = 1, featured: Boolean = false): Pair<List<Shelf>, Int> = obj(c, "GET", "/collections?page=$page" + (if (featured) "&featured=1" else "")).let { o -> list(o.optJSONArray("collections")) { shelf(it) } to o.optInt("pages", 1) }
+    fun collection(c: Context, id: String): Shelf = obj(c, "GET", "/collections/${enc(id)}").let { o -> shelf(o, list(o.optJSONArray("items"), ::item)) }
+
+    /** Code changes people suggested for [id] that the author hasn't answered yet. */
+    fun openSuggestions(c: Context, id: String): Int = list(obj(c, "GET", "/items/${enc(id)}/suggestions").optJSONArray("suggestions")) { it.optString("status") }.count { it == "open" || it == "pending" }
+
     // ------------------------------------------------------------ What is installed, and newer versions of it
 
     class Update(val id: String, val name: String, val kind: String, val version: String, val notes: String, val n: Int)
@@ -183,6 +208,7 @@ object Library {
         if (!added) return
         c.autom8.db.set("settings", INSTALLED, records(c) + (r["id"].toString() to (r + ("at" to System.currentTimeMillis()))))
         updates.value = updates.value.filter { it.id != r["id"] }; changed.intValue++
+        inbox.value.filter { it.item.id == r["id"] }.forEach { s -> Thread { dismiss(c, s.box) }.start() }
         if (token(c) != null) Thread { runCatching { call(c, "POST", "/items/${enc(r["id"].toString())}/installed", JSONObject().put("n", r["n"])) } }.start()
     }
     /** Asks the site for newer versions of what is installed: at most twice a day unless [now]. */

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home-screen widget: up to four stored values, each with its name. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="10dp" android:background="@drawable/widget_bg">
+    <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Autom8" android:textColor="#B8BDCC" android:textSize="12sp" android:paddingStart="4dp" android:paddingBottom="4dp" />
+    <LinearLayout android:id="@+id/r1" style="@style/WidgetValueRow"><TextView android:id="@+id/n1" style="@style/WidgetValueName" /><TextView android:id="@+id/v1" style="@style/WidgetValue" /></LinearLayout>
+    <LinearLayout android:id="@+id/r2" style="@style/WidgetValueRow"><TextView android:id="@+id/n2" style="@style/WidgetValueName" /><TextView android:id="@+id/v2" style="@style/WidgetValue" /></LinearLayout>
+    <LinearLayout android:id="@+id/r3" style="@style/WidgetValueRow"><TextView android:id="@+id/n3" style="@style/WidgetValueName" /><TextView android:id="@+id/v3" style="@style/WidgetValue" /></LinearLayout>
+    <LinearLayout android:id="@+id/r4" style="@style/WidgetValueRow"><TextView android:id="@+id/n4" style="@style/WidgetValueName" /><TextView android:id="@+id/v4" style="@style/WidgetValue" /></LinearLayout>
+</LinearLayout>

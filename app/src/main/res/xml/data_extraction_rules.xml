@@ -1,4 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google backup and phone-to-phone transfer: automations, add-ons, settings, stored values and files. Never saved keys
+     and passwords (they are tied to this phone's secure hardware), captured messages or the app's caches. -->
 <data-extraction-rules>
-    <cloud-backup><exclude domain="root" path="." /><exclude domain="sharedpref" path="." /><exclude domain="database" path="." /><exclude domain="file" path="." /><exclude domain="external" path="." /></cloud-backup>
-    <device-transfer><exclude domain="root" path="." /><exclude domain="sharedpref" path="." /><exclude domain="database" path="." /><exclude domain="file" path="." /><exclude domain="external" path="." /></device-transfer>
+    <cloud-backup>
+        <include domain="database" path="autom8.db" />
+        <include domain="file" path="assets/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="autom8.db" />
+        <include domain="file" path="assets/" />
+    </device-transfer>
 </data-extraction-rules>

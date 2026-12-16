@@ -126,6 +126,8 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
                 Switch(a.on, onSwitch, enabled = lib != null)
             }
             if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+            if (a.howto.isNotBlank()) { SectionHeader("How to use"); Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+                Text(a.howto, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp)) } }
             if (!a.on) Callout("An add-on is code someone else wrote. It asks for the access it needs when you switch it on; only allow it if you trust where it came from.", Modifier.padding(top = 12.dp), icon = Icons.Outlined.Shield, color = Accent.Trigger)
             if (lib == null) Text("The code for this add-on was deleted, so it can't run. Remove it, or import it again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
             if (a.on && a.pages.isNotEmpty()) Button(onClick = { onDismiss(); AddonNav.open(app, a.id, a.pages.first().id) }, modifier = Modifier.padding(top = 14.dp)) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Open") }

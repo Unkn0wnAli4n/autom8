@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same choice for Android 11 and older. -->
+<full-backup-content>
+    <include domain="database" path="autom8.db" />
+    <include domain="file" path="assets/" />
+</full-backup-content>

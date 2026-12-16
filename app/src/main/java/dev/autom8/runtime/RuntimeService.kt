@@ -32,7 +32,8 @@ class RuntimeService: Service() {
                 val n=++ticks
                 runCatching {Gestures.sync(c)};runCatching {dev.autom8.watch.Watch.tick(c)};runCatching {dev.autom8.messaging.Mail.tick(c)};runCatching {Gestures.syncAnywhere(c)}
                 // Every couple of minutes is plenty for these (they read the calendar and the notification list).
-                if(n%4==0 && screenOn()) runCatching {dev.autom8.system.RunWidget.refresh(c)}      // nobody sees the widget with the screen off
+                if(n%4==0 && screenOn()) runCatching {dev.autom8.system.RunWidget.refresh(c)}
+                if(n%2==0 && screenOn()) runCatching {dev.autom8.system.ValuesWidget.refresh(c)}      // nobody sees the widget with the screen off
                 if(n%4==0) runCatching {dev.autom8.health.Health.tick(c)}
                 if(n%40==0) {runCatching {dev.autom8.safety.Backup.tick(c)}}
             }.start()

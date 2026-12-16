@@ -64,6 +64,10 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
     val shared = s.shared.filter { hit(it.name, it.value) }
     val owned = s.owned.mapNotNull { (a, values) -> values.filter { a.name.contains(q, true) || hit(it.key, it.value) }.takeIf { it.isNotEmpty() }?.let { a to it } }
     val total = s.shared.size + s.owned.sumOf { it.second.size }
+    fun pin(scope: String, key: String) { val on = dev.autom8.system.ValuesWidget.toggle(app, dev.autom8.system.ValuesWidget.Pin(scope, key)); tick++
+        onMessage(if (!on) "Removed from the home screen" else if (dev.autom8.system.ValuesWidget.placed(app)) "Shown on your home screen" else if (dev.autom8.system.ValuesWidget.place(app)) "Pinned. Place the widget to see it on your home screen." else "Pinned. Add the Autom8 Values widget to your home screen to see it.") }
+    fun pinLabel(scope: String, key: String) = if (dev.autom8.system.ValuesWidget.pinned(app, dev.autom8.system.ValuesWidget.Pin(scope, key))) "Remove from home screen" else "Show on home screen"
+    val pinnedNow = remember(tick) { runCatching { dev.autom8.system.ValuesWidget.shown(app) }.getOrDefault(emptyList()) }
     fun copy(label: String, text: String, said: String) { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text)); onMessage(said) }
 
     if (total == 0) Box(modifier.fillMaxSize()) { EmptyState(Icons.Outlined.DataObject, "Nothing stored", "Values kept by automations are listed here.", action = "New value", onAction = { editing = Editing(SHARED, "", "", isNew = true) }) }
@@ -76,6 +80,17 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
                 FilledTonalButton(onClick = { editing = Editing(SHARED, "", "", isNew = true) }) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New value") }
             }
         }
+        if (pinnedNow.isNotEmpty() && q.isEmpty()) item("pinned") {
+            SectionHeader("Pinned")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pinnedNow.take(4).forEach { p -> Surface(Modifier.weight(1f).combinedClickable(onClick = {}, onLongClick = { pin(p.pin.scope, p.pin.key) }), shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(p.value, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } } }
+            }
+            pinnedNow.drop(4).takeIf { it.isNotEmpty() }?.let { more -> RowGroup(Modifier.padding(top = 8.dp)) { more.forEachIndexed { i, p -> if (i > 0) ValueDivider(); ListRow(p.label, p.value, trailing = { IconButton(onClick = { pin(p.pin.scope, p.pin.key) }) { Icon(Icons.Outlined.Close, "Unpin") } }) } } }
+        }
         if (shared.isNotEmpty()) item("shared") {
             SectionHeader("Shared")
             RowGroup { shared.forEachIndexed { i, v ->
@@ -83,6 +98,7 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
                 val reference = "data.get(data.keys.${v.name})"
                 ValueRow(v.name, v.type, preview(v.value), v.description.ifBlank { null }, onClick = { editing = Editing(SHARED, v.name, v.value, v) }, actions = { listOf(
                     MenuAction("Edit", Icons.Outlined.Edit) { editing = Editing(SHARED, v.name, v.value, v) },
+                    MenuAction(pinLabel(SHARED, v.name), Icons.Outlined.PushPin) { pin(SHARED, v.name) },
                     MenuAction("Copy Lua reference", Icons.Outlined.ContentCopy) { copy("Lua reference", reference, "Reference copied") },
                     MenuAction("Copy value", Icons.Outlined.ContentPaste) { copy(v.name, preview(v.value), "Value copied") },
                     MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = Editing(SHARED, v.name, v.value, v) }) })
@@ -94,6 +110,7 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
                 if (i > 0) ValueDivider()
                 ValueRow(v.key, typeOf(v.value), preview(v.value), null, onClick = { editing = Editing(a.id, v.key, v.value) }, actions = { listOf(
                     MenuAction("Edit", Icons.Outlined.Edit) { editing = Editing(a.id, v.key, v.value) },
+                    MenuAction(pinLabel(a.id, v.key), Icons.Outlined.PushPin) { pin(a.id, v.key) },
                     MenuAction("Copy Lua reference", Icons.Outlined.ContentCopy) { copy("Lua reference", "storage.get(${LuaSyntax.quote(v.key)})", "Reference copied") },
                     MenuAction("Copy value", Icons.Outlined.ContentPaste) { copy(v.key, preview(v.value), "Value copied") },
                     MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = Editing(a.id, v.key, v.value) }) })
@@ -106,7 +123,7 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
         ValueDialog(e, s.automations, onDismiss = { editing = null }) { scope, name, type, value, description ->
             if (scope == SHARED) { app.db.saveShared(DataValue(e.shared?.id ?: UUID.randomUUID().toString(), name, type, value, description, System.currentTimeMillis())); app.refreshRegistry(); onChanged() }
             else app.db.set(scope, name, value)
-            editing = null; tick++
+            editing = null; tick++; Thread { dev.autom8.system.ValuesWidget.refresh(app) }.start()
         }
     }
     deleting?.let { d ->

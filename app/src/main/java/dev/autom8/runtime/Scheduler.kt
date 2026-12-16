@@ -160,6 +160,7 @@ object Runner {
                 app.db.finish(run,"succeeded","",engine.story(trigger,event))
                 if(!isTest)runCatching {Chains.finished(context,saved,run,"succeeded","",event)}
                 if(!isTest)RunPolicy.record(context,a.id,used())
+                if(!isTest)runCatching {dev.autom8.system.ValuesWidget.refresh(context)}
             } catch(e: Exception) {
                 val state=if(stopped() || cancelled.get() || e.message.orEmpty().contains("cancelled",true)) "cancelled" else "failed"
                 val message=friendlyError(app.secrets.redact(e.message ?: e.javaClass.simpleName))

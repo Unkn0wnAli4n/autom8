@@ -74,6 +74,7 @@ private fun back() {
                 account -> Account(app, user, onMessage) { Library.account.value = false }
                 sharing != null -> if (user == null) Account(app, null, onMessage) {} else ShareForm(app, sharing, onMessage)
                 open!!.startsWith("@") -> Profile(app, open.drop(1), user, onMessage)
+                open.startsWith("#") -> ShelfView(app, open.drop(1), user, onMessage, onSignIn = { Library.account.value = true })
                 else -> Detail(app, open, user, onMessage, onSignIn = { Library.account.value = true })
             }
         }
@@ -126,8 +127,8 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     RowGroup { items.forEachIndexed { i, it ->
         if (i > 0) RowDivider()
         val have = Library.installedVersion(context, it.id)
-        val facts = listOfNotNull(if (have == null) null else if (it.latest > have) "Update available" else "Installed", kindLabel(it), deviceLabel(it), if (showAuthor) "by ${it.author}" else null, rated(it), "${it.downloads} installed", if (it.private) "Private" else null, if (it.risk >= 2) "Flagged" else null)
-        ListRow(it.name, facts.joinToString(" · ") + (if (it.description.isNotBlank()) "\n" + it.description.take(120) else ""),
+        val facts = listOfNotNull(if (have == null) null else if (it.latest > have) "Update available" else "Installed", if (it.verified) "Verified" else null, kindLabel(it), deviceLabel(it), if (showAuthor) "by ${it.author}" else null, rated(it), "${it.downloads} installed", if (it.private) "Private" else null, if (it.risk >= 2) "Flagged" else null)
+        ListRow(it.name, facts.joinToString(" · ") + (if (it.note.isNotBlank()) "\n" + it.note.take(160) else if (it.description.isNotBlank()) "\n" + it.description.take(120) else ""),
             if (it.kind == "addon") Icons.Outlined.Extension else Icons.Outlined.AccountTree, if (it.risk >= 2) MaterialTheme.colorScheme.error else if (it.kind == "addon") Accent.Lua else Accent.Trigger,
             onClick = { onOpen(it) }, trailing = trailing?.let { t -> { t(it) } })
     } }
@@ -147,8 +148,13 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
         result = null
         result = withContext(Dispatchers.IO) { runCatching { Library.items(app, query.trim(), kind, sort, page, device) } }
     }
+    val account = Library.changed.intValue
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Library.check(app, now = true) } } }
+    LaunchedEffect(account) { withContext(Dispatchers.IO) { runCatching { Library.checkInbox(app) } } }
+    var shelves by remember { mutableStateOf<Result<Pair<List<Library.Shelf>, Int>>?>(null) }
+    LaunchedEffect(kind, page, again) { if (kind == "collections") { shelves = null; shelves = withContext(Dispatchers.IO) { runCatching { Library.collections(app, page) } } } }
     val updates = Library.updates.value
+    val inbox = Library.inbox.value
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
         if (updates.isNotEmpty()) item("updates") {
             SectionHeader(if (updates.size == 1) "1 update" else "${updates.size} updates", Modifier.testTag("library_updates"))
@@ -159,11 +165,20 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
             } }
             Spacer(Modifier.height(14.dp))
         }
+        if (inbox.isNotEmpty()) item("inbox") {
+            SectionHeader("Sent to this phone", Modifier.testTag("library_inbox"))
+            RowGroup { inbox.forEachIndexed { i, e ->
+                if (i > 0) RowDivider()
+                ListRow(e.item.name, listOfNotNull(kindLabel(e.item), "sent ${relativeTime(e.at)}").joinToString(" · "), Icons.Outlined.PhoneAndroid, MaterialTheme.colorScheme.primary,
+                    onClick = { Library.open.value = e.item.id }, trailing = { IconButton(onClick = { Thread { Library.dismiss(app, e.box) }.start(); Library.inbox.value = Library.inbox.value.filter { x -> x.box != e.box } }) { Icon(Icons.Outlined.Close, "Dismiss") } })
+            } }
+            Spacer(Modifier.height(14.dp))
+        }
         item("search") {
             OutlinedTextField(query, { query = it.take(60); page = 1 }, modifier = Modifier.fillMaxWidth().testTag("library_search"), singleLine = true, placeholder = { Text("Search the library") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = ""; page = 1 }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons").forEach { (k, label) -> FilterChip(kind == k, { kind = k; page = 1 }, label = { Text(label) }) }
+                listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons", "collections" to "Collections").forEach { (k, label) -> FilterChip(kind == k, { kind = k; page = 1 }, label = { Text(label) }) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "Any device", "phone" to "Phone", "watch" to "Watch", "earbuds" to "Earbuds").forEach { (k, label) -> FilterChip(device == k, { device = k; page = 1 }, label = { Text(label) }) }
@@ -174,7 +189,22 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
             Spacer(Modifier.height(10.dp))
         }
         val r = result
-        when {
+        val sh = shelves
+        if (kind == "collections") when {
+            sh == null -> item("busy") { Busy() }
+            sh.isFailure -> item("failed") { Failed(sh.exceptionOrNull()?.message ?: "The library can't be reached right now.") { again++ } }
+            sh.getOrThrow().first.isEmpty() -> item("none") { EmptyState(Icons.Outlined.CollectionsBookmark, "No collections yet", "Collections are sets of automations and add-ons that go well together. Make one on the website.") }
+            else -> {
+                val (list, pages) = sh.getOrThrow()
+                item("shelves") { RowGroup { list.forEachIndexed { i, c ->
+                    if (i > 0) RowDivider()
+                    ListRow(c.title, listOfNotNull(if (c.featured) "Featured" else null, "${c.count} ${if (c.count == 1) "item" else "items"}", "by ${c.author}").joinToString(" · ") +
+                        (c.description.takeIf { d -> d.isNotBlank() }?.let { d -> "\n" + d.take(120) } ?: c.preview.takeIf { p -> p.isNotEmpty() }?.let { p -> "\n" + p.joinToString(", ") } ?: ""),
+                        Icons.Outlined.CollectionsBookmark, Accent.Logic, onClick = { Library.open.value = "#" + c.id })
+                } } }
+                if (pages > 1) item("pages") { Pager(page, pages) { page = it } }
+            }
+        } else when {
             r == null -> item("busy") { Busy() }
             r.isFailure -> item("failed") { Failed(r.exceptionOrNull()?.message ?: "The library can't be reached right now.") { again++ } }
             r.getOrThrow().items.isEmpty() -> item("none") { EmptyState(Icons.Outlined.LocalLibrary, if (query.isBlank()) "Nothing shared yet" else "Nothing matches", if (query.isBlank()) "Be the first to share something." else "Try a different search.") }
@@ -188,6 +218,39 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
 }
 
 /** A panel that starts closed: its name, and its content once opened. */
+/** One collection: what is in it, each with the collection's note, and installing it all at once. */
+@Composable private fun ShelfView(app: Autom8App, id: String, user: String?, onMessage: (String) -> Unit, onSignIn: () -> Unit) {
+    var again by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val loaded by produceState<Result<Library.Shelf>?>(null, id, again) { value = withContext(Dispatchers.IO) { runCatching { Library.collection(app, id) } } }
+    val r = loaded ?: run { Busy(); return }
+    val c = r.getOrNull() ?: run { Failed(r.exceptionOrNull()?.message ?: "That couldn't be loaded.") { again++ }; return }
+    Library.changed.intValue
+    val missing = c.items.filter { Library.installedVersion(app, it.id) == null }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 32.dp)) {
+        Text(c.title, style = MaterialTheme.typography.headlineSmall)
+        Text(listOfNotNull("Collection", if (c.featured) "Featured" else null, "${c.items.size} ${if (c.items.size == 1) "item" else "items"}", "by ${c.author}").joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        if (c.description.isNotBlank()) Text(c.description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
+        Button(enabled = !busy && missing.isNotEmpty(), modifier = Modifier.padding(top = 14.dp).testTag("shelf_install"), onClick = {
+            if (user == null) { onSignIn(); return@Button }
+            busy = true
+            scope.launch {
+                val said = runCatching { withContext(Dispatchers.IO) {
+                    val deps = missing.drop(1).map { i -> Library.Dep(i.id, i.name, i.kind, i.author, i.version, i.addonId, true) }
+                    val file = Library.fetch(app, missing.first(), null, deps)
+                    withContext(Dispatchers.Main) { dev.autom8.MainActivity.opened.value = Uri.fromFile(file) }; null as String?
+                } }.getOrElse { e -> e.message ?: "That didn't work" }
+                busy = false; said?.let(onMessage)
+            }
+        }) { Icon(Icons.Outlined.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
+            Text(if (user == null) "Sign in to install" else if (missing.isEmpty()) "All installed" else if (missing.size == c.items.size) "Install all" else "Install the ${missing.size} you don't have") }
+        Spacer(Modifier.height(14.dp))
+        ItemRows(c.items)
+        TextButton(onClick = { web(app, c.url) }, modifier = Modifier.padding(top = 8.dp)) { Text("Open on the website") }
+    }
+}
+
 @Composable private fun Fold(name: String, kind: String, note: String? = null, content: @Composable () -> Unit) {
     var shown by rememberSaveable(name, kind) { mutableStateOf(false) }
     Surface(Modifier.fillMaxWidth().padding(bottom = 8.dp), shape = Square, color = MaterialTheme.colorScheme.surfaceContainerLow, border = rule()) {
@@ -304,13 +367,16 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
             Text(rated(it) ?: "Not rated yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(" · updated ${relativeTime(it.updated)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (have != null) StatusPill(if (it.latest > have) "Update available" else "Installed", if (it.latest > have) Accent.Trigger else Accent.Logic, Modifier.padding(top = 10.dp))
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (it.verified) StatusPill("Verified", Accent.Logic)
+            if (have != null) StatusPill(if (it.latest > have) "Update available" else "Installed", if (it.latest > have) Accent.Trigger else Accent.Logic)
+        }
         if (it.description.isNotBlank()) Text(it.description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
 
         // What an automatic read of the code found. The worst first.
         it.warnings.filter { w -> w.level == "high" }.forEach { w -> Callout(w.text, Modifier.padding(top = 10.dp), icon = Icons.Outlined.WarningAmber, color = MaterialTheme.colorScheme.error) }
         it.warnings.filter { w -> w.level == "medium" }.forEach { w -> Callout(w.text, Modifier.padding(top = 10.dp), icon = Icons.Outlined.Info, color = Accent.Trigger) }
-        Callout("Shared by ${it.author}. Review the code before you install.", Modifier.padding(top = 10.dp), icon = Icons.Outlined.Shield)
+        Callout(if (it.verified) "Checked by the Autom8 library team. It's still worth a look before you install." else "Shared by ${it.author}. Review the code before you install.", Modifier.padding(top = 10.dp), icon = if (it.verified) Icons.Outlined.VerifiedUser else Icons.Outlined.Shield)
 
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(enabled = !busy, modifier = Modifier.testTag("library_install"), onClick = { install() }) {
@@ -318,6 +384,12 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
                 Text(if (user == null) "Sign in to install" else if (have == null) "Install" else if (it.latest > have) "Update" else "Reinstall") }
             if (it.canRemove) OutlinedButton(onClick = { removing = true }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
             if (user != null && !it.mine) TextButton(onClick = { reporting = true }) { Text("Report") }
+        }
+        if (user != null) TextButton(onClick = { act { Library.send(app, it.id); "Sent. Open the Library tab on your other phone to install it." } }, enabled = !busy, modifier = Modifier.testTag("library_send")) {
+            Icon(Icons.Outlined.PhoneAndroid, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Send to my phone") }
+        if (it.howto.isNotBlank()) {
+            SectionHeader("How to use")
+            Surface(Modifier.fillMaxWidth(), shape = Square, color = MaterialTheme.colorScheme.surfaceContainerLow, border = rule()) { Text(it.howto, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
         }
         if (it.mine) Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Text("Private"); Text("Only visible to you", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -351,6 +423,14 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
         }
 
         ReviewsSection(app, it, user, onMessage, onSignIn) { again++ }
+
+        if (!it.private) {
+            val open by produceState(0, it.id) { value = withContext(Dispatchers.IO) { runCatching { Library.openSuggestions(app, it.id) }.getOrDefault(0) } }
+            SectionHeader("Suggested changes")
+            RowGroup { ListRow(if (open == 0) "Suggest a change" else "$open waiting for ${if (it.mine) "your answer" else "the author"}",
+                if (it.mine) "People can suggest changes to the code. Accepting one makes it a new version." else "Found a fix or an improvement? Suggest it to ${it.author} on the website.",
+                Icons.Outlined.RateReview, Accent.Lua, onClick = { web(app, it.url + "#suggestions") }) }
+        }
 
         if (it.sources.isNotEmpty()) {
             SectionHeader("Blocks")

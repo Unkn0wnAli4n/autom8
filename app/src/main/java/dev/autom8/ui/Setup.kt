@@ -255,6 +255,8 @@ internal object Setup {
                 if (finished) {
                     val left = plan.steps.filter { done[it.id] != true && !it.optional }
                     if (left.isEmpty()) Callout(if (basics) "You're set. Add an automation with New, or find one in the Library." else "${r.title} is on and ready.", icon = Icons.Outlined.CheckCircle, color = runColor("succeeded"))
+                    if (left.isEmpty()) r.addon?.let { id -> UserAddons.get(app.db, id)?.howto?.takeIf { h -> h.isNotBlank() } }?.let { h ->
+                        Text("How to use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary); Text(h, style = MaterialTheme.typography.bodyMedium) }
                     if (left.isEmpty()) { if (triggered != null) OutlinedButton(onClick = { testing = triggered }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Science, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Try it now") } }
                     else { val who = if (basics) "Automations" else r.title; val rest = left.filter { it.id != "watch" }
                         Callout(listOfNotNull(rest.takeIf { it.isNotEmpty() }?.let { "$who may not work until ${it.joinToString(", ") { s -> s.title.lowercase() }} ${if (it.size == 1) "is" else "are"} allowed." },
