@@ -44,7 +44,8 @@ object Library {
                val downloads: Int, val author: String, val fileName: String, val url: String, val private: Boolean, val rating: Double?, val ratings: Int, val risk: Int, val versions: Int,
                val sources: List<Triple<String, String, Boolean>> = emptyList(), val access: List<String> = emptyList(), val triggers: List<String> = emptyList(),
                val uses: List<String> = emptyList(), val warnings: List<Warning> = emptyList(), val history: List<Version> = emptyList(), val myReview: Pair<Int, String>? = null,
-               val mine: Boolean = false, val canRemove: Boolean = false, val addonId: String = "", val requires: List<Dep> = emptyList(), val usedBy: List<Pair<String, String>> = emptyList(), val latest: Int = 0)
+               val mine: Boolean = false, val canRemove: Boolean = false, val addonId: String = "", val requires: List<Dep> = emptyList(), val usedBy: List<Pair<String, String>> = emptyList(), val latest: Int = 0,
+               /** Where it works: "phone", "watch", "earbuds". Empty when the library did not say. */ val devices: List<String> = emptyList())
     class Page(val items: List<Item>, val total: Int, val page: Int, val pages: Int)
     class Mine(val username: String, val avatar: String, val role: String, val email: String, val emailVerified: Boolean, val bio: String, val items: List<Item>, val bytes: Long, val maxBytes: Long, val maxItems: Int)
     class Person(val username: String, val avatar: String, val joined: Long, val bio: String, val role: String, val items: List<Item>, val downloads: Int)
@@ -110,7 +111,7 @@ object Library {
         o.optJSONObject("myReview")?.let { it.optInt("rating") to it.optString("text") }, o.optBoolean("mine"), o.optBoolean("canRemove"), o.optString("addonId"),
         list(o.optJSONArray("requires")) { d -> Dep(d.optString("id"), d.optString("name"), d.optString("kind"), d.optString("author"), d.optString("version"), d.optString("addonId"), d.optBoolean("available") && d.optString("id").isNotBlank()) },
         list(o.optJSONArray("usedBy")) { d -> d.optString("id") to d.optString("name") },
-        o.optInt("latest", o.optJSONArray("history")?.optJSONObject(0)?.optInt("n") ?: 0))
+        o.optInt("latest", o.optJSONArray("history")?.optJSONObject(0)?.optInt("n") ?: 0), strings(o.optJSONArray("devices")))
 
     fun config(c: Context): Config = obj(c, "GET", "/config").let { Config(it.optBoolean("google"), it.optString("terms", "$SITE/terms"), it.optString("privacy", "$SITE/privacy"), it.optLong("maxFile", 2_097_152)) }
 
@@ -141,7 +142,7 @@ object Library {
 
     // ------------------------------------------------------------ What is shared
 
-    fun items(c: Context, query: String, kind: String, sort: String, page: Int): Page = obj(c, "GET", "/items?q=${enc(query)}&kind=${enc(kind)}&sort=${enc(sort)}&page=$page").let { o ->
+    fun items(c: Context, query: String, kind: String, sort: String, page: Int, device: String = ""): Page = obj(c, "GET", "/items?q=${enc(query)}&kind=${enc(kind)}&sort=${enc(sort)}&page=$page" + (if (device.isNotEmpty()) "&device=${enc(device)}" else "")).let { o ->
         Page(list(o.optJSONArray("items"), ::item), o.optInt("total"), o.optInt("page", 1), o.optInt("pages", 1)) }
     fun item(c: Context, id: String): Item = item(obj(c, "GET", "/items/${enc(id)}"))
     /** The file itself (the newest version unless [version] says otherwise), saved where "Open with Autom8" can read it. */

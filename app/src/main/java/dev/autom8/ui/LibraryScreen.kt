@@ -42,6 +42,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private fun size(n: Long) = when { n < 1024 -> "$n B"; n < 1024 * 1024 -> "%.1f KB".format(n / 1024.0); else -> "%.1f MB".format(n / 1048576.0) }
+/** "Phone", "Watch", "Phone + watch": where an item works. */
+private fun deviceLabel(it: Library.Item): String? = it.devices.filter { d -> d in setOf("phone", "watch", "earbuds") }.joinToString(" + ").replaceFirstChar { c -> c.uppercase() }.ifBlank { null }
 private fun kindLabel(it: Library.Item) = if (it.kind == "addon") "Add-on" + (if (it.version.isNotBlank()) " ${it.version}" else "") else if (it.count > 1) "${it.count} automations" else "Automation"
 private fun rated(it: Library.Item) = it.rating?.let { r -> "%.1f of 5 (%d)".format(r, it.ratings) }
 private fun web(app: Autom8App, url: String) { runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
@@ -124,7 +126,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     RowGroup { items.forEachIndexed { i, it ->
         if (i > 0) RowDivider()
         val have = Library.installedVersion(context, it.id)
-        val facts = listOfNotNull(if (have == null) null else if (it.latest > have) "Update available" else "Installed", kindLabel(it), if (showAuthor) "by ${it.author}" else null, rated(it), "${it.downloads} installed", if (it.private) "Private" else null, if (it.risk >= 2) "Flagged" else null)
+        val facts = listOfNotNull(if (have == null) null else if (it.latest > have) "Update available" else "Installed", kindLabel(it), deviceLabel(it), if (showAuthor) "by ${it.author}" else null, rated(it), "${it.downloads} installed", if (it.private) "Private" else null, if (it.risk >= 2) "Flagged" else null)
         ListRow(it.name, facts.joinToString(" · ") + (if (it.description.isNotBlank()) "\n" + it.description.take(120) else ""),
             if (it.kind == "addon") Icons.Outlined.Extension else Icons.Outlined.AccountTree, if (it.risk >= 2) MaterialTheme.colorScheme.error else if (it.kind == "addon") Accent.Lua else Accent.Trigger,
             onClick = { onOpen(it) }, trailing = trailing?.let { t -> { t(it) } })
@@ -136,13 +138,14 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf("") }
     var sort by rememberSaveable { mutableStateOf("new") }
+    var device by rememberSaveable { mutableStateOf("") }
     var page by rememberSaveable { mutableIntStateOf(1) }
     var again by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<Library.Page>?>(null) }
-    LaunchedEffect(query, kind, sort, page, again) {
+    LaunchedEffect(query, kind, sort, device, page, again) {
         if (query.isNotEmpty()) delay(350)   // while typing
         result = null
-        result = withContext(Dispatchers.IO) { runCatching { Library.items(app, query.trim(), kind, sort, page) } }
+        result = withContext(Dispatchers.IO) { runCatching { Library.items(app, query.trim(), kind, sort, page, device) } }
     }
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Library.check(app, now = true) } } }
     val updates = Library.updates.value
@@ -161,6 +164,9 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = ""; page = 1 }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons").forEach { (k, label) -> FilterChip(kind == k, { kind = k; page = 1 }, label = { Text(label) }) }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to "Any device", "phone" to "Phone", "watch" to "Watch", "earbuds" to "Earbuds").forEach { (k, label) -> FilterChip(device == k, { device = k; page = 1 }, label = { Text(label) }) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("new" to "Newest", "updated" to "Updated", "top" to "Top rated", "downloads" to "Most installed").forEach { (k, label) -> FilterChip(sort == k, { sort = k; page = 1 }, label = { Text(label) }) }
@@ -289,7 +295,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 32.dp)) {
         Text(it.name, style = MaterialTheme.typography.headlineSmall)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(kindLabel(it) + " · by ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(kindLabel(it) + (deviceLabel(it)?.let { d -> " · $d" } ?: "") + " · by ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(it.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { Library.open.value = "@" + it.author })
             Text(" · ${size(it.size)} · ${it.downloads} installed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

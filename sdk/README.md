@@ -71,6 +71,7 @@ doesn't mention.
 | `author`, `description` | Shown before installing and on the add-on's page. |
 | `icon` | Optional. The icon it has in the add-on list: one of the icon names listed under Elements. Older versions of Autom8 ignore it. |
 | `requires` | Optional: `{"api": 2, "addons": ["other_id"]}`: the lowest add-on level it works on (see [Compatibility](#compatibility)) and the add-ons it can't work without (see [Working with other add-ons](#working-with-other-add-ons)). |
+| `devices` | Optional: a list of `"phone"`, `"watch"`, `"earbuds"` saying what the add-on is for, shown as tags in the library. When left out, the library works it out from what the add-on does. |
 | `listens` | See [Working with other add-ons](#working-with-other-add-ons). |
 | `access` | Optional: access to ask for on top of what Autom8 finds in your code. See [Access and safety](#access-and-safety). |
 | `settings` | See [Settings](#settings). |

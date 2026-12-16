@@ -55,7 +55,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) dev.autom8.MainActivity.opened.value = uri }
     fun switch(a: UserAddon, on: Boolean) {
         if (on) UserAddons.missing(app.db, a).let { if (it.isNotEmpty()) { onMessage("${a.name} needs ${it.joinToString(" and ")}. Install and switch on ${if (it.size == 1) "that add-on" else "those add-ons"} first."); return } }
-        if (on && needs(app, a).isNotEmpty()) { turningOn = a; return }
+        if (on && Setup.offer(app, a)) return
         app.refreshRegistry(); UserAddons.setOn(app, a, on) { grantsFor(app, it) }; tick++; addonChanges.intValue++
     }
     SectionHeader("Installed")
@@ -197,12 +197,12 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
             if (info.detail.isNotBlank()) Text(info.detail)
             Callout((if (info.addon) "An add-on is code someone else wrote." else "An automation is code someone else may have written.") + " Once you switch it on and allow access it can act on your phone: read notifications, send messages, control the screen. Only add files from people you trust.",
                 icon = Icons.Outlined.Shield, color = MaterialTheme.colorScheme.error)
-            Text(if (info.addon) "It arrives switched off, and asks for the access it needs when you switch it on." else "It arrives switched off and without access. Read what it does before you allow anything.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("It arrives switched off. You choose whether to turn it on next.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } },
         confirmButton = { Button(enabled = !busy, onClick = { busy = true; scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching {
-                if (info.addon) app.contentResolver.openInputStream(uri)!!.use { UserAddons.install(app, it) }.summary to null
-                else app.contentResolver.openInputStream(uri)!!.use { dev.autom8.data.AutomationPack.read(app.db, it) }.let { r -> r.summary to r.added.singleOrNull()?.takeIf { _ -> r.failed.isEmpty() }?.id }
+                if (info.addon) app.contentResolver.openInputStream(uri)!!.use { UserAddons.install(app, it) }.also { Setup.arrived(app, it.addon) }.summary to null
+                else app.contentResolver.openInputStream(uri)!!.use { dev.autom8.data.AutomationPack.read(app.db, it) }.also { r -> Setup.arrived(app, r.added) }.let { r -> r.summary to r.added.singleOrNull()?.takeIf { _ -> r.failed.isEmpty() }?.id }
             } }
             if (info.addon && result.isSuccess) addonChanges.intValue++
             onDone(result.getOrNull()?.first ?: result.exceptionOrNull()?.message ?: "That file couldn't be read", info.addon && result.isSuccess, result.getOrNull()?.second)

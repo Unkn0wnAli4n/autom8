@@ -146,7 +146,7 @@ import kotlinx.coroutines.launch
     val actions = listOf(
         MenuAction("Run now", Icons.Outlined.PlayArrow) { Scheduler.enqueue(app, a); onMessage("Running ${a.name}") },
         MenuAction("Edit", Icons.Outlined.Edit, onClick = onOpen),
-        MenuAction(if (a.enabled) "Turn off" else "Turn on", if (a.enabled) Icons.Outlined.ToggleOff else Icons.Outlined.ToggleOn) { val next = a.copy(enabled = !a.enabled); app.db.save(next); Scheduler.configure(app, next); if (a.enabled) Scheduler.cancel(app, a.id); onChanged() },
+        MenuAction(if (a.enabled) "Turn off" else "Turn on", if (a.enabled) Icons.Outlined.ToggleOff else Icons.Outlined.ToggleOn) { val next = a.copy(enabled = !a.enabled && !Setup.offer(app, a)); app.db.save(next); Scheduler.configure(app, next); if (a.enabled) Scheduler.cancel(app, a.id); onChanged() },
         MenuAction("Icon & colour…", Icons.Outlined.Palette) { styling = true },
         MenuAction("Duplicate", Icons.Outlined.ContentCopy) { app.db.save(a.copy(id = java.util.UUID.randomUUID().toString(), name = (a.name + " copy").take(120), enabled = false)); onChanged() },
         MenuAction(if (a.group.isEmpty()) "Add to group…" else "Move to group…", Icons.Outlined.DriveFileMove, onClick = onMove),
@@ -160,8 +160,8 @@ import kotlinx.coroutines.launch
     val isModule = dev.autom8.runtime.Modules.isModule(a)
     val tint = if (a.enabled) look.color ?: Accent.Trigger else MaterialTheme.colorScheme.onSurfaceVariant
     val icon = look.icon?.let { AutomationLooks.Icons[it] } ?: info.icon
-    val toggle = { v: Boolean -> val next = a.copy(enabled = v); app.db.save(next); Scheduler.configure(app, next); if (!v) Scheduler.cancel(app, a.id); onChanged()
-        if (v && dev.autom8.runtime.TriggerSlots.types(app, a).any { it in EngineTriggers } && !RuntimeService.running) onMessage("Turn on the background engine so this trigger is monitored") }
+    val toggle = { v: Boolean -> val next = a.copy(enabled = v && !Setup.offer(app, a)); app.db.save(next); Scheduler.configure(app, next); if (!v) Scheduler.cancel(app, a.id); onChanged()
+         }
     val press = Modifier.pressScale().clip(MaterialTheme.shapes.medium).combinedClickable(onClick = onOpen, onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true }, onLongClickLabel = "Automation options")
     if (view == "tiles") {
         // A square-ish tile: big icon on a wash of the automation's colour, name, last run, switch and run.
@@ -210,8 +210,8 @@ import kotlinx.coroutines.launch
                     else Text(if (a.trigger == "manual") "Runs when you tap Run" else (dev.autom8.runtime.TriggerOptions.summary(a.trigger, dev.autom8.runtime.TriggerOptions.get(app, a.id))?.takeIf { a.trigger in setOf("interval", "time.daily") } ?: "When ${info.label.replaceFirstChar { it.lowercase() }}") + dev.autom8.runtime.TriggerSlots.extras(app, a.id).size.let { if (it > 0) " · +$it more" else "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 if (!dev.autom8.runtime.Modules.isModule(a)) Switch(a.enabled, { v ->
-                    val next = a.copy(enabled = v); app.db.save(next); Scheduler.configure(app, next); if (!v) Scheduler.cancel(app, a.id); onChanged()
-                    if (v && dev.autom8.runtime.TriggerSlots.types(app, a).any { it in EngineTriggers } && !RuntimeService.running) onMessage("Turn on the background engine so this trigger is monitored")
+                    val next = a.copy(enabled = v && !Setup.offer(app, a)); app.db.save(next); Scheduler.configure(app, next); if (!v) Scheduler.cancel(app, a.id); onChanged()
+                    
                 })
             }
             Row(Modifier.fillMaxWidth().padding(start = 52.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -388,10 +388,10 @@ internal val EngineTriggers = Triggers.map { it.canonical }.toSet() - setOf("man
     Callout(if (names.size == 1) "“${names[0]}” needs attention: ${serious[0].problem.lowercase()}." else "${names.size} automations need attention.", icon = Icons.Outlined.HealthAndSafety, color = Accent.Trigger, action = "See why") { open = true }
     if (open) AlertDialog(onDismissRequest = { open = false }, title = { Text("Automation check-up") },
         text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            findings.forEach { f -> Column(Modifier.fillMaxWidth().clickable { open = false; if (f.fix != null) onSettings() else onOpen(f.automation) }) {
+            findings.forEach { f -> Column(Modifier.fillMaxWidth().clickable { open = false; if (f.fix != null) { if (!Setup.offer(app, f.automation)) onSettings() } else onOpen(f.automation) }) {
                 Text("${f.automation.name} · ${f.problem}", style = MaterialTheme.typography.titleSmall)
                 Text(f.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(when (f.fix) { null -> "Tap to open the automation"; "engine" -> "Fix: switch the engine on in Settings"; "permissions" -> "Fix: Settings → Permissions"; else -> "Fix: Settings" },
+                Text(when (f.fix) { null -> "Tap to open the automation"; else -> "Tap to fix" },
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) } } } },
         confirmButton = { TextButton(onClick = { open = false }) { Text("Close") } },
         dismissButton = { TextButton(onClick = { app.db.set("engine", "checkup.hiddenUntil", System.currentTimeMillis() + 86_400_000L); open = false; tick++ }) { Text("Not now") } })

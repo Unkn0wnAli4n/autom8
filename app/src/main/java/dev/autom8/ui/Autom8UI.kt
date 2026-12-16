@@ -155,8 +155,12 @@ internal sealed interface Overlay {
         dev.autom8.system.InAppInputHost()
         // The shared library (browse, sign in, share), over everything while it is open.
         LibraryHost(app) { message = it }
+        // Switching something on for the first time, and the first launch: what the phone has to allow, one step at a time.
+        SetupHost(app) { message = it }
+        LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Setup.welcome(app) } } }
+        Setup.goTo.value?.let { where -> LaunchedEffect(where) { Setup.queue.clear(); Setup.goTo.value = null; docs = null; editing = null; settings = where } }
         // A file opened with Autom8 from Files, a browser, a chat or the library: ask, then add it.
-        dev.autom8.MainActivity.opened.value?.let { uri -> OpenedFileDialog(app, uri) { text, addon, one -> dev.autom8.system.Library.arrived(app, uri, addon || one != null || (text != null && !text.contains("couldn't") && !text.contains("isn't"))); dev.autom8.MainActivity.opened.value = dev.autom8.system.Library.next()?.let { android.net.Uri.fromFile(it) }; if (addon || one != null) dev.autom8.system.Library.open.value = null; text?.let { message = it }; if (addon) { settings = null; docs = null; editing = null; page = ADDONS_TAB }; one?.let { settings = null; docs = null; editing = it }; revision++ } }
+        dev.autom8.MainActivity.opened.value?.let { uri -> OpenedFileDialog(app, uri) { text, addon, one -> dev.autom8.system.Library.arrived(app, uri, addon || one != null || (text != null && !text.contains("couldn't") && !text.contains("isn't"))); dev.autom8.MainActivity.opened.value = dev.autom8.system.Library.next()?.let { android.net.Uri.fromFile(it) }; if (addon || one != null) dev.autom8.system.Library.open.value = null; text?.let { message = it }; if (addon) { settings = null; docs = null; editing = null; page = ADDONS_TAB }; one?.let { settings = null; docs = null; editing = null; page = 0 }; revision++ } }
         if (aiBuilder) AiBuilderDialog(app, { aiBuilder = false }) { aiBuilder = false; editing = it.id }
         if (creating) CreateAutomationSheet(app,
             onDismiss = { creating = false },
