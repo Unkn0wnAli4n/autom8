@@ -13,8 +13,8 @@ android {
         applicationId = "dev.autom8"
         minSdk = 26
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.10.6"
+        versionCode = 24
+        versionName = "0.10.7"
         buildConfigField("String","LITERT_VERSION","\"2.3.2\"")
         // Where the app looks for newer versions of itself: a GitHub "owner/name" with releases (autom8.updateRepo in gradle.properties). Empty: it never looks.
         buildConfigField("String","UPDATE_REPO","\"${(project.findProperty("autom8.updateRepo") as String?).orEmpty()}\"")

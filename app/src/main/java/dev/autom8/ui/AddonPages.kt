@@ -134,7 +134,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
     }
 }
 
-/** One element, in the app's style. Kinds: text, stat, list, button, switch, chat, divider, space. Anything else draws nothing. */
+/** One element, in the app's style. Kinds: text, stat, list, button, switch, chat, divider, space, html. Anything else draws nothing. */
 @Composable internal fun AddonElement(e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
     when (e.kind) {
         "text" -> Text(e.text("text", 4000), style = when (e.text("style")) { "title" -> MaterialTheme.typography.titleLarge; "heading" -> MaterialTheme.typography.titleMedium; "small" -> MaterialTheme.typography.bodySmall; else -> MaterialTheme.typography.bodyLarge },
@@ -178,7 +178,53 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
         }
         "divider" -> HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         "space" -> Spacer(Modifier.height(8.dp))
+        "html" -> androidx.compose.runtime.key(e.text("html", 200_000).hashCode() * 31 + e.text("script", 200_000).hashCode()) { HtmlView(e) }
     }
+}
+
+/**
+ * An add-on's own drawing inside its page: html and script, as in overlay.show, height in dp (default 320). It gets what
+ * is published on its channel (live.send, or sound.listen's feed) through autom8.on, and with handler what it sends
+ * (autom8.send) calls that function of the add-on, the reply coming back through autom8.on.
+ */
+@Composable private fun HtmlView(e: UserAddons.Element) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val app = context.applicationContext as Autom8App
+    val height = ((e.data["height"] as? Number)?.toInt() ?: 320).coerceIn(60, 1600)
+    val channel = (e.data["channel"] as? String)?.takeIf { it.isNotBlank() }
+    val handler = (e.data["handler"] as? String)?.takeIf { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")) }
+    val config = remember { org.json.JSONObject().put("html", e.data["html"] as? String).put("script", e.data["script"] as? String).put("closeButton", false).put("handler", handler != null).toString() }
+    val view = remember { arrayOfNulls<android.webkit.WebView>(1) }
+    fun deliver(data: Any?) { val v = view[0] ?: return; val js = "window.autom8&&autom8._deliver(${org.json.JSONObject.quote(dev.autom8.data.Json.encode(data))})"; v.post { runCatching { v.evaluateJavascript(js, null) } } }
+    androidx.compose.runtime.DisposableEffect(channel) {
+        val sub = channel?.let { dev.autom8.system.Live.subscribe(it) { d -> deliver(d) } }
+        onDispose { sub?.close(); view[0]?.let { runCatching { it.destroy() } }; view[0] = null }
+    }
+    androidx.compose.ui.viewinterop.AndroidView(modifier = Modifier.fillMaxWidth().height(height.dp), factory = { c ->
+        val bridge = object {
+            @android.webkit.JavascriptInterface fun send(kind: String, json: String) {
+                if (handler == null || kind == "error" || kind == "ready" || kind == "tap") { if (kind == "error") android.util.Log.w("Autom8Page", json); return }
+                val data = runCatching { dev.autom8.data.Json.decode(json) }.getOrNull()
+                Thread { runCatching {
+                    val a = UserAddons.get(app.db, e.addon) ?: return@Thread
+                    UserAddons.invoke(app, a, handler, mapOf("type" to kind, "data" to data), 25_000)?.let { deliver(it) }
+                }.onFailure { android.util.Log.w("Autom8Page", "$handler failed: ${it.message}") } }.start()
+            }
+            @android.webkit.JavascriptInterface fun config(): String = config
+            @android.webkit.JavascriptInterface fun haptic(kind: String) { view[0]?.post { view[0]?.performHapticFeedback(if (kind == "heavy") android.view.HapticFeedbackConstants.LONG_PRESS else android.view.HapticFeedbackConstants.CLOCK_TICK) } }
+            // What only an overlay window can do is quietly ignored in a page.
+            @android.webkit.JavascriptInterface fun close() {}
+            @android.webkit.JavascriptInterface fun resize(w: Double, h: Double, shift: Double) {}
+            @android.webkit.JavascriptInterface fun region(x: Double, y: Double, w: Double, h: Double) {}
+            @android.webkit.JavascriptInterface fun outside(on: Boolean) {}
+            @android.webkit.JavascriptInterface fun focus(on: Boolean) {}
+            @android.webkit.JavascriptInterface fun sensors(on: Boolean) {}
+        }
+        dev.autom8.system.Renderer.webView(c, null, null).apply {
+            addJavascriptInterface(bridge, "Autom8Overlay"); view[0] = this
+            loadUrl(dev.autom8.system.Renderer.ORIGIN + "/render/overlay.html")
+        }
+    })
 }
 
 /** The add-on page on top of the stack, full screen over the app. Shows nothing when no page is open. */

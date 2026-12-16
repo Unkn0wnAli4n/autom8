@@ -331,6 +331,7 @@ API key under Settings → AI models, and to allow the microphone; without them 
 | `switch` | `label`, `value` (true/false), `action` | A switch. The action's function gets `{value = true/false}`. |
 | `chat` | `messages = {{from = "me" or "them", text}, …}` | A conversation in bubbles; the page stays at the newest. |
 | `divider`, `space` | | A line; a gap. |
+| `html` | `html`, `script`, `height` (dp, default 320), `channel`, `handler` | Your own drawing inside the page, made like an overlay (`html` and `script`, with `autom8.on` and `autom8.send`). It keeps running while the page refreshes, as long as `html` and `script` stay the same. What is sent on `channel` (`live.send`, or a listener's `feed`) reaches its `autom8.on`; with `handler`, what it sends calls that function of yours and the reply comes back to `autom8.on`. |
 
 `icon` is one of: `payments`, `chart`, `bolt`, `star`, `time`, `check`, `warning`, `heart`, `message`, `sparkle`,
 `mic`, `delete`, `settings`, `person`, `note`, `play`, `add`, `info`, `memory`, `open`, `watch`, `vibration`, `camera`,
@@ -562,12 +563,21 @@ kind), `kind`, and the detector's own fields. Several add-ons can listen at once
 |---|---|---|
 | `doppler` | Movement near the phone, in the echo of one of the tones (`hz`, default the first tone). `sensitivity` 1-10. | `gesture` (`"wave"`, `"toward"`, `"away"`), `passes` (2 for one wave, 3 or more back and forth), `speed` (m/s), `strength` (dB), `seconds` |
 | `band` | Sound between `from` and `to` Hz getting loud: `above` dB over the room's normal (default 12, learnt as it goes) or a fixed `level` in dB below full scale for sounds that last. `min_ms`, `max_ms`, `end_ms` (quiet needed to end it, default 120), `starts = true` | `phase` (`"end"`, and `"start"` with `starts`), `ms`, `level`, `above` |
+| `echo` | The distance to things moving near the phone, from the echo of a `sweep` (needs `sweep = {from = 17000, to = 19500, volume}` on the listener). `range` in metres (default 2), `sensitivity` 1-10, `near` (metres), `end_ms`. Something that stops moving fades out after a second or two. It can tell how far, not which side. | `phase` (`"enter"` when something starts moving in range, `"near"` when the nearest comes within `near`, `"leave"`), `distance`. Its reading (state and feed) has `targets = {{distance, speed, strength}, …}` (speed positive coming closer) and `nearest` |
 | `tone` | Pure tones between `from` and `to` Hz (beeps, whistles, chirps): `prominence` dB above the sound around them (default 15), lasting `min_ms` (default 40). `sequence = true` collects tones until `gap_ms` (default 200) passes without one. | `hz`, `ms`, `level`; with `sequence`, `notes = {{hz, ms}, …}` and `count` |
+
+A `sweep` is played alongside any tones: up from `from` to `to` Hz and back every 43 ms, which is what `echo` times.
+One sweep plays at a time; keep it apart from any `doppler` tone (say a sweep of 17000-19500 and a tone of 20000).
 
 Tones are up to 4, 20-23000 Hz, each `{hz, volume}` (or just the number), at the media volume or with `stream = "alarm"`
 the alarm volume. They play on the phone's own speaker and listening uses its own microphone, even with headphones in.
 Calling `sound.listen` again with the same `id` updates that listener. It keeps going after the script ends, until
 `sound.stop`, or until the automation or add-on is switched off. Each listener reports at most 10 things a second.
+
+To draw readings as they change (a radar, a meter), add `feed = {to = "channel", every_ms = 100}`: about ten times a
+second the listener's readings (`{id, level, detectors = {name = reading, …}, last}`) go to the overlay with that id and
+to any page `html` element with that `channel`, straight to its `autom8.on`, without a script running each time.
+`live.send({channel, data})` sends anything else the same way.
 
 `sound.state({id})` says whether it is on, listening or paused, `silenced` (another app, such as a call, has the
 microphone), `level` (how loud it is), `tones` (each tone's level and whether it is `heard` back: if not, the volume is
@@ -651,6 +661,7 @@ level 5.
 | 5 | 0.10.0 | `health.today`, `health.week` and `health.summary` (Health Connect, needs the Health data access). Page icons `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`. `howto`. |
 | 6 | 0.10.4 | `watch.play`: buzz and sound anything on the watch from a score (see [Buzzes and sounds on the watch](#buzzes-and-sounds-on-the-watch)). `watch.tapTime` takes scores too, and sound files as `{clip = assets.Name}`. |
 | 7 | 0.10.6 | Sound: `sound.listen` (doppler, band and tone detectors), `sound.pause`, `sound.resume`, `sound.stop`, `sound.state`, `sound.play`, `sound.stopPlaying` and the `sound.heard` trigger (see [Sound](#sound-listening-and-playing)). The Microphone access. Page icon `sensors`. |
+| 8 | 0.10.7 | `echo` detector and `sweep` (distance to moving things), `feed` on `sound.listen`, `live.send`, and the `html` page element. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

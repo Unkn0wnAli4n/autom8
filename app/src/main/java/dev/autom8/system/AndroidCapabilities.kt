@@ -175,6 +175,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "overlay.show"->mapOf("id" to Overlay.show(context,args,dev.autom8.runtime.LuaEngine.RunContext.run.get(),automation.id))
         "overlay.wait"->Overlay.waitEvent(args["id"].toString(),(args["seconds"] as? Number)?.toDouble()) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
         "overlay.send"->{Overlay.send(args["id"].toString(),args["data"]);null}
+        "live.send"->{Live.publish(args["channel"]?.toString()?.take(60) ?: error("Say which channel"),args["data"]);null}
         "sound.listen"->Sound.listen(context,soundOwner(automation.id),args)
         "sound.pause"->Sound.pause(context,soundOwner(automation.id),args["id"] as? String,true)
         "sound.resume"->Sound.pause(context,soundOwner(automation.id),args["id"] as? String,false)

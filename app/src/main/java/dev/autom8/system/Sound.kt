@@ -52,7 +52,7 @@ object Sound {
     private const val MAX_TONES = 4
 
     class Listener(val owner: String, val id: String, val tones: List<Pair<Double, Double>>, val alarm: Boolean, val detectors: List<Map<*, *>>,
-                   @Volatile var paused: Boolean) {
+                   @Volatile var paused: Boolean, val sweep: Triple<Double, Double, Double>? = null, val feed: String? = null, val feedMs: Long = 100) {
         val key get() = "$owner/$id"
         /** Filled in while listening. */
         @Volatile var reading: Map<String, Any?> = emptyMap()
@@ -86,14 +86,21 @@ object Sound {
         val detectors = list(args["detectors"]).filterIsInstance<Map<*, *>>().take(MAX_DETECTORS)
         detectors.forEachIndexed { i, d ->
             val kind = d["kind"] as? String
-            check(kind in setOf("doppler", "band", "tone")) { "Detector ${i + 1}: kind must be \"doppler\", \"band\" or \"tone\"" }
+            check(kind in setOf("doppler", "band", "tone", "echo")) { "Detector ${i + 1}: kind must be \"doppler\", \"echo\", \"band\" or \"tone\"" }
             if (kind == "doppler") check(tones.isNotEmpty() || d["hz"] != null) { "A doppler detector needs a tone to listen to: add tones = {19000}" }
         }
+        val sweep = (args["sweep"] as? Map<*, *>)?.let { w ->
+            val from = num(w["from"], 17000.0).coerceIn(1000.0, 22500.0); val to = num(w["to"], 19500.0).coerceIn(from + 500, 23500.0)
+            Triple(from, to, (num(w["volume"], 50.0) / 100).coerceIn(0.0, 1.0))
+        }
+        detectors.forEachIndexed { i, d -> if (d["kind"] == "echo") check(sweep != null) { "Detector ${i + 1}: an echo detector needs a sweep to time: add sweep = {from = 17000, to = 19500}" } }
+        val feed = (args["feed"] as? Map<*, *>)
         check(detectors.isNotEmpty()) { "Say what to listen for: detectors = {{kind = \"doppler\"}}, {kind = \"band\", from = 2000, to = 8000} or {kind = \"tone\", from = 1000, to = 4000}" }
-        val l = Listener(owner, id, tones, args["stream"] == "alarm", detectors, args["paused"] == true)
+        val l = Listener(owner, id, tones, args["stream"] == "alarm", detectors, args["paused"] == true, sweep,
+            (feed?.get("to") as? String)?.takeIf { it.isNotBlank() }?.take(60), num(feed?.get("every_ms"), 100.0).toLong().coerceIn(50, 5000))
         val old = listeners[l.key]
         check(old != null || listeners.size < MAX_LISTENERS) { "Too many listeners at once (most is $MAX_LISTENERS)" }
-        val same = old != null && old.tones == l.tones && old.alarm == l.alarm && old.detectors == l.detectors && old.paused == l.paused
+        val same = old != null && old.tones == l.tones && old.alarm == l.alarm && old.detectors == l.detectors && old.paused == l.paused && old.sweep == l.sweep && old.feed == l.feed && old.feedMs == l.feedMs
         listeners[l.key] = if (same) old!! else l
         if (same && running) return state(owner, id)
         refresh(context)
@@ -142,11 +149,20 @@ object Sound {
     internal fun builtIn(context: Context, flag: Int, type: Int): AudioDeviceInfo? =
         context.getSystemService(AudioManager::class.java).getDevices(flag).firstOrNull { it.type == type }
 
-    /** One loop of every steady tone together, a whole number of waves each. */
-    internal fun loop(tones: List<Pair<Double, Double>>): ShortArray {
-        val total = tones.sumOf { it.second }.coerceAtLeast(1.0)
-        return ShortArray(LOOP) { i -> (tones.sumOf { (hz, v) -> v * sin(2 * PI * hz * i / RATE) } / total.coerceAtLeast(1.0) * Short.MAX_VALUE * 0.9).roundToInt().toShort() }
+    /**
+     * One loop of every steady tone and the sweep together. Tones repeat every 4800 samples and the sweep every 2048, so
+     * with both the loop is as long as it takes them to line up again (3.2 s).
+     */
+    internal fun loop(tones: List<Pair<Double, Double>>, sweep: SoundDetectors.Sweep?, sweepVolume: Double): ShortArray {
+        val length = when { sweep == null -> LOOP; tones.isEmpty() -> sweep.period; else -> lcm(LOOP, sweep.period) }
+        val total = (tones.sumOf { it.second } + (if (sweep != null) sweepVolume else 0.0)).coerceAtLeast(1.0)
+        return ShortArray(length) { i ->
+            var v = tones.sumOf { (hz, vol) -> vol * sin(2 * PI * hz * i / RATE) }
+            if (sweep != null) v += sweepVolume * sweep.wave[i % sweep.period]
+            (v / total * Short.MAX_VALUE * 0.9).roundToInt().toShort()
+        }
     }
+    private fun lcm(a: Int, b: Int): Int { var x = a; var y = b; while (y != 0) { val t = x % y; x = y; y = t }; return a / x * b }
 
     // ------------------------------------------------------------ Playing
 
@@ -337,7 +353,7 @@ class SoundService : Service() {
 
     private fun note(): Notification {
         val paused = Sound.listeners.values.all { it.paused }
-        val playing = Sound.listeners.values.any { !it.paused && it.tones.isNotEmpty() }
+        val playing = Sound.listeners.values.any { !it.paused && (it.tones.isNotEmpty() || it.sweep != null) }
         val stop = PendingIntent.getService(this, 3, Intent(this, SoundService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, "sound").setSmallIcon(dev.autom8.R.drawable.ic_autom8)
             .setContentTitle(if (paused) "Listening is paused" else if (playing) "Sonar is on" else "Listening")
@@ -368,14 +384,17 @@ class SoundService : Service() {
             .setContentText("Tap to carry on.").setContentIntent(go).setAutoCancel(true).build())
     }
 
-    private class Running(val l: Sound.Listener, val frames: List<SoundDetectors.Detector>, val doppler: List<SoundDetectors.Doppler>, var times: ArrayDeque<Long> = ArrayDeque())
+    private class Running(val l: Sound.Listener, val frames: List<SoundDetectors.Detector>, val doppler: List<SoundDetectors.Doppler>, val echo: List<SoundDetectors.Echo>,
+                          var times: ArrayDeque<Long> = ArrayDeque(), var fed: Long = 0)
 
-    private fun build(l: Sound.Listener): Running {
+    private fun build(l: Sound.Listener, sweep: SoundDetectors.Sweep?): Running {
         fun n(d: Map<*, *>, k: String, def: Double) = (d[k] as? Number)?.toDouble() ?: def
-        val frames = ArrayList<SoundDetectors.Detector>(); val doppler = ArrayList<SoundDetectors.Doppler>()
+        val frames = ArrayList<SoundDetectors.Detector>(); val doppler = ArrayList<SoundDetectors.Doppler>(); val echo = ArrayList<SoundDetectors.Echo>()
         l.detectors.forEachIndexed { i, d ->
             val name = (d["name"] as? String) ?: (d["kind"] as String) + if (l.detectors.count { it["kind"] == d["kind"] } > 1) "${i + 1}" else ""
             when (d["kind"]) {
+                "echo" -> if (sweep != null) echo += SoundDetectors.Echo(name, Sound.RATE, sweep, range = n(d, "range", 2.0).coerceIn(0.3, 7.0),
+                    sensitivity = n(d, "sensitivity", 5.0).coerceIn(1.0, 10.0), near = n(d, "near", 0.0).coerceIn(0.0, 7.0), endMs = n(d, "end_ms", 600.0).coerceIn(100.0, 60_000.0))
                 "doppler" -> doppler += SoundDetectors.Doppler(name, Sound.RATE, Sound.snap(n(d, "hz", l.tones.firstOrNull()?.first ?: 19000.0)), n(d, "sensitivity", 5.0).coerceIn(1.0, 10.0))
                 "band" -> frames += SoundDetectors.Band(name, n(d, "from", 20.0).coerceIn(0.0, 24000.0), n(d, "to", 20000.0).coerceIn(0.0, 24000.0),
                     above = if (d["level"] != null) null else n(d, "above", 12.0).coerceIn(1.0, 80.0), level = (d["level"] as? Number)?.toDouble()?.coerceIn(-140.0, 0.0),
@@ -386,7 +405,7 @@ class SoundService : Service() {
                     quietest = n(d, "quietest", -80.0).coerceIn(-140.0, 0.0), sequence = d["sequence"] == true, gapMs = n(d, "gap_ms", 200.0).coerceIn(30.0, 10_000.0))
             }
         }
-        return Running(l, frames, doppler)
+        return Running(l, frames, doppler, echo)
     }
 
     @SuppressLint("MissingPermission")
@@ -395,9 +414,12 @@ class SoundService : Service() {
         var track: AudioTrack? = null; var rec: AudioRecord? = null
         try {
             val tones = active.flatMap { it.tones }.distinctBy { it.first }
-            val alarm = active.any { it.alarm && it.tones.isNotEmpty() }
-            if (tones.isNotEmpty()) {
-                val loop = Sound.loop(tones)
+            // One sweep at a time: the first listener that asks for one sets it.
+            val sweepOf = active.firstNotNullOfOrNull { it.sweep }
+            val sweep = sweepOf?.let { SoundDetectors.Sweep(rate, it.first, it.second) }
+            val alarm = active.any { it.alarm && (it.tones.isNotEmpty() || it.sweep != null) }
+            if (tones.isNotEmpty() || sweep != null) {
+                val loop = Sound.loop(tones, sweep, sweepOf?.third ?: 0.0)
                 track = AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(if (alarm) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
                     .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
@@ -415,7 +437,7 @@ class SoundService : Service() {
             Sound.builtIn(this, AudioManager.GET_DEVICES_INPUTS, AudioDeviceInfo.TYPE_BUILTIN_MIC)?.let { rec.setPreferredDevice(it) }
             rec.startRecording()
             Sound.running = true; Sound.error = null
-            val running = active.map(::build)
+            val running = active.map { build(it, sweep) }
             val frames = SoundDetectors.Frames(rate)
             val buf = FloatArray(960)
             var read = 0L; var lastCheck = 0L
@@ -434,6 +456,13 @@ class SoundService : Service() {
                     r.times.addLast(now); Sound.heard(applicationContext, r.l, name, e)
                 }
                 for (r in running) for (d in r.doppler) for (e in d.feed(buf, n)) tell(r, d.name, e)
+                for (r in running) for (d in r.echo) for (e in d.feed(buf, n)) tell(r, d.name, e)
+                // Live readings for whatever draws them (an overlay or a page view on that channel), without a script.
+                for (r in running) if (r.l.feed != null && now - r.fed >= r.l.feedMs) {
+                    r.fed = now
+                    val ds = r.frames.associate { it.name to it.now() } + r.doppler.associate { it.name to it.now() } + r.echo.associate { it.name to it.now() }
+                    Live.publish(r.l.feed, mapOf("id" to r.l.id, "level" to Sound.level, "detectors" to ds, "last" to r.l.last))
+                }
                 var loud = -200.0
                 frames.feed(buf, n) { p ->
                     var sum = 0.0; for (k in 1 until p.size) sum += p[k]; loud = SoundDetectors.db(sum)
@@ -451,7 +480,7 @@ class SoundService : Service() {
                     lastCheck = now
                     Sound.level = if (loud > -199) (loud * 10).roundToInt() / 10.0 else null
                     for (r in running) {
-                        val ds = r.frames.associate { it.name to it.now() } + r.doppler.associate { it.name to it.now() }
+                        val ds = r.frames.associate { it.name to it.now() } + r.doppler.associate { it.name to it.now() } + r.echo.associate { it.name to it.now() }
                         r.l.reading = (r.l.reading - "detectors") + ("detectors" to ds)
                     }
                     // Another app taking the microphone (a call, a voice assistant) silences this one until it lets go.
