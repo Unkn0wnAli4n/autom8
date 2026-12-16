@@ -370,17 +370,88 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "email.read"->dev.autom8.messaging.Mail.read(context,args["id"].toString())
         "email.send"->dev.autom8.messaging.Mail.send(context,((args["to"] as? List<*>)?.map {it.toString()} ?: (args["to"] as? Map<*,*>)?.values?.map {it.toString()} ?: args["to"].toString().split(",",";").map {it.trim()}.filter {it.isNotEmpty()}),(args["subject"] as? String).orEmpty(),args["text"].toString(),args["replyTo"] as? String)
         "email.markRead"->dev.autom8.messaging.Mail.markRead(context,args["id"].toString(),args["read"]!=false)
+        "gestures.list"->dev.autom8.runtime.Gestures.all(context).map {g->
+            val used=dev.autom8.runtime.TriggerSlots.all(context).filter {it.trigger=="gesture.drawn" && dev.autom8.runtime.TriggerOptions.text(dev.autom8.runtime.TriggerOptions.get(context,it.optionsId),"gesture").equals(g.name,true)}.map {it.name}.distinct()
+            mapOf("name" to g.name,"shape" to dev.autom8.runtime.Gestures.shape(g.points),"usedBy" to used,"points" to g.points.map {listOf(it.first.toDouble(),it.second.toDouble())})
+        }
+        "gestures.save"->{
+            val name=args["name"]?.toString()?.trim().orEmpty().take(40);require(name.isNotEmpty()) {"Give the gesture a name"}
+            // A Lua list arrives as a map keyed 1, 2, 3… (as numbers): put it back in order.
+            fun seq(v: Any?): List<Any?> = v as? List<*> ?: (v as? Map<*,*>)?.entries?.mapNotNull {e-> ((e.key as? Number)?.toDouble() ?: e.key.toString().toDoubleOrNull())?.let {it to e.value}}?.sortedBy {it.first}?.map {it.second}.orEmpty()
+            val raw=seq(args["points"]).take(4000).mapNotNull {pt->
+                val m=pt as? Map<*,*>
+                val xy=if(m!=null && (m["x"]!=null || m["y"]!=null)) listOf(m["x"],m["y"]) else seq(pt)
+                val x=xy.getOrNull(0) as? Number; val y=xy.getOrNull(1) as? Number
+                if(x!=null && y!=null) x.toFloat() to y.toFloat() else null
+            }
+            val clash=dev.autom8.runtime.Gestures.match(context,raw)?.takeIf {!it.first.name.equals(name,true) && it.second>0.86f}
+            when {
+                raw.size<4 -> mapOf("ok" to false,"why" to "Draw it in one stroke first.")
+                clash!=null -> mapOf("ok" to false,"why" to "That's very like your gesture “${clash.first.name}”. Draw something more different.")
+                !dev.autom8.runtime.Gestures.save(context,name,raw) -> mapOf("ok" to false,"why" to "Too small: draw a bigger shape.")
+                else -> {dev.autom8.runtime.Gestures.sync(context);mapOf("ok" to true,"name" to name)}
+            }
+        }
+        "gestures.delete"->{dev.autom8.runtime.Gestures.delete(context,args["name"].toString());dev.autom8.runtime.Gestures.sync(context);mapOf("ok" to true)}
+        "gestures.config"->mapOf("anywhere" to dev.autom8.runtime.Gestures.anywhereOn(context),"afterWake" to dev.autom8.runtime.Gestures.afterWakeOn(context),"handle" to dev.autom8.runtime.Gestures.handleOn(context),
+            "handleSide" to dev.autom8.runtime.Gestures.handleSide(context),"handlePosition" to dev.autom8.runtime.Gestures.handlePosition(context),"padIcon" to dev.autom8.runtime.Gestures.padIcon(context),
+            "anywhereError" to dev.autom8.runtime.Gestures.anywhereError,"fingerprintSwipes" to dev.autom8.system.ScreenAdapter.current?.fingerprintSwipes())
+        "gestures.configure"->{
+            val d=context.autom8.db
+            (args["anywhere"] as? Boolean)?.let {d.set("settings","gestures.anywhere",it);dev.autom8.runtime.Gestures.syncAnywhere(context)}
+            (args["afterWake"] as? Boolean)?.let {d.set("settings","gestures.afterWake",it)}
+            (args["handleSide"] as? String)?.takeIf {it=="left" || it=="right"}?.let {d.set("settings","gestures.handleSide",it)}
+            (args["handlePosition"] as? Number)?.let {d.set("settings","gestures.handlePosition",it.toInt().coerceIn(5,95))}
+            (args["handle"] as? Boolean)?.let {d.set("settings","gestures.handle",it)}
+            (args["padIcon"] as? Boolean)?.let {dev.autom8.runtime.Gestures.setPadIcon(context,it)}
+            dev.autom8.runtime.Gestures.sync(context)
+            mapOf("ok" to true)
+        }
         "gestures.pad"->{dev.autom8.runtime.Gestures.openPad(context);null}
         "automations.setEnabled"->{
             val target=db.automation(symbol(args["automation"])) ?: error("That automation no longer exists")
             val next=target.copy(enabled=args["enabled"]==true);db.save(next);Scheduler.configure(context,next);if(!next.enabled)Scheduler.cancel(context,next.id)
             mapOf("name" to next.name,"enabled" to next.enabled)
         }
+        "automations.get"->{
+            val t=db.automation(symbol(args["automation"])) ?: error("That automation no longer exists")
+            mapOf("name" to t.name,"enabled" to t.enabled,"trigger" to t.trigger,"options" to dev.autom8.runtime.TriggerOptions.get(context,t.id),"group" to t.group,"source" to t.source,"access" to t.grants.toList())
+        }
+        "automations.compose"->compose(automation,args)
         "automations.setGroup"->{
             val target=db.automation(symbol(args["automation"])) ?: error("That automation no longer exists")
             db.save(target.copy(group=args["group"]?.toString().orEmpty().trim().take(60)));mapOf("name" to target.name,"group" to args["group"])
         }
         else->error("Unsupported capability: $name")
+    }
+    /** automations.compose: a new automation written with AI (saved off, no access), or one changed as asked (keeps its state and access). */
+    private fun compose(automation: Automation,args: Map<String,Any?>): Map<String,Any?> {
+        val app=context.autom8
+        val request=args["request"]?.toString()?.trim().orEmpty().take(6000);require(request.length>=3) {"Say what it should do"}
+        val profile=app.integrations.preferredProfile() ?: error("Add an AI model in Autom8 under Settings → AI models first")
+        val stop={dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        val targetId=args["automation"]?.let {symbol(it)}
+        fun problems(d: dev.autom8.ai.AutomationComposer.Draft)=d.diagnostics.take(5).map {"line ${it.line}: ${it.message}"}
+        if(targetId==null) {
+            val d=dev.autom8.ai.AutomationComposer.generate(context,request,profile,false,stop)
+            val a=d.automation.copy(enabled=false,grants=emptySet());db.save(a)
+            if(d.description.isNotBlank())db.set("settings","description.${a.id}",d.description)
+            if(d.options.isNotEmpty())dev.autom8.runtime.TriggerOptions.set(context,a.id,d.options)
+            Scheduler.configure(context,a);app.refreshRegistry();dev.autom8.ui.Versions.record(app,a.id,a.source)
+            return mapOf("ok" to true,"name" to a.name,"what" to d.description,"enabled" to false,"needs" to d.requestedGrants.toList(),"problems" to problems(d),
+                "note" to "Saved switched off. It's switched on, and what it needs is allowed, in Autom8.")
+        }
+        val t=db.automation(targetId) ?: error("That automation no longer exists")
+        val before=dev.autom8.runtime.TriggerOptions.get(context,t.id)
+        val d=dev.autom8.ai.AutomationComposer.change(context,t,before,request,profile,stop)
+        if(d.diagnostics.isNotEmpty())return mapOf("ok" to false,"name" to t.name,"problems" to problems(d),"note" to "Nothing was changed: the new version had problems.")
+        dev.autom8.ui.Versions.record(app,t.id,t.source)
+        val next=d.automation.copy(id=t.id,enabled=t.enabled,grants=t.grants)
+        db.save(next);if(d.options!=before)dev.autom8.runtime.TriggerOptions.set(context,t.id,d.options)
+        Scheduler.configure(context,next);app.refreshRegistry();dev.autom8.ui.Versions.record(app,t.id,next.source)
+        val needs=d.requestedGrants-t.grants
+        return mapOf("ok" to true,"name" to next.name,"changed" to d.changed,"needs" to needs.toList(),
+            "note" to if(needs.isEmpty())"Saved. The old version is in its Version history." else "Saved, but the new steps need access it doesn't have yet (allowed in Autom8), so they'll fail until then.")
     }
     private fun notifyData(payload:Map<String,Any?>) {if(db===context.autom8.db)Scheduler.dispatch(context,"data.changed",payload)}
     private fun Double?.orZero()=this ?: 0.0

@@ -23,7 +23,7 @@ object Effects {
         "recordings.list", "recordings.get", "agentdata.get", "agentdata.list",
         "calendar.events", "calendar.list", "contacts.find", "people.list", "people.get",
         "sensors.list", "sensors.read", "sensors.sample", "sensors.waitFor",
-        "addons.get", "addons.list", "automations.list", "notifications.list", "alarms.next",
+        "addons.get", "addons.list", "automations.list", "gestures.list", "gestures.config", "automations.get", "notifications.list", "alarms.next",
         "vpn.status", "vpn.supported", "location.current", "location.places", "steps.today", "screentime.today",
         "qr.read", "btw.list", "watch.status", "assets.info", "assets.read", "assets.list",
         "messages.read", "messages.current", "sms.read", "memory.history", "needle.enabled",

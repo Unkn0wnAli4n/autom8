@@ -126,7 +126,7 @@ object UserAddons {
      * level N runs on every later level. An add-on says the lowest level it needs ("requires": {"api": N}) and can read
      * the level it is running on as id.api, to use newer things only where they exist.
      */
-    const val API = 8
+    const val API = 10
     const val NS = "addons.user"
     const val MAX_ASSET = 20_000_000
     const val MAX_TOTAL = 60_000_000L
@@ -165,12 +165,15 @@ object UserAddons {
 
     private val FUNCTION = Regex("(?m)((?:^[ \\t]*---[^\\n]*\\n)*)^[ \\t]*function[ \\t]+([A-Za-z_]\\w*)[.:]([A-Za-z_]\\w*)[ \\t]*\\(([^)]*)\\)")
     /** The functions a library offers: `function M.name(a, b)` on the table it returns, with the `---` lines above as the description. */
-    fun functions(source: String): List<Function> {
+    fun functions(source: String): List<Function> = everyFunction(source).filter { !it.name.startsWith("_") }
+
+    /** Also the ones starting with _: an add-on's own pages and buttons can call those, but they aren't offered to automations. */
+    private fun everyFunction(source: String): List<Function> {
         val returned = Regex("(?m)^return[ \\t]+([A-Za-z_]\\w*)[ \\t]*$").findAll(source).lastOrNull()?.groupValues?.get(1)
         return FUNCTION.findAll(source).filter { returned == null || it.groupValues[2] == returned }.map { m ->
             Function(m.groupValues[3], m.groupValues[4].split(',').map { it.trim() }.filter { it.isNotEmpty() && it != "..." },
                 m.groupValues[1].lines().map { it.trim().removePrefix("---").trim() }.filter { it.isNotEmpty() }.joinToString(" "))
-        }.filter { !it.name.startsWith("_") }.distinctBy { it.name }.toList()
+        }.distinctBy { it.name }.toList()
     }
 
     /** Every add-on's functions as `id.name`, for completion, the reference and the script checker. */
@@ -193,7 +196,7 @@ object UserAddons {
     /** Automations that belong to add-ons (their code, what they do by themselves, their runners): kept out of the automations list. */
     fun hidden(db: Database): Set<String> = all(db).flatMap { listOf(it.library) + it.automations + runners(db, it).values }.toSet()
     private fun runners(db: Database, a: UserAddon): Map<String, String> = (db.get("settings", "addon.runners.${a.id}") as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value.toString() }
-    fun has(db: Database, a: UserAddon, function: String) = library(db, a)?.let { lib -> functions(lib.source).any { it.name == function } } == true
+    fun has(db: Database, a: UserAddon, function: String) = library(db, a)?.let { lib -> everyFunction(lib.source).any { it.name == function } } == true
 
     /** What the person has set, with defaults filled in: this is `id.settings` in scripts. */
     fun values(db: Database, a: UserAddon): Map<String, Any?> { val saved = db.values("addon.settings.${a.id}"); return a.settings.filter { it.type != "secret" }.associate { it.key to it.coerce(saved[it.key]) } }
@@ -231,6 +234,22 @@ object UserAddons {
     /** The add-on whose own code [automationId] is (its library, what it does by itself, its runners): only that code may use its storage and send its events. */
     fun owner(db: Database, automationId: String): String? = all(db).firstOrNull { it.library == automationId || automationId in it.automations || automationId in runners(db, it).values }?.id
 
+    /** Installed add-ons that need [id] to work (its requires.addons names it). */
+    fun dependents(db: Database, id: String): List<UserAddon> = all(db).filter { id in it.requires }
+
+    /**
+     * The installed add-on [a] is listed under: the top of the chain of installed add-ons it needs (a needs b, b needs
+     * c: both go under c). Null when it needs none that are installed.
+     */
+    fun parentOf(a: UserAddon, installed: Map<String, UserAddon>): String? {
+        var cur = a; val seen = mutableSetOf(a.id)
+        repeat(8) {
+            val up = cur.requires.firstOrNull { it in installed && it !in seen } ?: return if (cur === a) null else cur.id
+            seen += up; cur = installed.getValue(up)
+        }
+        return cur.id
+    }
+
     /** Required add-ons that are missing or switched off, by name where known. */
     fun missing(db: Database, a: UserAddon): List<String> = a.requires.filter { get(db, it)?.on != true }.map { get(db, it)?.name ?: it }
 
@@ -265,10 +284,16 @@ object UserAddons {
     /** Runs one of the add-on's own functions (start, open, an event listener) with [grants], through a small hidden automation. */
     fun call(context: Context, a: UserAddon, function: String, grants: Set<String>, payload: Map<String, Any?> = emptyMap(), code: String? = null) {
         val db = context.autom8.db; if (!has(db, a, function)) return
-        val known = runners(db, a); val source = code ?: "return ${a.id}.$function()"
-        val runner = (known[function]?.let { db.automation(it) } ?: Automation(name = "${a.name} · $function", source = source, timeoutSeconds = 120)).copy(name = "${a.name} · $function", source = source, grants = grants)
-        db.save(runner); db.set("settings", "addon.runners.${a.id}", known + (function to runner.id))
-        dev.autom8.runtime.Scheduler.enqueue(context, runner, payload = payload)
+        // start and stop share one runner, so they happen in the order they were asked for (an update switches an
+        // add-on off and straight back on); its script picks which from the event.
+        val life = code == null && (function == "start" || function == "stop")
+        val key = if (life) "start" else function
+        val known = runners(db, a)
+        val source = code ?: if (life) "if event.lifecycle == \"stop\" then return ${a.id}.stop() end\nreturn ${a.id}.start()" else "return ${a.id}.$function()"
+        val label = if (life) "start" else function
+        val runner = (known[key]?.let { db.automation(it) } ?: Automation(name = "${a.name} · $label", source = source, timeoutSeconds = 120)).copy(name = "${a.name} · $label", source = source, grants = grants)
+        db.save(runner); db.set("settings", "addon.runners.${a.id}", known + (key to runner.id))
+        dev.autom8.runtime.Scheduler.enqueue(context, runner, payload = if (life) payload + ("lifecycle" to function) else payload)
     }
 
     /**
@@ -279,13 +304,29 @@ object UserAddons {
         val app = context.autom8; val db = app.db
         if (on) missing(db, a).let { check(it.isEmpty()) { "${a.name} needs ${it.joinToString(" and ")}. Install ${if (it.size == 1) "it" else "them"} and switch ${if (it.size == 1) "it" else "them"} on first." } }
         val next = a.copy(on = on); save(db, next)
+        // The watch shows what it can talk to (a live page), so it hears about the change.
+        if (a.pages.any { "watch" in it.opensOn || "assist" in it.opensOn }) Thread { runCatching { dev.autom8.watch.Watch.sync(context) } }.start()
         a.automations.mapNotNull { db.automation(it) }.forEach { x ->
             val y = x.copy(enabled = on, grants = if (on) grantsFor(x) + a.access else x.grants); db.save(y)
             dev.autom8.runtime.Scheduler.configure(context, y); if (!on) dev.autom8.runtime.Scheduler.cancel(context, y.id)
         }
         library(db, a)?.let { lib -> db.save(lib.copy(grants = if (on) grantsFor(lib) + a.access else emptySet())) }
         if (on) library(db, a)?.let { call(context, next, "start", grantsFor(it) + a.access) }
-        else { runners(db, a).values.forEach { dev.autom8.runtime.Scheduler.cancel(context, it) }; dev.autom8.system.Sound.stopOwned(context, a.id) }
+        else { runners(db, a).values.forEach { dev.autom8.runtime.Scheduler.cancel(context, it) }; dev.autom8.system.Sound.stopOwned(context, a.id)
+            // Its stop function puts back what it changed (an add-on level 10 hook; older add-ons have none).
+            library(db, a)?.let { call(context, next, "stop", grantsFor(it) + a.access) } }
+        // What builds on it can't work without it: switched off with it, and back on with it.
+        val withIt = "addon.offWith.${a.id}"
+        if (!on) {
+            val those = dependents(db, a.id).filter { it.on }
+            those.forEach { runCatching { setOn(context, it, false, grantsFor) } }
+            if (those.isNotEmpty()) db.set("settings", withIt, those.map { it.id })
+        } else {
+            (db.get("settings", withIt) as? List<*>)?.forEach { id ->
+                get(db, id.toString())?.takeIf { !it.on && missing(db, it).isEmpty() }?.let { runCatching { setOn(context, it, true, grantsFor) } }
+            }
+            db.removeValue("settings", withIt)
+        }
         return next
     }
 
@@ -297,7 +338,7 @@ object UserAddons {
         db.values("addon.settings.${a.id}").keys.forEach { db.removeValue("addon.settings.${a.id}", it) }
         db.values(dataNs(a.id)).keys.forEach { db.removeValue(dataNs(a.id), it) }
         a.settings.filter { it.type == "secret" }.forEach { runCatching { app.secrets.delete(secretName(a.id, it.key)) } }
-        db.removeValue("settings", "addon.runners.${a.id}"); db.removeValue(NS, a.id); app.refreshRegistry()
+        db.removeValue("settings", "addon.runners.${a.id}"); db.removeValue("settings", "addon.offWith.${a.id}"); db.removeValue(NS, a.id); app.refreshRegistry()
     }
 
     /** One element an add-on put in a place, ready to draw. Kinds the app doesn't know are left out by whoever draws. */
@@ -380,7 +421,7 @@ object UserAddons {
 
     /** What a file someone opened is, read without changing anything: for the "add this?" question. */
     data class Peek(val addon: Boolean, val title: String, val detail: String)
-    fun peek(open: () -> InputStream): Peek {
+    fun peek(db: Database? = null, open: () -> InputStream): Peek {
         val head = open().use { it.readBounded(1) }
         if (head.size >= 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) {
             var manifest: JSONObject? = null; var packed = 0
@@ -392,7 +433,7 @@ object UserAddons {
                 val places = m.optJSONArray("contributes")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("place") } }.orEmpty().distinct().mapNotNull { when (it) { Places.INSIGHTS -> "Insights"; Places.HOME -> "the Automations screen"; else -> null } }
                 return Peek(true, name, listOfNotNull("Version ${m.optString("version", "1.0").take(20)}" + m.optString("author").take(80).let { if (it.isBlank()) "" else ", by $it" }, m.optString("description").take(400).ifBlank { null },
                     if (places.isNotEmpty()) "Adds to: ${places.joinToString()}." else null,
-                    m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).ifBlank { null } } }?.takeIf { it.isNotEmpty() }?.let { "Requires: ${it.joinToString()}." }).joinToString("\n\n"))
+                    m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).ifBlank { null } } }?.takeIf { it.isNotEmpty() }?.let { ids -> "Needs: ${ids.joinToString { id -> db?.let { get(it, id) }?.name ?: "$id (not installed)" }}." }).joinToString("\n\n"))
             }
             require(packed > 0) { "That zip has no automations or add-on in it" }
             return Peek(false, "$packed automation${if (packed == 1) "" else "s"}", "")
@@ -450,6 +491,9 @@ object UserAddons {
         val code = texts["main.lua"] ?: error("The add-on has no code (main.lua)")
         val name = m.optString("name", id).ifBlank { id }.take(100)
         val problems = mutableListOf<String>()
+        // A new version arrives switched off: the old one is switched off properly first (what builds on it goes off
+        // with it, and comes back when the new one is switched on).
+        if (existing?.on == true) runCatching { setOn(context, existing, false) { emptySet() } }
         // What the old version did by itself goes; the code is replaced in place so automations that call it keep working.
         existing?.let { old -> (old.automations + runners(db, old).values).forEach { x -> if (db.automation(x) != null) dev.autom8.runtime.Scheduler.delete(context, x) }; db.removeValue("settings", "addon.runners.${old.id}") }
         val library = (existing?.let { library(db, it) } ?: Automation(name = name, trigger = "module", source = code)).copy(name = name, source = code, grants = emptySet())

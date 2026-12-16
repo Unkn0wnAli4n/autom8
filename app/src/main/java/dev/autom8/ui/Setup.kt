@@ -107,6 +107,14 @@ internal object Setup {
                 { dev.autom8.health.PhoneHealth.ready(app) }, open = listOf("Open Health Connect" to page(androidx.health.connect.client.HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)), how = "Choose what to share, then tap Allow. If your watch uses Samsung Health, open Samsung Health → Settings → Health Connect and let it share too.")
             else Step("healthInstall", "Health Connect", "Lets it read your steps, heart rate and sleep. Install or update Health Connect from the Play Store first.", Icons.Outlined.MonitorHeart, { dev.autom8.health.PhoneHealth.ready(app) },
                 open = listOf("Open the Play Store" to page(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata"))))
+        // Texting: sms.* directly, or messages.sendTo, which texts people who have a phone number.
+        val texts = calls(source, "sms") || Regex("(^|[^\\w.])messages\\.sendTo\\s*\\(").containsMatchIn(source) || triggers.any { it == "sms.received" }
+        if (texts) {
+            val reads = Regex("(^|[^\\w.])sms\\.read\\s*\\(").containsMatchIn(source) || triggers.any { it == "sms.received" }
+            val need = listOf(Manifest.permission.SEND_SMS) + if (reads) listOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS) else emptyList()
+            out += Step("sms", "Text messages", if (reads) "Lets it send and read texts (SMS). Your carrier may charge for texts it sends." else "Lets it send texts (SMS) from your number. Your carrier may charge for them.",
+                Icons.Outlined.Sms, { has(*need.toTypedArray()) }, "Tap Allow.${unlock.ifEmpty { "" }}", ask = need, open = listOf(info))
+        }
         if ("contacts" in grants) out += Step("contacts", "Contacts", "Lets it find people by name.", Icons.Outlined.Contacts, { has(Manifest.permission.READ_CONTACTS) }, ask = listOf(Manifest.permission.READ_CONTACTS), open = listOf(info))
         if (Build.VERSION.SDK_INT >= 29 && triggers.any { it == "steps.goal" }) out += Step("activity", "Physical activity", "Lets it count your steps.", Icons.Outlined.DirectionsWalk, { has(Manifest.permission.ACTIVITY_RECOGNITION) }, ask = listOf(Manifest.permission.ACTIVITY_RECOGNITION), open = listOf(info))
         if (Build.VERSION.SDK_INT >= 31 && triggers.any { it.startsWith("bluetooth.") }) out += Step("nearby", "Nearby devices", "Lets it notice Bluetooth devices connecting.", Icons.Outlined.Bluetooth, { has(Manifest.permission.BLUETOOTH_CONNECT) }, ask = listOf(Manifest.permission.BLUETOOTH_CONNECT), open = listOf(info))
@@ -171,6 +179,9 @@ internal object Setup {
         return todo
     }
     /** Something was just added from a file or the library: ask about turning it on, unless it is on and has all it needs. */
+    /** What a switched-on add-on still needs allowed on the phone (Android can take a permission back, or a newer app asks for more). */
+    fun unfinished(app: Autom8App, a: UserAddon): List<Step> = runCatching { plan(app, Request(a.name, addon = a.id)).steps.filter { it.id != "watch" && !it.optional && !runCatching { it.done() }.getOrDefault(true) } }.getOrDefault(emptyList())
+
     fun arrived(app: Autom8App, a: UserAddon) { val r = Request(a.name, addon = a.id); if (waiting(app, r)) queue += r }
     fun arrived(app: Autom8App, added: List<Automation>) {
         if (added.isEmpty()) return
@@ -217,7 +228,7 @@ internal object Setup {
     // The one to try for real once it's on: the first that starts by itself.
     val triggered = remember(tick) { r.automations.mapNotNull { app.db.automation(it) }.firstOrNull { it.trigger != "manual" && !Modules.isModule(it) } }
     LaunchedEffect(finished) { if (finished && !plan.on && plan.blocked == null) { Setup.turnOn(app, r); tick++ } }
-    EditSheet(r.title, onClose, if (r.addon != null) Icons.Outlined.Extension else if (basics) Icons.Outlined.WavingHand else Icons.Outlined.AccountTree, MaterialTheme.colorScheme.primary,
+    EditSheet(r.title, onClose, if (r.addon != null) icon(remember(r.addon) { dev.autom8.data.UserAddons.get(app.db, r.addon)?.icon }) else if (basics) Icons.Outlined.WavingHand else Icons.Outlined.AccountTree, MaterialTheme.colorScheme.primary,
         subtitle = if (basics) "Getting started" else "Set up", dismissLabel = if (finished) "Done" else "Not now") {
         when {
             plan.blocked != null && !plan.on -> Callout(plan.blocked, icon = Icons.Outlined.Extension)

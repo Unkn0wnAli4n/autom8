@@ -45,7 +45,6 @@ internal val ConnectionPages = listOf(
 /** What automations themselves can use: part of the app, not extras. */
 internal val ToolPages = listOf(
     SettingsPage("watch", "Watch", "Autom8 on your Wear OS watch", Icons.Outlined.Watch, Accent.Device),
-    SettingsPage("gestures", "Gestures", "Draw a shape to run an automation", Icons.Outlined.Gesture, Accent.Logic),
     SettingsPage("agent", "Screen agent", "Recordings, learned skills, notes and background runs", Icons.Outlined.SmartToy, Accent.Ai),
     SettingsPage("places", "Places", "Named places for location triggers and conditions", Icons.Outlined.Place, Accent.Trigger),
     SettingsPage("developer", "Developer tools", "Secrets, HTTP endpoints, Lua modules, aliases", Icons.Outlined.Code, Accent.Lua),
@@ -63,7 +62,6 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
         id == "agent" -> ScreenAgentSettings(modifier, app, onMessage)
         id == "email" -> EmailSettings(modifier, app, onMessage)
         id == "developer" -> DeveloperTools(modifier, app, onMessage)
-        id == "gestures" -> GestureSettings(modifier, app, onMessage)
         id == "watch" -> WatchSettings(modifier, app, onMessage)
         id == "places" -> Page(modifier) { PlacesSettings(app) }
         id == "safety" -> SafetySettings(modifier, app, onMessage)
@@ -638,6 +636,85 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         if (draft != null) TextButton(onClick = { saved?.let { dev.autom8.runtime.Scheduler.delete(app, it.id) }; saved = null; draft = null; testRun = null; testState = null }) { Text("Change it") }
         else TextButton(enabled = !busy, onClick = { cancel() }) { Text("Cancel") }
     })
+}
+
+/**
+ * Asks AI to change an automation that already exists ("also turn on Bluetooth", "not at weekends", "stop texting").
+ * Shows what it changed, line by line, before anything happens; applying it puts the change into the editor, where it
+ * can be undone, tried and run like any edit.
+ */
+@Composable internal fun AiChangeDialog(app: Autom8App, current: Automation, onDismiss: () -> Unit, onApply: (AutomationComposer.Draft) -> Unit) {
+    val profiles = dev.autom8.ai.LocalModels.profiles(app).filter { it.id == "local-small" || ModelFiles.ready(app, it.model) } + (if (app.db.get("settings", "geminiNano") == "Available") listOf(IntelligenceApi.NANO) else emptyList()) + app.integrations.profiles().filter { it.enabled }
+    var request by remember { mutableStateOf("") }
+    var provider by remember { mutableStateOf(app.integrations.preferredProfile()?.id ?: profiles.firstOrNull()?.id) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf<AutomationComposer.Draft?>(null) }
+    var job by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val scope = rememberCoroutineScope()
+    AppDialog(onDismissRequest = { if (!busy) onDismiss() }, icon = { Icon(Icons.Outlined.AutoAwesome, null) }, title = { Text(if (draft == null) "Change it with AI" else "Here's the change") }, text = {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val d = draft
+            if (profiles.isEmpty()) { Text("Add an AI model under Settings → AI models first."); return@Column }
+            if (d == null) {
+                OutlinedTextField(request, { request = it.take(4000) }, label = { Text("What should change?") }, placeholder = { Text("Also turn on Bluetooth, and don't run at weekends") }, minLines = 3, modifier = Modifier.fillMaxWidth(), enabled = !busy)
+                Choice("Changed by", provider ?: "", profiles.map { it.id to it.name }) { provider = it }
+                if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Changing it and checking it over…", style = MaterialTheme.typography.bodySmall) }
+            } else {
+                if (d.changed.isNotBlank()) Text(d.changed, style = MaterialTheme.typography.bodyLarge)
+                RowGroup {
+                    if (d.automation.name != current.name) { ListRow("Name", d.automation.name, Icons.Outlined.DriveFileRenameOutline, Accent.Data); RowDivider() }
+                    if (d.automation.trigger != current.trigger) { val info = triggerInfo(d.automation.trigger)
+                        ListRow("Now starts: ${info.label}", dev.autom8.runtime.TriggerOptions.summary(d.automation.trigger, d.options) ?: info.description, info.icon, Accent.Trigger); RowDivider() }
+                    else if (d.options != dev.autom8.runtime.TriggerOptions.get(app, current.id)) { ListRow("When it starts", dev.autom8.runtime.TriggerOptions.summary(d.automation.trigger, d.options) ?: "Changed", triggerInfo(d.automation.trigger).icon, Accent.Trigger); RowDivider() }
+                    val newAccess = d.requestedGrants - current.grants
+                    ListRow("Allowed to use", if (newAccess.isEmpty()) "Nothing new" else "Also needs: " + newAccess.joinToString { AccessNames[it] ?: it }, Icons.Outlined.Shield, Accent.Device)
+                }
+                if (d.diagnostics.isNotEmpty()) Callout("It has ${d.diagnostics.size} problem(s) AI couldn't fix: " + d.diagnostics.take(3).joinToString("; ") { "line ${it.line}: ${it.message}" } + ".", icon = Icons.Outlined.WarningAmber, color = MaterialTheme.colorScheme.error)
+                val lines = remember(d) { lineDiff(current.source, d.automation.source) }
+                if (lines.none { it.first != ' ' }) Text("The script itself is the same.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) {
+                    Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp)) {
+                        // Only what changed, with a line either side for where it is.
+                        val keep = lines.indices.filter { i -> (maxOf(0, i - 1)..minOf(lines.lastIndex, i + 1)).any { lines[it].first != ' ' } }.toSet()
+                        var gap = false
+                        lines.forEachIndexed { i, (kind, text) ->
+                            if (i !in keep) { if (!gap) Text("…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant); gap = true; return@forEachIndexed }
+                            gap = false
+                            val color = when (kind) { '+' -> androidx.compose.ui.graphics.Color(0xFF2E7D32); '-' -> MaterialTheme.colorScheme.error; else -> MaterialTheme.colorScheme.onSurfaceVariant }
+                            Text("$kind $text", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = color, softWrap = false)
+                        }
+                    }
+                }
+                Text("You can undo it in the editor, and try it before switching it on.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        }
+    }, confirmButton = {
+        val d = draft
+        if (d != null) Button(onClick = { onApply(d) }) { Text("Apply") }
+        else Button(enabled = !busy && request.length >= 3 && provider != null, onClick = {
+            busy = true; error = null
+            val p = profiles.find { it.id == provider } ?: return@Button
+            val options = dev.autom8.runtime.TriggerOptions.get(app, current.id)
+            job = scope.launch { try { draft = withContext(Dispatchers.IO) { AutomationComposer.change(app, current, options, request, p) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = app.secrets.redact(e.message.orEmpty()) }; busy = false }
+        }) { Text("Change it") }
+    }, dismissButton = {
+        if (draft != null) TextButton(onClick = { draft = null }) { Text("Ask differently") }
+        else TextButton(onClick = { job?.cancel(); busy = false; onDismiss() }) { Text("Cancel") }
+    })
+}
+
+/** Line-by-line difference of two scripts: (' ' same, '-' removed, '+' added). */
+internal fun lineDiff(old: String, new: String): List<Pair<Char, String>> {
+    val a = old.lines(); val b = new.lines()
+    if (a.size * b.size > 400_000) return a.map { '-' to it } + b.map { '+' to it }
+    val lcs = Array(a.size + 1) { IntArray(b.size + 1) }
+    for (i in a.indices.reversed()) for (j in b.indices.reversed()) lcs[i][j] = if (a[i] == b[j]) lcs[i + 1][j + 1] + 1 else maxOf(lcs[i + 1][j], lcs[i][j + 1])
+    val out = ArrayList<Pair<Char, String>>(); var i = 0; var j = 0
+    while (i < a.size && j < b.size) when { a[i] == b[j] -> { out += ' ' to a[i]; i++; j++ }; lcs[i + 1][j] >= lcs[i][j + 1] -> { out += '-' to a[i]; i++ }; else -> { out += '+' to b[j]; j++ } }
+    while (i < a.size) out += '-' to a[i++]; while (j < b.size) out += '+' to b[j++]
+    return out
 }
 
 // ---------------------------------------------------------------- Speech

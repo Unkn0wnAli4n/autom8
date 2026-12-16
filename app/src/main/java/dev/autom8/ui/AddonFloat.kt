@@ -107,9 +107,23 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         if (surface.stack.isEmpty()) { close(); return START_NOT_STICKY }
         // The window can be taken away without this knowing (the accessibility service restarting): put it back.
         // Asked for again: the window is made afresh, because Android can take an overlay away without telling its owner.
+        val fresh = !showing
         view?.let { v -> runCatching { wm?.removeViewImmediate(v) }; view = null }
         if (view == null && !open()) return START_NOT_STICKY
-        mini.value = false; mode(false); again.intValue++
+        if (fresh) {
+            // Opening: a live page starts as its bubble (talking straight away) unless it asks for the panel
+            // ({live = {start = "panel"}}). The page is read first, so nothing shows until that is known.
+            val r = surface.stack.last(); view?.visibility = android.view.View.INVISIBLE
+            Thread({
+                val live = runCatching { UserAddons.page(autom8, r.addon, r.page, r.args).live }.getOrNull()
+                handler.post {
+                    val small = live != null && live["start"]?.toString() != "panel"
+                    if (small && live != null) { lastLive = r.addon to live; look.value = lookOf(live); startLive(r.addon, live) }
+                    mini.value = small; mode(small); view?.visibility = android.view.View.VISIBLE
+                }
+            }, "float-open").start()
+        } else { mini.value = false; mode(false) }
+        again.intValue++
         if (muted.value) { muted.value = false; engine?.setMuted(false) }
         android.util.Log.i(TAG, "shown ${surface.stack.lastOrNull()?.let { it.addon + "." + it.page }}")
         return START_NOT_STICKY
@@ -143,7 +157,10 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             run { setParentCompositionContext(this@AddonFloat.createLifecycleAwareWindowRecomposerCompat(this)) }
             setContent {
                 Autom8Theme(app.db.get("settings", "theme") as? String ?: "system", app.db.get("settings", "dynamicColor") as? Boolean ?: false) {
-                    if (surface.stack.isEmpty()) LaunchedEffect(Unit) { close() } else if (mini.value) { if (liveOn.value) FaceBubble() else Bubble() } else Panel()
+                    if (surface.stack.isEmpty()) LaunchedEffect(Unit) { close() }
+                    else if (mini.value) { surface.message.value?.let { m -> LaunchedEffect(m) { delay(8000); if (surface.message.value == m) surface.message.value = null } }
+                        if (lastLive != null && glassy()) GlassBubble(glassOf("", emptyList(), "", { _, _, _ -> }, {}, 0.dp), dockRight.value, ::move, ::drop) { mini.value = false; mode(false) } else if (liveOn.value) FaceBubble() else Bubble() }
+                    else Panel()
                 }
             }
             // While the typing box has the keyboard: Back puts the keyboard away first.
@@ -157,6 +174,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             val nav = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
             insetKeyboard = (ime - nav).coerceAtLeast(0); updateKeyboard(); insets
         }
+        removeTarget(); makeTarget(host, type)
         w.addView(v, params)
         registry.currentState = Lifecycle.State.RESUMED
         showing = true
@@ -179,6 +197,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
     }
 
     private fun close() {
+        removeTarget()
         stopLive()
         handler.removeCallbacksAndMessages(null)
         runCatching { recognizer?.destroy() }; recognizer = null; listening.value = false
@@ -187,13 +206,24 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
     }
 
+    /** A live conversation keeps the screen on while it is showing, bubble or panel ({live = {awake = false}} to let it sleep). */
+    private fun keepAwake() {
+        val v = view ?: return; val p = lp ?: return
+        val want = lastLive?.second?.get("awake") != false && lastLive != null
+        val has = p.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+        if (want == has) return
+        p.flags = if (want) p.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON else p.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+        runCatching { wm?.updateViewLayout(v, p) }
+    }
+
     private fun mode(small: Boolean) {
+        keepAwake()
         val v = view ?: return; val p = lp ?: return
         if (small) {
             val m = resources.displayMetrics
             focus(false)
             p.width = WindowManager.LayoutParams.WRAP_CONTENT; p.height = WindowManager.LayoutParams.WRAP_CONTENT
-            p.gravity = Gravity.TOP or Gravity.END; p.x = (m.widthPixels * 0.04f).toInt(); p.y = (m.heightPixels * 0.12f).toInt()
+            p.gravity = Gravity.TOP or Gravity.END; p.x = (m.widthPixels * 0.04f).toInt(); p.y = (m.heightPixels * 0.12f).toInt(); dockRight.value = true
         } else { p.width = WindowManager.LayoutParams.MATCH_PARENT; p.height = WindowManager.LayoutParams.WRAP_CONTENT; p.gravity = Gravity.BOTTOM; p.x = 0; p.y = 0 }
         runCatching { wm?.updateViewLayout(v, p) }
     }
@@ -212,20 +242,57 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
     private fun move(dx: Float, dy: Float) {
         val v = view ?: return; val p = lp ?: return
         if (p.gravity and Gravity.TOP != Gravity.TOP) return
+        showTarget()
         p.x += if (p.gravity and Gravity.END == Gravity.END) -dx.toInt() else dx.toInt(); p.y += dy.toInt()
         runCatching { wm?.updateViewLayout(v, p) }
+        val near = nearTarget()
+        if (near && !overTarget.value) v.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        overTarget.value = near
+    }
+
+    // While the bubble is dragged, a cross waits at the bottom centre: let go over it to close.
+    private var target: ComposeView? = null
+    private val overTarget = mutableStateOf(false)
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun showTarget() { if (target == null) makeTarget(view?.context ?: return, lp?.type ?: return); target?.visibility = android.view.View.VISIBLE }
+    /** Made (hidden) before the bubble's own window, so the bubble is drawn on top of it. */
+    private fun makeTarget(host: Context, type: Int) {
+        if (target != null) return
+        val w = wm ?: return
+        val params = WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.BOTTOM }
+        val t = ComposeView(host).apply {
+            setViewTreeLifecycleOwner(this@AddonFloat); setViewTreeSavedStateRegistryOwner(this@AddonFloat); setViewTreeViewModelStoreOwner(this@AddonFloat)
+            @OptIn(androidx.compose.ui.InternalComposeUiApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
+            run { setParentCompositionContext(this@AddonFloat.createLifecycleAwareWindowRecomposerCompat(this)) }
+            setContent { DropTarget(overTarget.value) }
+            visibility = android.view.View.GONE
+        }
+        if (runCatching { w.addView(t, params) }.isSuccess) target = t
+    }
+    private fun hideTarget() { target?.visibility = android.view.View.GONE; overTarget.value = false }
+    private fun removeTarget() { target?.let { t -> runCatching { wm?.removeViewImmediate(t) } }; target = null; overTarget.value = false }
+    /** Whether the bubble's centre is over the cross (bottom centre of the screen). */
+    private fun nearTarget(): Boolean {
+        val v = view ?: return false; val p = lp ?: return false; val m = resources.displayMetrics
+        val cx = if (p.gravity and Gravity.END == Gravity.END) m.widthPixels - p.x - v.width / 2 else p.x + v.width / 2
+        val cy = p.y + v.height / 2
+        val dx = (cx - m.widthPixels / 2).toFloat(); val dy = (cy - (m.heightPixels - dp(TARGET_FROM_BOTTOM))).toFloat()
+        return dx * dx + dy * dy < dp(90).toFloat().let { it * it }
     }
 
     /** Dropped near the bottom of the screen: closed, like a chat head. Otherwise it slides to the nearer edge. */
     private fun drop() {
         val p = lp ?: return; val v = view ?: return
         val m = resources.displayMetrics
-        if (p.y > m.heightPixels * 0.82f) { close(); return }
+        val drop = target != null && nearTarget(); hideTarget()
+        if (drop) { close(); return }
         p.y = p.y.coerceIn((m.heightPixels * 0.04f).toInt(), (m.heightPixels * 0.8f).toInt())
         val right = p.gravity and Gravity.END == Gravity.END
         val left = if (right) m.widthPixels - p.x - v.width else p.x
         val toRight = left + v.width / 2 > m.widthPixels / 2
         if (toRight != right) { p.gravity = Gravity.TOP or (if (toRight) Gravity.END else Gravity.START); p.x = if (toRight) m.widthPixels - left - v.width else left }
+        dockRight.value = toRight
         android.animation.ValueAnimator.ofInt(p.x, (m.widthPixels * 0.02f).toInt()).apply {
             duration = 220; interpolator = android.view.animation.DecelerateInterpolator()
             addUpdateListener { p.x = it.animatedValue as Int; runCatching { wm?.updateViewLayout(v, p) } }
@@ -274,32 +341,27 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
     private val outLevel = mutableFloatStateOf(0f)
     private val emotion = mutableStateOf("neutral")
     private val muted = mutableStateOf(false)
-    private val look = mutableStateOf(AssistantLook())
+    private val look = mutableStateOf(AssistantLook(seasonal = false))
+    // Holiday outfits only when the add-on asks for them (seasonal = true).
+    private fun lookOf(cfg: Map<String, Any?>) = AssistantLook.from(HashMap<Any?, Any?>((cfg["look"] as? Map<*, *>).orEmpty()).apply { putIfAbsent("seasonal", false) })
+    private val dockRight = mutableStateOf(true)
+    /** A live page is drawn in its own glass style unless it asks for the app's plain one ({live = {style = "plain"}}). */
+    private fun glassy() = (lastLive?.second ?: liveConfig)["style"]?.toString() != "plain"
+    /** The last page that asked for a live conversation, so the microphone button can start it again. */
+    private var lastLive: Pair<String, Map<String, Any?>>? = null
+    private fun glassOf(name: String, elements: List<UserAddons.Element>, hint: String, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit, send: (String) -> Unit, keyboard: androidx.compose.ui.unit.Dp) =
+        GlassLive(name, faceState.value, inLevel.floatValue, outLevel.floatValue, emotion.value, look.value, muted.value, engine != null || liveOn.value, heard.value, said.toList(), surface.message.value,
+            elements, hint, keyboard, act, interrupt = { engine?.interrupt() }, minimize = { mini.value = true; mode(true) }, close = { close() },
+            mic = { if (engine == null) { lastLive?.let { (id, cfg) -> startLive(id, cfg) } } else { muted.value = !muted.value; engine?.setMuted(muted.value) } },
+            startTyping = { focus(true); view?.requestFocus(); view?.postDelayed({ getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(view?.findFocus() ?: view, 0) }, 250) },
+            stopTyping = { focus(false) }, send = send)
     /** What has been said in this session: "me" / "them" to text. The last "them" grows while it is speaking. */
     private val said = mutableStateListOf<Pair<String, String>>()
     private var replyOpen = false
     private var lastUser = ""
     private var lastActive = 0L
 
-    private fun geminiKey(): String? {
-        val app = autom8
-        val p = app.integrations.profiles().firstOrNull { it.enabled && it.url.contains("generativelanguage.googleapis.com") && it.secret.isNotBlank() } ?: return null
-        return app.secrets.getOrNull(p.secret)
-    }
-
-    /** {name, description, parameters = {arg = "what it is" or {type, description}}, required = {…}} → a Gemini function declaration. */
-    private fun declaration(t: Map<*, *>): JSONObject? {
-        val name = t["name"]?.toString()?.takeIf { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")) } ?: return null
-        val props = JSONObject()
-        (t["parameters"] as? Map<*, *>)?.forEach { (k, v) ->
-            val m = v as? Map<*, *>
-            val type = (m?.get("type")?.toString() ?: "string").uppercase().let { if (it in setOf("STRING", "INTEGER", "NUMBER", "BOOLEAN")) it else "STRING" }
-            props.put(k.toString(), JSONObject().put("type", type).put("description", (m?.get("description") ?: v).toString().take(400)))
-        }
-        val o = JSONObject().put("name", name).put("description", t["description"]?.toString()?.take(1000).orEmpty())
-        if (props.length() > 0) o.put("parameters", JSONObject().put("type", "OBJECT").put("properties", props).put("required", JSONArray((t["required"] as? List<*>).orEmpty().map { it.toString() })))
-        return o
-    }
+    private fun geminiKey(): String? = dev.autom8.live.LivePages.geminiKey(this)
 
     private val listener = object : AssistantEngine.Listener {
         override fun onState(state: FaceState) { handler.post { faceState.value = state; if (state != FaceState.Listening) lastActive = System.currentTimeMillis(); if (state == FaceState.Closed) liveOn.value = false } }
@@ -317,20 +379,16 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             val answer = if (replyOpen) said.lastOrNull()?.takeIf { it.first == "them" }?.second.orEmpty() else ""
             replyOpen = false; lastActive = System.currentTimeMillis()
             val user = lastUser; lastUser = ""
-            val fn = liveConfig["turn"]?.toString(); val id = liveAddon
+            val id = liveAddon; val cfg = liveConfig
             // The add-on hears about each finished exchange (to keep its history, tell other add-ons…).
-            if (fn != null && id != null && (user.isNotBlank() || answer.isNotBlank())) Thread({ runCatching { UserAddons.get(autom8.db, id)?.let { UserAddons.invoke(this@AddonFloat, it, fn, mapOf("user" to user, "assistant" to answer), 30_000) } } }, "live-turn").start()
+            if (id != null && (user.isNotBlank() || answer.isNotBlank())) Thread({ dev.autom8.live.LivePages.turn(this@AddonFloat, id, cfg, user, answer) }, "live-turn").start()
         } }
         override fun onToolCall(name: String, args: JSONObject): String {
             val a = runCatching { dev.autom8.data.Json.decode(args.toString()) as? Map<*, *> }.getOrNull().orEmpty().entries.associate { it.key.toString() to it.value }
             // Its face is Autom8's to draw: the model shows a feeling by calling express.
             if (name == "express") { val e = a["emotion"]?.toString().orEmpty(); handler.post { emotion.value = e.ifBlank { "neutral" }; handler.postDelayed({ if (emotion.value == e) emotion.value = "neutral" }, 9000) }; return "ok" }
-            val fn = liveConfig["tool"]?.toString() ?: return "There are no tools."
             val id = liveAddon ?: return "Closed."
-            return runCatching {
-                val target = UserAddons.get(autom8.db, id) ?: error("The add-on is gone")
-                when (val r = UserAddons.invoke(this@AddonFloat, target, fn, mapOf("name" to name, "args" to a), 120_000)) { null -> "ok"; is String -> r; else -> dev.autom8.data.Json.encode(r) }.take(8000)
-            }.getOrElse { "Failed: ${dev.autom8.runtime.friendlyError(it.message ?: "it didn't work")}" }
+            return dev.autom8.live.LivePages.tool(this@AddonFloat, id, liveConfig, name, args)
         }
         override fun onError(message: String) { handler.post { surface.message.value = message.take(300); liveOn.value = false; faceState.value = FaceState.Closed } }
     }
@@ -344,11 +402,8 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         }
         val key = geminiKey() ?: run { surface.message.value = "Live voice needs a Gemini API key. Add a Gemini model in Autom8 under Settings → AI models."; return }
         liveAddon = addon; liveConfig = cfg
-        look.value = AssistantLook.from(cfg["look"] as? Map<*, *>)
-        val functions = JSONArray()
-        (cfg["tools"] as? List<*>).orEmpty().take(64).forEach { t -> (t as? Map<*, *>)?.let { declaration(it) }?.let { functions.put(it) } }
-        if (cfg["face"] != false) functions.put(JSONObject().put("name", "express").put("description", "Show a feeling on your face. Call it silently, without mentioning it, whenever your feeling changes.")
-            .put("parameters", JSONObject().put("type", "OBJECT").put("properties", JSONObject().put("emotion", JSONObject().put("type", "STRING").put("description", "One of: " + dev.autom8.live.Emotions.joinToString(", ")))).put("required", JSONArray().put("emotion"))))
+        look.value = lookOf(cfg)
+        val functions = dev.autom8.live.LivePages.functions(cfg)
         val hints = JSONObject()
         said.clear(); replyOpen = false; lastUser = ""; muted.value = false; emotion.value = "neutral"; lastActive = System.currentTimeMillis()
         faceState.value = FaceState.Connecting; liveOn.value = true
@@ -377,8 +432,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
         val pulse by rememberInfiniteTransition(label = "bubble").animateFloat(1f, 1.12f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
         val lively = surface.busy.value || listening.value
         Surface(Modifier.padding(6.dp).size(58.dp).scale(if (lively) pulse else 1f).clip(CircleShape)
-            .pointerInput(Unit) { detectDragGestures(onDragEnd = { drop() }) { change, drag -> change.consume(); move(drag.x, drag.y) } }
-            .pointerInput(Unit) { detectTapGestures(onTap = { mini.value = false; mode(false) }, onLongPress = { close() }) },
+            .bubbleTouch(onTap = { mini.value = false; mode(false) }, onLongPress = { close() }, onMove = ::move, onDrop = ::drop),
             shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, shadowElevation = 6.dp) {
             Box(contentAlignment = Alignment.Center) { Icon(icon(bubbleIcon.value), "Open", tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(28.dp)) }
         }
@@ -387,8 +441,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
     /** The bubble of a live conversation: its face, moving with the voices. */
     @Composable private fun FaceBubble() {
         Box(Modifier.padding(6.dp).size(look.value.bubble.dp)
-            .pointerInput(Unit) { detectDragGestures(onDragEnd = { drop() }) { change, drag -> change.consume(); move(drag.x, drag.y) } }
-            .pointerInput(Unit) { detectTapGestures(onTap = { mini.value = false; mode(false) }, onLongPress = { close() }) }, contentAlignment = Alignment.Center) {
+            .bubbleTouch(onTap = { mini.value = false; mode(false) }, onLongPress = { close() }, onMove = ::move, onDrop = ::drop), contentAlignment = Alignment.Center) {
             FaceBlob(faceState.value, inLevel.floatValue, outLevel.floatValue, emotion.value, look.value.bubble, face = look.value.showFace, look = look.value)
         }
     }
@@ -407,7 +460,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             val input = page?.input
             val live = page?.live
             // A page that asks for a live conversation gets one as soon as it is up (and again when it is asked for again).
-            LaunchedEffect(live != null, again.intValue) { if (live != null && engine == null) startLive(request.addon, live) }
+            LaunchedEffect(live != null, again.intValue) { if (live != null) { lastLive = request.addon to live; look.value = lookOf(live); keepAwake() }; if (live != null && engine == null) startLive(request.addon, live) }
             fun send(text: String, spoken: Boolean) { if (live != null && engine != null) { engine?.sendTyped(text); return }; scope.launch {
                 AddonNav.act(app, request.addon, input?.get("action"), mapOf("text" to text, "spoken" to spoken), surface)
                 // A spoken conversation carries on: it listens again once the answer is done.
@@ -417,7 +470,11 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             LaunchedEffect(input != null, again.intValue) { if (live == null && input?.get("voice") == true && input["listen"] == true && !surface.busy.value) listen { send(it, true) } }
             val keyboardDp = with(LocalDensity.current) { keyboard.intValue.toDp() }
             val tall = LocalConfiguration.current.screenHeightDp
-            Surface(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp + keyboardDp).navigationBarsPadding(), shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 10.dp, tonalElevation = 2.dp) {
+            surface.message.value?.let { m -> LaunchedEffect(m) { delay(if (live != null) 8000 else 5000); if (surface.message.value == m) surface.message.value = null } }
+            if (live != null && glassy()) {
+                val name = page?.title?.ifBlank { null } ?: UserAddons.get(app.db, request.addon)?.name.orEmpty()
+                GlassPanel(glassOf(name, page?.elements.orEmpty(), input?.get("hint")?.toString()?.take(60) ?: "Ask $name", act, { send(it, false) }, keyboardDp))
+            } else Surface(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp + keyboardDp).navigationBarsPadding(), shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 10.dp, tonalElevation = 2.dp) {
                 Column(Modifier.heightIn(max = (tall * 0.62f).dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (surface.stack.size > 1) IconButton(onClick = { surface.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } else Spacer(Modifier.width(if (liveOn.value) 6.dp else 14.dp))
@@ -451,7 +508,6 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
                     }
                     surface.message.value?.let { m ->
                         Text(m, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(3.dp)).padding(12.dp), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium)
-                        LaunchedEffect(m) { delay(5000); if (surface.message.value == m) surface.message.value = null }
                     }
                     if (input != null || live != null) {
                         var text by remember { mutableStateOf("") }
@@ -484,6 +540,8 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
 
     companion object {
         const val ID = 4311
+        /** Where the drop-to-close cross sits: its centre, this many dp above the bottom of the screen. */
+        const val TARGET_FROM_BOTTOM = 110
         private const val TAG = "Autom8Float"
         const val ACTION_CLOSE = "dev.autom8.addon.float.CLOSE"
         @Volatile var showing = false; private set

@@ -10,6 +10,8 @@ val watchVersion: Int = (fileTree("src").files + listOf(file("build.gradle.kts")
 android {
     namespace = "dev.autom8.wear"
     compileSdk = 37
+    // The assistant's face and voice helpers, drawn by both the phone app and the watch app.
+    sourceSets["main"].kotlin.srcDir("../shared/src")
     defaultConfig {
         applicationId = "dev.autom8"
         minSdk = 30
@@ -18,7 +20,7 @@ android {
         // every change without anyone remembering to raise it: it is the time the newest source file was last changed
         // (minutes since 2026). The same sources always give the same number.
         versionCode = watchVersion
-        versionName = "0.10.7"
+        versionName = "0.10.8"
     }
     // Signed with the same key as the phone app (keystore.properties), or the debug key when there is none.
     val keys = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
@@ -47,4 +49,6 @@ dependencies {
     implementation("com.google.guava:guava:33.4.0-android")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.foundation:foundation")
+    // The live voice conversation on the watch.
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
 }

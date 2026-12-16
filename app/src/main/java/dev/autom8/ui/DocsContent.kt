@@ -896,7 +896,8 @@ internal val DocTopics: List<DocTopic> = listOf(
         tip("**ai.profiles.GeminiApp** uses the Gemini app on your phone (your Google account, no API costs): Autom8 types into a temporary chat on the hidden screen and reads the answer. About 10 seconds per answer; needs Screen control and Shizuku. Choose it for the assistant in Settings → Assistant, or at the top of Autom8 Chat."),
         tip("Rate limited or out of quota? The request is answered on the phone instead (Gemini Nano, which can also see pictures, or your best downloaded model), so automations keep running. The result then has `fellBack = true` and `fallbackFrom`. Turn it off in Settings → AI models."),
         h("AI builder"),
-        p("**New → Describe it to AI** turns a sentence into a draft automation. The draft is saved paused, with no access, so you can review it first. With a cloud model, only your description and the SDK reference are sent: no messages or secrets.")
+        p("**New → Describe it to AI** turns a sentence into a draft automation. The draft is saved paused, with no access, so you can review it first. With a cloud model, only your description and the SDK reference are sent: no messages or secrets."),
+        p("To change one you already have, open it and tap the sparkle button at the top: say what should change (\"also turn on Bluetooth\", \"not at weekends\", \"stop sending the text\"). You see what will change, line by line, before it's applied, and Undo takes it back.")
     ), related = listOf("messaging", "speech")),
 
     DocTopic("speech", "Features", "Speech", "Speak text from automations", Icons.Outlined.RecordVoiceOver, Accent.Speech, listOf(
@@ -1082,6 +1083,8 @@ private fun accessExplanation(key: String) = when (key) {
     "uiControl" -> "Read the screen and tap through the accessibility service."
     "shizuku" -> "Run the supported privileged Shizuku operations."
     "phoneCalls" -> "Phone people, answer and end calls."
+    "gestures" -> "Save and delete drawn gestures, and switch the edge handle, drawing anywhere on the screen, drawing after waking and the gesture pad icon on or off."
+    "automations" -> "Write new automations and change existing ones with AI. New ones start switched off with no access; a changed one never gets new access by itself."
     "microphone" -> "Use the microphone, for example for sonar. Nothing is recorded or saved."
     else -> ""
 }

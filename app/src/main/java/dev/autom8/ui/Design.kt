@@ -259,7 +259,7 @@ internal val Triggers = listOf(
     TriggerInfo("sound.heard", "A sound is heard", "When something listening with sound.listen notices what it listens for: movement near the phone (sonar), a clap or knock, a beep, a machine starting or stopping.", Icons.Outlined.Hearing),
     TriggerInfo("device.faceDown", "Phone turned face down", "When you put the phone face down.", Icons.Outlined.FlipToBack),
     TriggerInfo("device.faceUp", "Phone turned face up", "When you turn it back over.", Icons.Outlined.FlipToFront),
-    TriggerInfo("gesture.drawn", "Gesture drawn", "When you draw one of your saved gestures on the edge handle or the gesture pad.", Icons.Outlined.Gesture, "Record gestures in Settings → Gestures"),
+    TriggerInfo("gesture.drawn", "Gesture drawn", "When you draw one of your saved gestures on the edge handle or the gesture pad.", Icons.Outlined.Gesture, "Record gestures, and choose where to draw them, in the Gestures add-on"),
     TriggerInfo("fingerprint.swipe", "Fingerprint sensor swipe", "A swipe on the fingerprint sensor (only phones whose sensor reports swipes; not in-display ones).", Icons.Outlined.Fingerprint, "Autom8 UI automation"),
     TriggerInfo("steps.goal", "Step goal reached", "Once a day, when your steps pass a number.", Icons.Outlined.DirectionsWalk, "Physical activity"),
     TriggerInfo("call.ringing", "Phone ringing", "When a call comes in.", Icons.Outlined.RingVolume, "Phone"),

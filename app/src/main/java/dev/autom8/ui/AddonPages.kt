@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
@@ -97,7 +98,7 @@ private val ElementIcons: Map<String, ImageVector> = mapOf("payments" to Icons.O
     "watch" to Icons.Outlined.Watch, "vibration" to Icons.Outlined.Vibration, "camera" to Icons.Outlined.PhotoCamera, "home" to Icons.Outlined.Home, "notifications" to Icons.Outlined.NotificationsNone,
     "phone" to Icons.Outlined.Smartphone, "music" to Icons.Outlined.MusicNote, "place" to Icons.Outlined.Place, "calendar" to Icons.Outlined.CalendarMonth, "mail" to Icons.Outlined.MailOutline, "battery" to Icons.Outlined.BatteryStd,
     "light" to Icons.Outlined.Lightbulb, "sleep" to Icons.Outlined.Bedtime, "pulse" to Icons.Outlined.MonitorHeart, "calm" to Icons.Outlined.SelfImprovement, "assistant" to Icons.Outlined.SmartToy, "layers" to Icons.Outlined.Layers,
-    "lock" to Icons.Outlined.Lock, "wifi" to Icons.Outlined.Wifi, "car" to Icons.Outlined.DirectionsCar, "code" to Icons.Outlined.Code, "search" to Icons.Outlined.Search, "package" to Icons.Outlined.Inventory2, "tag" to Icons.Outlined.Sell, "chat" to Icons.Outlined.Chat, "bluetooth" to Icons.Outlined.Bluetooth, "key" to Icons.Outlined.Key, "call" to Icons.Outlined.Call, "walk" to Icons.Outlined.DirectionsWalk, "weather" to Icons.Outlined.WbSunny)
+    "lock" to Icons.Outlined.Lock, "wifi" to Icons.Outlined.Wifi, "car" to Icons.Outlined.DirectionsCar, "code" to Icons.Outlined.Code, "search" to Icons.Outlined.Search, "package" to Icons.Outlined.Inventory2, "tag" to Icons.Outlined.Sell, "chat" to Icons.Outlined.Chat, "bluetooth" to Icons.Outlined.Bluetooth, "key" to Icons.Outlined.Key, "call" to Icons.Outlined.Call, "walk" to Icons.Outlined.DirectionsWalk, "weather" to Icons.Outlined.WbSunny, "gesture" to Icons.Outlined.Gesture, "draw" to Icons.Outlined.Draw)
 internal fun icon(name: Any?): ImageVector = ElementIcons[name?.toString()] ?: Icons.Outlined.Extension
 private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.toString()?.take(max).orEmpty()
 
@@ -134,7 +135,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
     }
 }
 
-/** One element, in the app's style. Kinds: text, stat, list, button, switch, chat, divider, space, html. Anything else draws nothing. */
+/** One element, in the app's style. Kinds: text, stat, list, button, switch, chat, card, divider, space, html. Anything else draws nothing. */
 @Composable internal fun AddonElement(e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
     when (e.kind) {
         "text" -> Text(e.text("text", 4000), style = when (e.text("style")) { "title" -> MaterialTheme.typography.titleLarge; "heading" -> MaterialTheme.typography.titleMedium; "small" -> MaterialTheme.typography.bodySmall; else -> MaterialTheme.typography.bodyLarge },
@@ -176,6 +177,41 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
                 }
             }
         }
+        // A card that asks or tells something, with up to three buttons: {title, text, detail, icon, tone = "ask" | "warning" | "done" | "info", buttons = {{label, style, icon, action}, …}}.
+        "card" -> {
+            val (bg, fg) = when (e.text("tone")) {
+                "warning" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+                "done" -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+                "info" -> MaterialTheme.colorScheme.surfaceContainerHigh to MaterialTheme.colorScheme.onSurface
+                else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+            }
+            Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = bg, contentColor = fg) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(icon(e.data["icon"] ?: "info"), null, Modifier.padding(top = 2.dp).size(22.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            e.text("title", 80).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
+                            e.text("text", 1500).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                            e.text("detail", 600).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.75f)) }
+                        }
+                    }
+                    val buttons = (e.data["buttons"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.take(3)
+                    if (buttons.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                        buttons.forEach { b ->
+                            val label = b["label"]?.toString()?.take(30).orEmpty()
+                            val click = { act(e, b["action"], emptyMap()) }
+                            val content: @Composable RowScope.() -> Unit = { b["icon"]?.let { Icon(icon(it), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)) }; Text(label) }
+                            when (b["style"]?.toString()) {
+                                "plain" -> TextButton(onClick = click, colors = ButtonDefaults.textButtonColors(contentColor = fg), content = content)
+                                "danger" -> Button(onClick = click, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError), content = content)
+                                else -> Button(onClick = click, content = content)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         "divider" -> HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         "space" -> Spacer(Modifier.height(8.dp))
         "html" -> androidx.compose.runtime.key(e.text("html", 200_000).hashCode() * 31 + e.text("script", 200_000).hashCode()) { HtmlView(e) }
@@ -193,7 +229,10 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
     val height = ((e.data["height"] as? Number)?.toInt() ?: 320).coerceIn(60, 1600)
     val channel = (e.data["channel"] as? String)?.takeIf { it.isNotBlank() }
     val handler = (e.data["handler"] as? String)?.takeIf { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")) }
-    val config = remember { org.json.JSONObject().put("html", e.data["html"] as? String).put("script", e.data["script"] as? String).put("closeButton", false).put("handler", handler != null).toString() }
+    // grab = true: a finger that lands on it stays with it (for drawing), instead of the page scrolling.
+    val grab = e.data["grab"] == true
+    val dark = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val config = remember(dark) { org.json.JSONObject().put("dark", dark).put("html", e.data["html"] as? String).put("script", e.data["script"] as? String).put("closeButton", false).put("handler", handler != null).toString() }
     val view = remember { arrayOfNulls<android.webkit.WebView>(1) }
     fun deliver(data: Any?) { val v = view[0] ?: return; val js = "window.autom8&&autom8._deliver(${org.json.JSONObject.quote(dev.autom8.data.Json.encode(data))})"; v.post { runCatching { v.evaluateJavascript(js, null) } } }
     androidx.compose.runtime.DisposableEffect(channel) {
@@ -222,6 +261,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
         }
         dev.autom8.system.Renderer.webView(c, null, null).apply {
             addJavascriptInterface(bridge, "Autom8Overlay"); view[0] = this
+            if (grab) setOnTouchListener { v, ev -> if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) v.parent?.requestDisallowInterceptTouchEvent(true); false }
             loadUrl(dev.autom8.system.Renderer.ORIGIN + "/render/overlay.html")
         }
     })

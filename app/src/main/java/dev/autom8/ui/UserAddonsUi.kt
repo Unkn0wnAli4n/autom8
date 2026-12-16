@@ -17,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -60,9 +62,16 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
     }
     SectionHeader("Installed")
     var removing by remember { mutableStateOf<Any?>(null) }
+    // Add-ons that build on another installed one are listed under it, folded away until its count is tapped.
+    val under: Map<String, List<UserAddon>> = remember(addons) {
+        val byId = addons.associateBy { it.id }
+        addons.mapNotNull { a -> UserAddons.parentOf(a, byId)?.let { it to a } }.groupBy({ it.first }, { it.second }).mapValues { (_, l) -> l.sortedBy { it.name.lowercase() } }
+    }
+    val tucked = remember(under) { under.values.flatten().map { it.id }.toSet() }
+    var unfolded by remember { mutableStateOf(setOf<String>()) }
     // One list: what came with the app and what was installed, the ones switched on first.
-    val rows: List<Any> = remember(addons, builtIn) {
-        (builtIn + addons).sortedWith(compareBy<Any>({ when (it) { is BuiltInRow -> if (it.on == null) 0 else if (it.on) 1 else 2; is UserAddon -> if (it.on) 1 else 2; else -> 3 } },
+    val rows: List<Any> = remember(addons, builtIn, tucked) {
+        (builtIn + addons.filter { it.id !in tucked }).sortedWith(compareBy<Any>({ when (it) { is BuiltInRow -> if (it.on == null) 0 else if (it.on) 1 else 2; is UserAddon -> if (it.on) 1 else 2; else -> 3 } },
             { ((it as? BuiltInRow)?.title ?: (it as? UserAddon)?.name).orEmpty().lowercase() })) }
     if (rows.isEmpty()) Text("None yet. An add-on is a feature of its own: switch it on and it works, with its own settings and nothing to wire up. Import one from a file, or tap an add-on file you downloaded.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
@@ -76,8 +85,19 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
                             trailing = if (row.on != null && row.onSwitch != null) ({ Switch(row.on, row.onSwitch) }) else null, onLongClick = row.onRemove?.let { { removing = row } })
                         row.below?.invoke()
                     }
-                    is UserAddon -> ListRow(row.name, (if (UserAddons.library(app.db, row) == null) "Its code was deleted" else if (row.on) row.description.ifBlank { "On" } else "Off" + if (row.description.isBlank()) "" else " · ${row.description}").take(90),
-                        icon(row.icon), if (row.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { open = row.id }, trailing = { Switch(row.on, { switch(row, it) }) }, onLongClick = { removing = row })
+                    is UserAddon -> {
+                        val kids = under[row.id].orEmpty(); val shown = row.id in unfolded
+                        AddonRow(app, row, onOpen = { open = row.id }, onSwitch = { switch(row, it) }, onRemove = { removing = row }, folded = if (kids.isEmpty()) null else kids.size to shown,
+                            onFold = { unfolded = if (shown) unfolded - row.id else unfolded + row.id })
+                        if (shown) kids.forEach { k ->
+                            RowDivider()
+                            Row(Modifier.height(IntrinsicSize.Min)) {
+                                Spacer(Modifier.width(34.dp))
+                                Box(Modifier.width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
+                                Box(Modifier.weight(1f)) { AddonRow(app, k, onOpen = { open = k.id }, onSwitch = { switch(k, it) }, onRemove = { removing = k }) }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -86,12 +106,13 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
     when (val r = removing) {
         is BuiltInRow -> ConfirmDialog("Remove ${r.title}?", "It is switched off and leaves this list. What it has saved is kept, and you can put it back from the bottom of this page.",
             "Remove", onDismiss = { removing = null }) { removing = null; r.onRemove?.invoke(); onMessage("${r.title} removed") }
-        is UserAddon -> ConfirmDialog("Remove ${r.name}?", "Its code, what it does by itself and its settings go. Automations of yours that call ${r.id}.… will stop with an error.",
+        is UserAddon -> ConfirmDialog("Remove ${r.name}?", "Its code, what it does by itself and its settings go. Automations of yours that call ${r.id}.… will stop with an error." +
+            UserAddons.dependents(app.db, r.id).let { d -> if (d.isEmpty()) "" else "\n\n${d.joinToString(" and ") { it.name }} ${if (d.size == 1) "needs it and stops" else "need it and stop"} working too." },
             "Remove", onDismiss = { removing = null }) { removing = null; UserAddons.delete(app, r); tick++; addonChanges.intValue++; onMessage("${r.name} removed") }
         else -> {}
     }
     open?.let { id -> remember(id, tick, addonChanges.intValue) { UserAddons.get(app.db, id) } }?.let { a ->
-        AddonSheet(app, a, onDismiss = { open = null }, onChanged = { tick++ }, onSwitch = { switch(a, it) }, onMessage = onMessage, onDeleted = { open = null; tick++ })
+        AddonSheet(app, a, onDismiss = { open = null }, onChanged = { tick++ }, onSwitch = { switch(a, it) }, onMessage = onMessage, onDeleted = { open = null; tick++ }, onOpen = { open = it })
     }
     turningOn?.let { a ->
         val access = needs(app, a).map { AccessNames[it] ?: it }.sorted()
@@ -100,7 +121,24 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
     }
 }
 
-@Composable private fun AddonSheet(app: Autom8App, a: UserAddon, onDismiss: () -> Unit, onChanged: () -> Unit, onSwitch: (Boolean) -> Unit, onMessage: (String) -> Unit, onDeleted: () -> Unit) {
+/** One installed add-on in the list. [folded]: how many add-ons are listed under it and whether they are showing. */
+@Composable private fun AddonRow(app: Autom8App, a: UserAddon, onOpen: () -> Unit, onSwitch: (Boolean) -> Unit, onRemove: () -> Unit,
+                                 folded: Pair<Int, Boolean>? = null, onFold: () -> Unit = {}) {
+    ListRow(a.name, (if (UserAddons.library(app.db, a) == null) "Its code was deleted" else if (a.on) a.description.ifBlank { "On" } else "Off" + if (a.description.isBlank()) "" else " · ${a.description}").take(90),
+        icon(a.icon), if (a.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = onOpen, onLongClick = onRemove, trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                folded?.let { (count, shown) ->
+                    TextButton(onFold, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.semantics { contentDescription = if (shown) "Hide the $count add-ons that build on ${a.name}" else "Show the $count add-ons that build on ${a.name}" }) {
+                        Text("$count", style = MaterialTheme.typography.labelLarge)
+                        Icon(if (shown) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
+                    }
+                }
+                Switch(a.on, onSwitch)
+            }
+        })
+}
+
+@Composable private fun AddonSheet(app: Autom8App, a: UserAddon, onDismiss: () -> Unit, onChanged: () -> Unit, onSwitch: (Boolean) -> Unit, onMessage: (String) -> Unit, onDeleted: () -> Unit, onOpen: (String) -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var deleting by remember { mutableStateOf(false) }
     val lib = UserAddons.library(app.db, a)
@@ -130,8 +168,38 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
                 Text(a.howto, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp)) } }
             if (!a.on) Callout("An add-on is code someone else wrote. It asks for the access it needs when you switch it on; only allow it if you trust where it came from.", Modifier.padding(top = 12.dp), icon = Icons.Outlined.Shield, color = Accent.Trigger)
             if (lib == null) Text("The code for this add-on was deleted, so it can't run. Remove it, or import it again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
+            if (a.on) {
+                val todo = remember(a) { Setup.unfinished(app, a) }
+                if (todo.isNotEmpty()) Surface(onClick = { onDismiss(); Setup.queue += Setup.Request(a.name, addon = a.id) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
+                    color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+                    Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.onErrorContainer); Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Finish setting up", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Text("Still needs: ${todo.joinToString { it.title }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                        Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                    }
+                }
+            }
             if (a.on && a.pages.isNotEmpty()) Button(onClick = { onDismiss(); AddonNav.open(app, a.id, a.pages.first().id) }, modifier = Modifier.padding(top = 14.dp)) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Open") }
             else if (a.on && functions.any { it.name == "open" }) Button(onClick = { lib?.let { UserAddons.call(app, a, "open", grantsFor(app, it) + a.access) } }, modifier = Modifier.padding(top = 14.dp)) { Icon(Icons.Outlined.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Open") }
+
+            // How it fits with other add-ons: what it needs, and what builds on it.
+            val needed = remember(a) { a.requires.map { id -> id to UserAddons.get(app.db, id) } }
+            if (needed.isNotEmpty()) {
+                SectionHeader("Needs")
+                RowGroup { needed.forEachIndexed { i, (id, b) -> if (i > 0) RowDivider()
+                    if (b != null) ListRow(b.name, if (b.on) "On" else "Off: switch it on first", icon(b.icon), if (b.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { onOpen(b.id) })
+                    else ListRow(id, "Not installed", Icons.Outlined.ExtensionOff, MaterialTheme.colorScheme.error) } }
+            }
+            val building = remember(a) { UserAddons.dependents(app.db, a.id) }
+            if (building.isNotEmpty()) {
+                SectionHeader("Add-ons that build on it")
+                RowGroup { building.forEachIndexed { i, b -> if (i > 0) RowDivider()
+                    ListRow(b.name, if (b.on) "On" else "Off", icon(b.icon), if (b.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { onOpen(b.id) }) } }
+                Text("They switch off with it, and back on when it does.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+            }
 
             // What the person using it can change.
             if (a.settings.isNotEmpty()) SectionHeader("Settings")
@@ -190,7 +258,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
 @Composable internal fun OpenedFileDialog(app: Autom8App, uri: android.net.Uri, onDone: (message: String?, addon: Boolean, opened: String?) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember(uri) { mutableStateOf(false) }
-    val peek by produceState<Result<UserAddons.Peek>?>(null, uri) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.peek { app.contentResolver.openInputStream(uri) ?: error("That file couldn't be opened") } } } }
+    val peek by produceState<Result<UserAddons.Peek>?>(null, uri) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.peek(app.db) { app.contentResolver.openInputStream(uri) ?: error("That file couldn't be opened") } } } }
     val p = peek ?: return
     val info = p.getOrNull()
     if (info == null) { LaunchedEffect(uri) { onDone(p.exceptionOrNull()?.message ?: "That file isn't an Autom8 automation or add-on", false, null) }; return }

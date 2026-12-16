@@ -247,7 +247,9 @@ addEventListener('resize', size); size(); if (!still) requestAnimationFrame(step
 addEventListener('click', e => { if (e.target.id !== 'close' && !handled) autom8.send('tap', {x:e.clientX, y:e.clientY}); });
 const cfg = JSON.parse(bridge ? bridge.config() : '{}');
 autom8.canRegion = !!cfg.region;   // autom8.region(x, y, w, h) works here: only that part of the window takes touches
-autom8.hole = cfg.hole || null;   // area = "camera": where the hole is in this page, {x, y, r}
+autom8.hole = cfg.hole || null;
+// In a page: the app's light or dark look, so its text and controls match (autom8.dark; html[data-theme]).
+if (typeof cfg.dark === 'boolean') { autom8.dark = cfg.dark; document.documentElement.style.colorScheme = cfg.dark ? 'dark' : 'light'; document.documentElement.dataset.theme = cfg.dark ? 'dark' : 'light'; }   // area = "camera": where the hole is in this page, {x, y, r}
 if (cfg.closeButton) document.getElementById('close').style.display = 'block';
 if (cfg.html) document.getElementById('user').innerHTML = cfg.html;
 // Scripts inside the html run too (innerHTML doesn't run them).

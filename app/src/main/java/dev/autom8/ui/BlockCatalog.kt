@@ -61,7 +61,7 @@ private val friendly = mapOf(
     "messages.sendTo" to "Message a person", "sms.sendTo" to "Text a person", "whatsapp.sendTo" to "WhatsApp a person", "discord.sendTo" to "Discord DM a person",
     "calendar.events" to "Get calendar events", "calendar.add" to "Add a calendar event", "calendar.delete" to "Delete a calendar event", "calendar.list" to "List calendars", "contacts.find" to "Find a contact",
     "webhook.send" to "Send a webhook",
-    "automations.run" to "Run another automation", "automations.start" to "Start another automation", "automations.list" to "List automations",
+    "automations.run" to "Run another automation", "automations.start" to "Start another automation", "automations.list" to "List automations", "automations.get" to "Read an automation", "automations.compose" to "Write or change an automation with AI",
     "render.draw" to "Draw 2D graphics", "render.scene" to "Render a 3D scene", "render.html" to "Render HTML to an image", "render.show" to "Show on screen",
     "device.edgeLight" to "Edge lighting", "device.flash" to "Flash the torch", "device.wake" to "Wake the screen", "device.toast" to "Show a toast", "device.state" to "Phone state", "device.doNotDisturb" to "Do Not Disturb",
     "clipboard.set" to "Copy to clipboard", "clipboard.get" to "Read clipboard", "media.play" to "Play media", "media.pause" to "Pause media", "media.toggle" to "Play/pause media", "media.next" to "Next track", "media.previous" to "Previous track", "media.stop" to "Stop media", "media.nowPlaying" to "What's playing",

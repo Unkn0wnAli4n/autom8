@@ -72,7 +72,7 @@ object People {
     // ------------------------------------------------------------ SMS
 
     fun sms(context: Context, number: String, text: String): Map<String, Any?> {
-        require(context.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) { "Allow SMS in Settings → Messaging → Carrier SMS first" }
+        require(context.checkSelfPermission(Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) { "Autom8 isn't allowed to send texts yet. Open the add-on and tap Finish setting up, or allow SMS in Settings → Messaging → Carrier SMS." }
         require(text.isNotBlank() && text.length <= 4000) { "SMS text must be 1–4000 characters" }
         val manager = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
         val parts = manager.divideMessage(text); manager.sendMultipartTextMessage(phoneNumber(number), null, parts, null, null)

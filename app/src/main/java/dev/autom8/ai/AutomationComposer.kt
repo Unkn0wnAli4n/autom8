@@ -15,7 +15,7 @@ import org.json.JSONObject
  */
 object AutomationComposer {
     /** options: the trigger's settings (time and days, place, interval…), as TriggerOptions stores them. */
-    data class Draft(val automation:Automation,val diagnostics:List<Diagnostic>,val requestedGrants:Set<String>,val options:Map<String,Any?> = emptyMap(),val description:String="")
+    data class Draft(val automation:Automation,val diagnostics:List<Diagnostic>,val requestedGrants:Set<String>,val options:Map<String,Any?> = emptyMap(),val description:String="",/** For a change to an existing automation: what was changed, in one sentence. */val changed:String="")
 
     /** What `event` holds for each trigger (besides event.time). */
     val EventFields = mapOf(
@@ -145,10 +145,17 @@ To speak: tts.speak."""
         return runCatching {JSONObject(t)}.getOrElse {JSONObject(Regex("\\{[\\s\\S]*\\}").find(t)?.value ?: error("The AI didn't return an automation. Try describing it differently."))}
     }
 
-    fun generate(context:Context,prompt:String,profile:AiProfile?,needle:Boolean,cancelled:()->Boolean={false}):Draft {
+    /**
+     * Changes an existing automation as asked ("also turn on Bluetooth", "not on weekends", "remove the text"): the
+     * whole automation comes back, checked like a new one, with what was changed. Nothing is saved here.
+     */
+    fun change(context:Context,a:Automation,options:Map<String,Any?>,request:String,profile:AiProfile,cancelled:()->Boolean={false}):Draft =
+        generate(context,request,profile,needle=false,cancelled=cancelled,existing=a,existingOptions=options)
+
+    fun generate(context:Context,prompt:String,profile:AiProfile?,needle:Boolean,cancelled:()->Boolean={false},existing:Automation?=null,existingOptions:Map<String,Any?> = emptyMap()):Draft {
         require(prompt.length in 3..6000)
         var composedOptions:Map<String,Any?> = emptyMap()
-        var description=""
+        var description="";var changed=""
         val app=context.autom8;val registry=app.refreshRegistry()
         val engine=LuaEngine(context,app.db,registry,app.secrets)
         fun problems(source:String):List<String> {
@@ -161,9 +168,11 @@ To speak: tts.speak."""
         } else {
             val p=requireNotNull(profile)
             val big=p.kind!="local" && p.id!=IntelligenceApi.NANO.id
-            val words=prompt.lowercase().split(Regex("[^a-z0-9]+" )).filter {it.length>2}
-            val system=rules(context,registry)+"\n\n"+reference(registry,words,big).let {if(big)it else it.take(3500)}
-            val messages=mutableListOf(mapOf("role" to "system","content" to system),mapOf("role" to "user","content" to prompt))
+            val words=(prompt+" "+(existing?.source ?: "")).lowercase().split(Regex("[^a-z0-9]+" )).filter {it.length>2}.distinct()
+            val system=rules(context,registry)+"\n\n"+reference(registry,words,big).let {if(big)it else it.take(3500)}+(if(existing==null)"" else CHANGING)
+            val user=if(existing==null)prompt else "The automation as it is now:\n"+JSONObject().put("name",existing.name).put("trigger",existing.trigger).put("options",JSONObject(Json.encode(existingOptions))).put("group",existing.group).put("source",existing.source).toString(2)+
+                "\n\nChange it like this: $prompt"
+            val messages=mutableListOf(mapOf("role" to "system","content" to system),mapOf("role" to "user","content" to user))
             val deadline=System.nanoTime()+180_000_000_000L
             var o=parse(ask(context,p,messages,big,cancelled,deadline))
             // Check the draft and have the model fix what's wrong (up to twice).
@@ -178,9 +187,10 @@ To speak: tts.speak."""
                 o=runCatching {parse(ask(context,p,messages,big,cancelled,deadline))}.getOrDefault(o)
             }
             val trigger=o.optString("trigger","manual");require(registry.symbols().any {it.path.startsWith("events.types.") && it.canonical==trigger}) {"AI proposed an unsupported trigger"}
-            composedOptions=o.optJSONObject("options")?.let {j->(dev.autom8.data.Json.decode(j.toString()) as? Map<*,*>)?.entries?.associate {it.key.toString() to it.value}} ?: emptyMap()
-            description=o.optString("description").take(300)
-            Automation(name=o.getString("name").take(120).ifBlank {prompt.take(60)},source=o.getString("source"),trigger=trigger,group=o.optString("group").trim().take(60))
+            composedOptions=o.optJSONObject("options")?.let {j->(dev.autom8.data.Json.decode(j.toString()) as? Map<*,*>)?.entries?.associate {it.key.toString() to it.value}} ?: (if(existing!=null && trigger==existing.trigger)existingOptions else emptyMap())
+            description=o.optString("description").take(300);changed=o.optString("changed").take(400)
+            if(existing!=null) existing.copy(name=o.optString("name").take(120).ifBlank {existing.name},source=o.getString("source"),trigger=trigger,group=if(o.has("group"))o.optString("group").trim().take(60) else existing.group)
+            else Automation(name=o.getString("name").take(120).ifBlank {prompt.take(60)},source=o.getString("source"),trigger=trigger,group=o.optString("group").trim().take(60))
         }
         require(a.source.length<=200000)
         val syntax=engine.syntax(a.source);require(syntax==null) {"AI draft has a Lua syntax error: $syntax"}
@@ -191,8 +201,18 @@ To speak: tts.speak."""
         // A named place becomes real coordinates (from Places).
         val options=composedOptions.toMutableMap()
         if(a.trigger=="location.enter" || a.trigger=="location.exit") dev.autom8.runtime.Places.find(context,options["place"]?.toString())?.let {options.putAll(dev.autom8.runtime.Places.options(it))}
+        if(existing!=null) return Draft(a,diagnostics,grants,options,description,changed)
         return Draft(a.copy(enabled=false,grants=emptySet()),diagnostics,grants,options,description)
     }
+    private const val CHANGING="""
+
+YOUR JOB NOW: the person wants an automation they already have changed. You get it as it is now and what to change.
+Reply with the WHOLE changed automation as ONE JSON object, the same shape as above, plus "changed":
+{"name": "…", "description": "…", "trigger": "…", "options": {…}, "group": "…", "source": "<the whole new Lua script>", "changed": "what you changed, in one plain sentence"}
+- Change only what they asked for. Keep every other step, the name, the group, the trigger and its options exactly as they are unless the change needs them different.
+- Adding something: put it where it belongs in the order of steps. Removing something: take out only that and anything that only existed for it.
+- Keep their wording, values and comments in the parts you don't change."""
+
     /** why: what went wrong, in plain words. source: the corrected script, or null when the script isn't the problem (a permission, a setting, something missing on the phone). */
     data class Fix(val why:String,val changed:String,val source:String?)
 

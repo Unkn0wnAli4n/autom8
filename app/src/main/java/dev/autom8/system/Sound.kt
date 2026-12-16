@@ -394,7 +394,8 @@ class SoundService : Service() {
             val name = (d["name"] as? String) ?: (d["kind"] as String) + if (l.detectors.count { it["kind"] == d["kind"] } > 1) "${i + 1}" else ""
             when (d["kind"]) {
                 "echo" -> if (sweep != null) echo += SoundDetectors.Echo(name, Sound.RATE, sweep, range = n(d, "range", 2.0).coerceIn(0.3, 7.0),
-                    sensitivity = n(d, "sensitivity", 5.0).coerceIn(1.0, 10.0), near = n(d, "near", 0.0).coerceIn(0.0, 7.0), endMs = n(d, "end_ms", 600.0).coerceIn(100.0, 60_000.0))
+                    sensitivity = n(d, "sensitivity", 5.0).coerceIn(1.0, 10.0), near = n(d, "near", 0.0).coerceIn(0.0, 7.0), endMs = n(d, "end_ms", 600.0).coerceIn(100.0, 60_000.0),
+                    direction = d["direction"] == true, closest = n(d, "closest", 0.15).coerceIn(0.1, 3.0))
                 "doppler" -> doppler += SoundDetectors.Doppler(name, Sound.RATE, Sound.snap(n(d, "hz", l.tones.firstOrNull()?.first ?: 19000.0)), n(d, "sensitivity", 5.0).coerceIn(1.0, 10.0))
                 "band" -> frames += SoundDetectors.Band(name, n(d, "from", 20.0).coerceIn(0.0, 24000.0), n(d, "to", 20000.0).coerceIn(0.0, 24000.0),
                     above = if (d["level"] != null) null else n(d, "above", 12.0).coerceIn(1.0, 80.0), level = (d["level"] as? Number)?.toDouble()?.coerceIn(-140.0, 0.0),
@@ -431,20 +432,33 @@ class SoundService : Service() {
             }
             val am = getSystemService(AudioManager::class.java)
             val source = if (am.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true") MediaRecorder.AudioSource.UNPROCESSED else MediaRecorder.AudioSource.VOICE_RECOGNITION
-            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT)
-            rec = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_FLOAT, maxOf(min, 8192 * 4))
-            check(rec.state == AudioRecord.STATE_INITIALIZED) { "The microphone is busy or unavailable" }
+            // Two microphones at once when an echo detector wants to know which way things are; one if the phone can't.
+            val two = active.any { l -> l.detectors.any { it["kind"] == "echo" && it["direction"] == true } }
+            fun open(mask: Int): AudioRecord? {
+                val min = AudioRecord.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_FLOAT)
+                if (min <= 0) return null
+                val r = runCatching { AudioRecord(source, rate, mask, AudioFormat.ENCODING_PCM_FLOAT, maxOf(min, 8192 * 8)) }.getOrNull() ?: return null
+                if (r.state != AudioRecord.STATE_INITIALIZED) { r.release(); return null }
+                return r
+            }
+            rec = (if (two) open(AudioFormat.CHANNEL_IN_STEREO) else null) ?: open(AudioFormat.CHANNEL_IN_MONO)
+            check(rec != null) { "The microphone is busy or unavailable" }
             Sound.builtIn(this, AudioManager.GET_DEVICES_INPUTS, AudioDeviceInfo.TYPE_BUILTIN_MIC)?.let { rec.setPreferredDevice(it) }
             rec.startRecording()
+            android.util.Log.i("Autom8Sound", "listening: channels=${rec.channelCount} source=${if (source == MediaRecorder.AudioSource.UNPROCESSED) "unprocessed" else "voice"} mic=${rec.routedDevice?.type} speaker=${track?.routedDevice?.type} " +
+                "sweep=${sweep?.let { "${it.from.roundToInt()}-${it.to.roundToInt()}" }} volume=${sweepOf?.third} alarm=$alarm")
             Sound.running = true; Sound.error = null
             val running = active.map { build(it, sweep) }
             val frames = SoundDetectors.Frames(rate)
-            val buf = FloatArray(960)
-            var read = 0L; var lastCheck = 0L
+            val channels = rec.channelCount.coerceIn(1, 2)
+            val buf = FloatArray(960 * channels); val first = FloatArray(960); val second = if (channels == 2) FloatArray(960) else null
+            var read = 0L; var lastCheck = 0L; var lastLog = 0L
             val volume = 1f
             while (!Thread.currentThread().isInterrupted && gen == Sound.generation) {
-                val n = rec.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
-                if (n < 0) error("The microphone stopped ($n)")
+                val got = rec.read(buf, 0, buf.size, AudioRecord.READ_BLOCKING)
+                if (got < 0) error("The microphone stopped ($got)")
+                val n = got / channels
+                if (second == null) System.arraycopy(buf, 0, first, 0, n) else for (i in 0 until n) { first[i] = buf[2 * i]; second[i] = buf[2 * i + 1] }
                 read += n
                 // Fade the tones in over ~0.3 s: starting at full volume clicks.
                 track?.let { t -> if (read < rate * 0.3) t.setVolume(volume * read / (rate * 0.3f)) else if (read - n < rate * 0.3) t.setVolume(volume) }
@@ -455,8 +469,8 @@ class SoundService : Service() {
                     if (r.times.size >= 10) return
                     r.times.addLast(now); Sound.heard(applicationContext, r.l, name, e)
                 }
-                for (r in running) for (d in r.doppler) for (e in d.feed(buf, n)) tell(r, d.name, e)
-                for (r in running) for (d in r.echo) for (e in d.feed(buf, n)) tell(r, d.name, e)
+                for (r in running) for (d in r.doppler) for (e in d.feed(first, n)) tell(r, d.name, e)
+                for (r in running) for (d in r.echo) for (e in d.feed(first, second, n)) tell(r, d.name, e)
                 // Live readings for whatever draws them (an overlay or a page view on that channel), without a script.
                 for (r in running) if (r.l.feed != null && now - r.fed >= r.l.feedMs) {
                     r.fed = now
@@ -464,7 +478,7 @@ class SoundService : Service() {
                     Live.publish(r.l.feed, mapOf("id" to r.l.id, "level" to Sound.level, "detectors" to ds, "last" to r.l.last))
                 }
                 var loud = -200.0
-                frames.feed(buf, n) { p ->
+                frames.feed(first, n) { p ->
                     var sum = 0.0; for (k in 1 until p.size) sum += p[k]; loud = SoundDetectors.db(sum)
                     for (r in running) for (d in r.frames) for (e in d.frame(p, frames.binHz, frames.frameMs)) tell(r, d.name, e)
                     // How loud each steady tone arrives back, so a script can tell whether it is heard.
@@ -482,6 +496,13 @@ class SoundService : Service() {
                     for (r in running) {
                         val ds = r.frames.associate { it.name to it.now() } + r.doppler.associate { it.name to it.now() } + r.echo.associate { it.name to it.now() }
                         r.l.reading = (r.l.reading - "detectors") + ("detectors" to ds)
+                    }
+                    // A line now and then, so what the phone hears can be looked at when something doesn't show.
+                    if (now - lastLog >= 2000) { lastLog = now
+                        for (r in running) for (e in r.echo) { val m = e.now()
+                            android.util.Log.i("Autom8Sound", "${r.l.id}: level=${Sound.level} hearing=${m["hearing"]} peak=${m["peak"]}dB at ${m["peak_at"]}m needs=${m["needs"]} targets=${(m["targets"] as List<*>).size} " +
+                                "directions=${m["directions"]} spacing=${m["spacing"]} angle=${((m["targets"] as List<*>).firstOrNull() as? Map<*, *>)?.get("angle")}")
+                        }
                     }
                     // Another app taking the microphone (a call, a voice assistant) silences this one until it lets go.
                     if (Build.VERSION.SDK_INT >= 29) Sound.silenced = runCatching { am.activeRecordingConfigurations.any { it.clientAudioSessionId == rec.audioSessionId && it.isClientSilenced } }.getOrDefault(false)

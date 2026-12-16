@@ -124,6 +124,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     var debug by remember { mutableStateOf(false) }
     var testLabel by remember { mutableStateOf<String?>(null) }
     var trying by remember { mutableStateOf(false) }
+    var aiChange by remember { mutableStateOf(false) }
     fun runNow() { if (save()) { testLabel = null; running = System.currentTimeMillis(); Scheduler.enqueue(app, current()) } }
     fun runTest(src: String?, label: String, type: String = "manual", payload: Map<String, Any?> = emptyMap()) { if (save()) { testLabel = label; running = System.currentTimeMillis(); Scheduler.test(app, current(), src, type, payload) } }
 
@@ -145,6 +146,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                     }
                     IconButton(enabled = codeMode || undo.isNotEmpty(), onClick = { if (codeMode) editor.undo() else { val previous = undo.last(); redo = redo + source; undo = undo.dropLast(1); source = previous } }) { Icon(Icons.AutoMirrored.Outlined.Undo, "Undo") }
                     IconButton(enabled = codeMode || redo.isNotEmpty(), onClick = { if (codeMode) editor.redo() else { val next = redo.last(); undo = undo + source; redo = redo.dropLast(1); source = next } }) { Icon(Icons.AutoMirrored.Outlined.Redo, "Redo") }
+                    IconButton(onClick = { if (save()) aiChange = true }) { Icon(Icons.Outlined.AutoAwesome, "Change it with AI") }
                     IconButton(onClick = { settingsSheet = true }) {
                         BadgedBox(badge = { if (missing.isNotEmpty()) Badge() }) { Icon(Icons.Outlined.Tune, "Automation settings") }
                     }
@@ -245,6 +247,17 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     })
     if (testing) TestEventSheet(app, original.id, trigger, onDismiss = { testing = false }) { payload -> testing = false; runTest(null, "sample event", trigger, payload) }
     if (history) VersionHistoryDialog(app, original.id, source, onDismiss = { history = false }) { restored -> history = false; changeSource(restored); status = "Version restored" }
+    if (aiChange) AiChangeDialog(app, current(), onDismiss = { aiChange = false }) { d ->
+        aiChange = false
+        val a = d.automation
+        if (a.name != name) name = a.name
+        if (a.group != group) group = a.group
+        if (a.trigger != trigger) trigger = a.trigger
+        if (d.options != dev.autom8.runtime.TriggerOptions.get(app, original.id)) dev.autom8.runtime.TriggerOptions.set(app, original.id, d.options)
+        changeSource(a.source)
+        // New access it needs is asked for the usual way (the "Needs access" bar), never given by itself.
+        status = d.changed.ifBlank { "Changed with AI" }.take(120)
+    }
     if (debug) DebuggerSheet(app, current(), onDismiss = { debug = false })
     if (trying) TrySheet(app, name, onDismiss = { trying = false }) { listOf(TryMode.run(app, latest, trigger, samplePayload(app, original.id, trigger))) }
     running?.let { since -> RunSheet(app, original.id, since, if (testLabel != null) "test" else trigger, testLabel, onDismiss = { running = null }, onHistory = { running = null; if (save()) onActivity() }) }
@@ -362,7 +375,7 @@ private fun accessIcon(key: String) = when (key) {
     "messagesRead", "messagesSend" -> Icons.Outlined.Forum; "memory" -> Icons.Outlined.Psychology; "ai" -> Icons.Outlined.AutoAwesome; "speech" -> Icons.Outlined.RecordVoiceOver
     "network" -> Icons.Outlined.Public; "notifications" -> Icons.Outlined.Notifications; "launch" -> Icons.Outlined.OpenInNew; "secrets" -> Icons.Outlined.Key
     "notificationEvents" -> Icons.Outlined.NotificationsActive; "sharedData" -> Icons.Outlined.Storage; "deviceControl" -> Icons.Outlined.VolumeUp; "settings" -> Icons.Outlined.Tune
-    "uiControl" -> Icons.Outlined.Accessibility; "phoneCalls" -> Icons.Outlined.Call; "microphone" -> Icons.Outlined.Mic; "media" -> Icons.Outlined.MusicNote; else -> Icons.Outlined.AdminPanelSettings
+    "uiControl" -> Icons.Outlined.Accessibility; "phoneCalls" -> Icons.Outlined.Call; "microphone" -> Icons.Outlined.Mic; "automations" -> Icons.Outlined.AutoAwesome; "gestures" -> Icons.Outlined.Gesture; "media" -> Icons.Outlined.MusicNote; else -> Icons.Outlined.AdminPanelSettings
 }
 
 /** Live output of the run started from the editor. */

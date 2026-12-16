@@ -40,6 +40,13 @@ object Watch {
         return n.map { node -> runCatching { Tasks.await(Wearable.getMessageClient(context).sendMessage(node.id, "/a8/$path", text.toByteArray()), 8, TimeUnit.SECONDS); true }
             .onFailure { android.util.Log.w("Autom8Watch", "sending $path failed: ${it.message}") }.getOrDefault(false) }.any { it }
     }
+    /** An answer to the watch: in pieces when it's too long for one message (the watch puts them back together). */
+    fun reply(context: Context, o: JSONObject): Boolean {
+        val text = o.toString(); val size = 60_000
+        if (text.length <= size) return send(context, "reply", o)
+        val id = o.optString("id"); val parts = text.chunked(size)
+        return parts.withIndex().all { (i, part) -> send(context, "piece", JSONObject().put("id", id).put("i", i).put("of", parts.size).put("data", part)) }
+    }
     /** Sends and waits for the watch's answer to it. Null when the watch can't be reached or doesn't answer in time. */
     fun request(context: Context, path: String, data: JSONObject, seconds: Long, check: () -> Unit = {}): JSONObject? {
         val id = java.util.UUID.randomUUID().toString().take(12)
@@ -76,7 +83,7 @@ object Watch {
         val low = ((st["battery"] as? Number)?.toInt() ?: 100) < 15 && st["charging"] != true
         val config = JSONObject().put("wrist", used(context, "watch.onWrist", "watch.offWrist").isNotEmpty()).put("shake", used(context, "watch.shake").isNotEmpty())
             .put("battery", used(context, "watch.battery", "watch.charging", "watch.unplugged").isNotEmpty()).put("heartRate", used(context, "watch.heartRate").isNotEmpty())
-            .put("steps", used(context, "watch.steps").isNotEmpty()).put("saving", low).put("buttons", JSONArray(buttons(context))).put("assistant", "Autom8")
+            .put("steps", used(context, "watch.steps").isNotEmpty()).put("saving", low).put("buttons", JSONArray(buttons(context))).put("assistant", "Autom8").put("live", runCatching { dev.autom8.live.LivePages.watchName(context) }.getOrNull() ?: "")
             // Kept for watch apps that expect them: nothing else is asked of the watch.
             .put("health", false).put("healthLive", JSONArray()).put("flick", false).put("leftBehind", false).put("assistantOn", false)
             .apply { tapTime(context)?.takeIf { !low }?.let { put("tapTime", it) } }.toString()
@@ -120,6 +127,10 @@ object Watch {
             "cancel" -> { runCatching { Scheduler.cancel(context, o.optString("automation")) }; send(context, "reply", JSONObject().put("id", o.optString("id")).put("text", "Stopped")) }
             "stop" -> { runCatching { context.autom8.db.runs().filter { it.state == "running" }.forEach { Scheduler.cancel(context, it.automationId) } }; send(context, "reply", JSONObject().put("id", o.optString("id")).put("text", "Everything is stopped")) }
             "event" -> event(context, o)
+            // A live conversation held on the watch: it asks what to start with, the phone runs the tools it calls and keeps what was said.
+            "livePage" -> Thread { reply(context, dev.autom8.live.LivePages.watchSession(context).put("id", o.optString("id"))) }.start()
+            "liveTool" -> Thread { reply(context, JSONObject().put("id", o.optString("id")).put("text", dev.autom8.live.LivePages.watchTool(context, o))) }.start()
+            "liveTurn" -> Thread { dev.autom8.live.LivePages.watchTurn(context, o) }.start()
             // Something a newer watch app asks for that this app doesn't do: say so, so the watch doesn't wait.
             else -> if (o.has("id")) send(context, "reply", JSONObject().put("id", o.optString("id")).put("text", "This phone's Autom8 can't do that."))
         }

@@ -28,14 +28,17 @@ import dev.autom8.data.*
 import kotlinx.coroutines.*
 
 private data class Destination(val label: String, val icon: ImageVector, val selectedIcon: ImageVector)
-private const val LIBRARY_TAB = 2
-private const val ADDONS_TAB = 4
+private const val AUTOMATIONS_TAB = 0
+private const val ADDONS_TAB = 1
+private const val ACTIVITY_TAB = 2
+private const val LIBRARY_TAB = 3
+internal const val DATA_TAB = 4
 private val destinations = listOf(
     Destination("Automations", Icons.Outlined.AccountTree, Icons.Filled.AccountTree),
+    Destination("Add-ons", Icons.Outlined.Extension, Icons.Filled.Extension),
     Destination("Activity", Icons.Outlined.History, Icons.Filled.History),
     Destination("Library", Icons.Outlined.LocalLibrary, Icons.Outlined.LocalLibrary),
     Destination("Data", Icons.Outlined.Storage, Icons.Filled.Storage),
-    Destination("Add-ons", Icons.Outlined.Extension, Icons.Filled.Extension),
 )
 
 /** Full-screen pages that sit above the tab shell. */
@@ -84,12 +87,12 @@ internal sealed interface Overlay {
             val a = if (key.startsWith("editor:")) app.db.automation(key.removePrefix("editor:")) else null
             when {
                 key == "docs" -> { BackHandler { docs = null }; DocsScreen(app, docs.orEmpty().ifBlank { null }, onBack = { docs = null }) }
-                a != null -> AutomationEditor(app, a, onBack = { editing = null; revision++ }, onActivity = { editing = null; page = 1; revision++ }, onDocs = openDocs)
+                a != null -> AutomationEditor(app, a, onBack = { editing = null; revision++ }, onActivity = { editing = null; page = ACTIVITY_TAB; revision++ }, onDocs = openDocs)
                 key == "settings" -> {
                     SettingsScreen(app, settings.orEmpty().ifBlank { null }, theme, { theme = it; app.db.set("settings", "theme", it) }, dynamic, { dynamic = it; app.db.set("settings", "dynamicColor", it) },
                         onBack = { settings = null }, onDocs = openDocs, onMessage = { message = it }, onOpen = { settings = null; editing = it.id })
                 }
-                else -> { BackHandler(page != 0) { page = 0 }; Scaffold(
+                else -> { BackHandler(page != AUTOMATIONS_TAB) { page = AUTOMATIONS_TAB }; Scaffold(
                     topBar = {
                         Column { TopAppBar(
                             title = { Text(destinations[page].label, style = MaterialTheme.typography.titleLarge) },
@@ -112,7 +115,7 @@ internal sealed interface Overlay {
                         } }
                     },
                     floatingActionButton = {
-                        androidx.compose.animation.AnimatedVisibility(page == 0, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
+                        androidx.compose.animation.AnimatedVisibility(page == AUTOMATIONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
                             ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.pressScale(), shape = Square)
                         }
                         androidx.compose.animation.AnimatedVisibility(page == ADDONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
@@ -127,8 +130,8 @@ internal sealed interface Overlay {
                         (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
                     }) { tab ->
                     when (tab) {
-                        0 -> AutomationsScreen(m, app, listed, runs, onOpen = { editing = it.id }, onCreate = { creating = true }, onChanged = { revision++ }, onMessage = { message = it }, onSettings = { settings = "" })
-                        1 -> Column(m) {
+                        AUTOMATIONS_TAB -> AutomationsScreen(m, app, listed, runs, onOpen = { editing = it.id }, onCreate = { creating = true }, onChanged = { revision++ }, onMessage = { message = it }, onSettings = { settings = "" })
+                        ACTIVITY_TAB -> Column(m) {
                             var insights by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                                 SegmentedButton(!insights, { insights = false }, segShape(0, 2), icon = { Icon(Icons.Outlined.History, null, Modifier.size(18.dp)) }) { Text("Runs") }
@@ -137,9 +140,9 @@ internal sealed interface Overlay {
                             if (insights) InsightsScreen(Modifier, app, flows, revision, onOpenAutomation = { editing = it.id })
                             else ActivityScreen(Modifier, app, runs, flows, onChanged = { revision++ }, onOpenAutomation = { editing = it })
                         }
-                        2 -> LibraryTab(m, app)
-                        3 -> DataScreen(m, app, onChanged = { revision++ }, onMessage = { message = it })
-                        4 -> AddonsScreen(m, app, onMessage = { message = it })
+                        LIBRARY_TAB -> LibraryTab(m, app)
+                        DATA_TAB -> DataScreen(m, app, onChanged = { revision++ }, onMessage = { message = it })
+                        ADDONS_TAB -> AddonsScreen(m, app, onMessage = { message = it })
                     }
                     }
                 } }

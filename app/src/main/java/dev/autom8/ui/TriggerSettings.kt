@@ -174,7 +174,7 @@ import dev.autom8.runtime.TriggerOptions
                         Text(if (str("gesture").isEmpty()) "None picked: any of your gestures runs it (event.gesture says which)." else "Runs when you draw “${str("gesture")}”.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     OutlinedButton(onClick = { recording = true }) { Icon(Icons.Outlined.Gesture, null); Spacer(Modifier.width(8.dp)); Text("Record a new gesture") }
                     if (recording) GestureRecorder(app, onDismiss = { recording = false }) { n -> recording = false; o["gesture"] = n; permTick++; dev.autom8.runtime.Gestures.sync(app) }
-                    Text("Draw it on the edge handle or the gesture pad (switch them on in Settings → Gestures).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Draw it on the edge handle, anywhere on the screen or on the gesture pad: choose where in the Gestures add-on (in the Library).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 "qr.scanned", "clipboard.changed" -> {
                     OutlinedTextField(str("contains"), { o["contains"] = it }, Modifier.fillMaxWidth(), label = { Text("Only when it contains (optional)") }, singleLine = true)

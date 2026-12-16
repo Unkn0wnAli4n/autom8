@@ -145,8 +145,7 @@ object SoundDetectors {
     }
 
     /**
-     * The sweep the phone plays for [Echo]: up from [from] to [to] Hz and back down, repeating every [period] samples
-     * (about 43 ms). The centre is nudged so every repeat ends where it began (no clicks).
+     * The sweep the phone plays for [Echo]: up from [from] to [to] Hz, repeating every [period] samples (about 43 ms).
      */
     class Sweep(rate: Int, from: Double, to: Double, val period: Int = 2048) {
         val from: Double; val to: Double
@@ -155,12 +154,17 @@ object SoundDetectors {
             val centre = ((from + to) / 2 * period / rate).roundToInt() * rate.toDouble() / period
             this.from = centre - band / 2; this.to = centre + band / 2
         }
-        /** One repeat of the sweep, -1..1. */
+        /**
+         * One repeat of the sweep, -1..1: rising from [from] to [to], faded in and out over ~1.3 ms at each end so the
+         * repeats join without a click. Rising only: a sweep that also comes back down smears every echo across all
+         * distances, which hides people behind their own echo.
+         */
         val wave: DoubleArray = run {
-            var phase = 0.0; val half = period / 2
+            var phase = 0.0; val edge = 64
             DoubleArray(period) { i ->
-                val f = if (i < half) this.from + (this.to - this.from) * i / half else this.to - (this.to - this.from) * (i - half) / half
-                val v = kotlin.math.sin(phase); phase += 2 * PI * f / rate; v
+                val f = this.from + (this.to - this.from) * i / period
+                val fade = when { i < edge -> 0.5 - 0.5 * cos(PI * i / edge); i >= period - edge -> 0.5 - 0.5 * cos(PI * (period - 1 - i) / edge); else -> 1.0 }
+                val v = kotlin.math.sin(phase) * fade; phase += 2 * PI * f / rate; v
             }
         }
     }
@@ -172,18 +176,60 @@ object SoundDetectors {
      * Up to three targets are reported with their distance and speed. Events: "enter" when something starts moving in
      * range, "leave" when nothing has for [endMs], "near" when the nearest comes within [near] metres.
      */
-    class Echo(val name: String, val rate: Int, val sweep: Sweep, val range: Double = 2.0, sensitivity: Double = 5.0, val near: Double = 0.0, val endMs: Double = 600.0) {
+    class Echo(val name: String, val rate: Int, val sweep: Sweep, val range: Double = 2.0, sensitivity: Double = 5.0, val near: Double = 0.0, val endMs: Double = 600.0,
+               val direction: Boolean = false, closest: Double = 0.15) {
         private val n = sweep.period
         private val tRe = DoubleArray(n); private val tIm = DoubleArray(n)
-        private val re = DoubleArray(n); private val im = DoubleArray(n)
-        private val bgRe = DoubleArray(n); private val bgIm = DoubleArray(n)
-        private val ring = FloatArray(n); private var filled = 0
-        private var frames = 0; private var direct = -1
-        private val factor = Math.pow(10.0, (22.0 - sensitivity.coerceIn(1.0, 10.0)) / 20.0)   // how far above the noise a target must be
-        private val nearest = (0.15 * 2 / 343.0 * rate).roundToInt()   // closer than this is the speaker's own sound
+        /** One microphone's recording, its echoes, and what it heard last time. */
+        private inner class Mic {
+            val re = DoubleArray(n); val im = DoubleArray(n); val bgRe = DoubleArray(n); val bgIm = DoubleArray(n)
+            val ring = FloatArray(n); val smooth = DoubleArray(n); var direct = -1
+            fun correlate() {
+                for (i in 0 until n) { re[i] = ring[i].toDouble(); im[i] = 0.0 }
+                SonarDsp.fft(re, im)
+                for (k in 0 until n) { val a = re[k]; val b = im[k]; re[k] = a * tRe[k] + b * tIm[k]; im[k] = b * tRe[k] - a * tIm[k] }   // X · conj(T)
+                for (k in 0 until n) im[k] = -im[k]; SonarDsp.fft(re, im); for (k in 0 until n) { re[k] /= n; im[k] = -im[k] / n }      // inverse
+            }
+            /**
+             * Evens out the recording's level and timing against the speaker's own sound, which never changes: phones adjust
+             * their microphone level by themselves, and every such nudge would otherwise look like movement near the phone.
+             */
+            fun steady() {
+                if (direct < 0) return
+                val a = re[direct]; val b = im[direct]; val m2 = a * a + b * b
+                if (m2 <= 1e-30) return
+                // Divided by the straight path: it comes out as exactly 1 every time, and everything else in proportion.
+                val cr = a / m2; val ci = -b / m2
+                for (k in 0 until n) { val x = re[k]; val y = im[k]; re[k] = x * cr - y * ci; im[k] = x * ci + y * cr }
+            }
+            fun strongest(): Int { var best = 0; var bp = -1.0; for (k in 0 until n) { val p = re[k] * re[k] + im[k] * im[k]; if (p > bp) { bp = p; best = k } }; return best }
+            /** What changed since last time, [r] samples after the straight path of [from], averaged over a few repeats. */
+            fun change(from: Int, r: Int): Double {
+                val k = ((from + r) % n + n) % n
+                val dr = re[k] - bgRe[k]; val di = im[k] - bgIm[k]
+                smooth[k] = smooth[k] * 0.5 + kotlin.math.sqrt(dr * dr + di * di) * 0.5
+                return smooth[k]
+            }
+            fun remember() { System.arraycopy(re, 0, bgRe, 0, n); System.arraycopy(im, 0, bgIm, 0, n) }
+        }
+        private val one = Mic(); private var two: Mic? = null
+        private var filled = 0
+        private var frames = 0; private var floor = -1.0
+        // With a second microphone: whether it really is a different one, and how far apart the two are along the phone.
+        private var separate = false; private var spacing = 0.15; private var farIsTwo = true
+        private val reach = (0.3 / 343.0 * rate).roundToInt() + 3   // the most an echo can arrive earlier or later at the other one
+        private val factor = Math.pow(10.0, (19.0 - sensitivity.coerceIn(1.0, 10.0)) / 20.0)   // how far above the noise a target must be
+        private val nearest = (closest.coerceIn(0.1, 3.0) * 2 / 343.0 * rate).roundToInt()   // closer than this is the speaker's own sound, or the hand holding the phone
         private val farthest = (range.coerceIn(0.3, 7.0) * 2 / 343.0 * rate).roundToInt().coerceAtMost(n / 2)
         private var targets: List<Map<String, Any?>> = emptyList()
+        private class Track(val d: Double, val speed: Double, val angle: Double?)
+        private var tracks: List<Track> = emptyList()   // each target's distance as measured, smoothed speed and angle
+        // A rising sweep hears anything coming closer as nearer than it is, by this many seconds times its speed (Doppler).
+        private val doppler = (sweep.from + sweep.to) / 2 * n / ((sweep.to - sweep.from) * rate)
         private var lastNear: Double? = null; private var quietMs = 0.0; private var present = false; private var warned = false
+        // What it hears, for drawing and for finding out why nothing shows: how clearly it hears its own sweep (dB above
+        // the rest of the recording), and how much changed at each distance (dB above the noise, one value per bin).
+        private var hearing: Double? = null; private var profile: List<Int> = emptyList(); private var peak: Double? = null; private var peakAt: Double? = null
         val frameMs = n * 1000.0 / rate
 
         init {
@@ -192,48 +238,110 @@ object SoundDetectors {
             // Only the sweep's own band counts: everything else in the recording (voices, the doppler tone) is ignored.
             for (k in 0 until n) {
                 val f = (if (k <= n / 2) k else n - k) * rate.toDouble() / n
-                if (f < sweep.from - 150 || f > sweep.to + 150) { tRe[k] = 0.0; tIm[k] = 0.0 }
+                // Positive frequencies only: the result is then a smooth envelope around each echo rather than a wave
+                // wiggling at 18 kHz, so its peak can be timed to a fraction of a sample.
+                if (k > n / 2 || f < sweep.from - 150 || f > sweep.to + 150) { tRe[k] = 0.0; tIm[k] = 0.0 }
+                // Tapered across the band (Hann): an echo then leaves far fainter copies of itself at nearby distances.
+                else { val w = 0.5 - 0.5 * kotlin.math.cos(2 * PI * (f - (sweep.from - 150)) / (sweep.to - sweep.from + 300)); tRe[k] *= w; tIm[k] *= w }
             }
         }
 
-        fun feed(samples: FloatArray, count: Int): List<Map<String, Any?>> {
+        /** One microphone's recording. */
+        fun feed(samples: FloatArray, count: Int): List<Map<String, Any?>> = feed(samples, null, count)
+
+        /** Two microphones recorded together ([second] null: just the one). Only with [direction] is the second used. */
+        fun feed(first: FloatArray, second: FloatArray?, count: Int): List<Map<String, Any?>> {
+            val other = if (direction && second != null) (two ?: Mic().also { two = it }) else null
             val out = ArrayList<Map<String, Any?>>(0)
-            for (i in 0 until count) { ring[filled++] = samples[i]; if (filled == n) { filled = 0; frame()?.let(out::addAll) } }
+            for (i in 0 until count) {
+                one.ring[filled] = first[i]; other?.ring?.set(filled, second!![i]); filled++
+                if (filled == n) { filled = 0; frame(other)?.let(out::addAll) }
+            }
             return out
         }
 
-        private fun frame(): List<Map<String, Any?>>? {
+        private fun frame(other: Mic?): List<Map<String, Any?>>? {
             frames++
-            for (i in 0 until n) { re[i] = ring[i].toDouble(); im[i] = 0.0 }
-            SonarDsp.fft(re, im)
-            for (k in 0 until n) { val a = re[k]; val b = im[k]; re[k] = a * tRe[k] + b * tIm[k]; im[k] = b * tRe[k] - a * tIm[k] }   // X · conj(T)
-            for (k in 0 until n) im[k] = -im[k]; SonarDsp.fft(re, im); for (k in 0 until n) { re[k] /= n; im[k] = -im[k] / n }      // inverse
+            one.correlate(); other?.correlate()
             // The straight path: the strongest echo, found while learning and checked now and then.
-            if (frames <= 20 || frames % 50 == 0) { var best = 0; var bp = -1.0; for (k in 0 until n) { val p = re[k] * re[k] + im[k] * im[k]; if (p > bp) { bp = p; best = k } }; if (frames <= 20 || direct < 0) direct = best }
+            if (frames <= 20 || frames % 50 == 0 || one.direct < 0) {
+                one.direct = one.strongest()
+                other?.let { it.direct = it.strongest() }
+            }
+            one.steady(); other?.steady()
+            if (frames % 12 == 0) {
+                val pw = DoubleArray(n) { one.re[it] * one.re[it] + one.im[it] * one.im[it] }; val d = pw[one.direct]; pw.sort()
+                hearing = r1(10 * log10(d.coerceAtLeast(1e-30) / pw[n / 2].coerceAtLeast(1e-30)))
+                if (other != null) {
+                    // A phone can hand over one microphone twice: then nothing differs, and there is no direction to find.
+                    var dd = 0.0; var all = 0.0
+                    for (k in 0 until n) { val a = one.re[k] - other.re[k]; val b = one.im[k] - other.im[k]; dd += a * a + b * b; all += one.re[k] * one.re[k] + one.im[k] * one.im[k] }
+                    separate = dd > all * 1e-3
+                    // The sweep reaches the microphone further from the speaker later: that one is the far end of the phone, and
+                    // the difference is about how far apart they are.
+                    var lag = other.direct - one.direct; if (lag > n / 2) lag -= n; if (lag < -n / 2) lag += n
+                    farIsTwo = lag >= 0
+                    val apart = kotlin.math.abs(lag) * 343.0 / rate
+                    spacing = if (apart in 0.06..0.3) apart else 0.15
+                }
+            }
             val learning = frames <= 24   // about a second to learn the room
             val diff = DoubleArray(farthest + 1)
-            for (r in 0..farthest) {
-                val k = (direct + r) % n
-                val dr = re[k] - bgRe[k]; val di = im[k] - bgIm[k]
-                diff[r] = kotlin.math.sqrt(dr * dr + di * di)
-            }
-            // What is still becomes part of the room (slowly, so a person standing still fades out after a second or two).
-            val a = when { frames == 24 -> 1.0; learning -> 0.3; else -> 0.15 }
-            for (k in 0 until n) { bgRe[k] += (re[k] - bgRe[k]) * a; bgIm[k] += (im[k] - bgIm[k]) * a }
+            // Averaged over a few repeats: noise comes and goes, a person stays about where they were.
+            for (r in 0..farthest) diff[r] = one.change(one.direct, r)
+            // The other microphone, timed from the same moment (the first one's straight path), so their echoes compare.
+            val diff2 = if (other != null && separate) DoubleArray(farthest + 2 * reach + 1) { other.change(one.direct, it - reach) } else null
+            // Each repeat is compared with the one before: what stays still cancels out, and a moving echo leaves no trace
+            // behind (a slowly learnt room keeps a faint copy of where someone just was, which looks like a second person).
+            one.remember(); other?.remember()
             if (learning) return null
+            // The noise is learnt from the room over time: falling at once, rising only over many seconds. Measured from this
+            // frame alone, a person (an echo spread over half a metre by body, arms and walls) would raise it and hide.
             val sorted = diff.copyOfRange(nearest, farthest + 1).sorted()
-            val noise = sorted[sorted.size / 2].coerceAtLeast(1e-12)
+            val median = sorted[sorted.size / 2].coerceAtLeast(1e-12)
+            floor = when { floor < 0 -> median; median < floor -> floor + (median - floor) * 0.05; else -> floor + (median - floor) * 0.004 }
+            val noise = floor
+            val bins = IntArray(PROFILE); var top = 0.0; var topAt = 0
+            for (r in nearest..farthest) {
+                val db = 20 * log10(diff[r] / noise); val b = (r.toDouble() / farthest * (PROFILE - 1)).roundToInt()
+                bins[b] = maxOf(bins[b], db.roundToInt().coerceIn(0, 60)); if (db > top) { top = db; topAt = r }
+            }
+            profile = bins.toList(); peak = r1(top); peakAt = (topAt / rate.toDouble() * 343.0 / 2 * 100).roundToInt() / 100.0
             val found = ArrayList<Pair<Int, Double>>()
-            for (r in nearest + 1 until farthest) if (diff[r] > noise * factor && diff[r] >= diff[r - 1] && diff[r] >= diff[r + 1]) found += r to diff[r]
+            // Above the noise, and not just the shadow of a much stronger echo close by (within half a metre and 14 dB
+            // weaker): only close by, so a hand moving next to the phone can't hide someone across the room.
+            val bar = noise * factor
+            for (r in nearest + 1 until farthest) if (diff[r] > bar && diff[r] >= diff[r - 1] && diff[r] >= diff[r + 1]) found += r to diff[r]
+            val shade = (0.5 * 2 / 343.0 * rate).roundToInt()
+            found.retainAll { (r, v) -> found.none { (q, w) -> w * 0.2 > v && kotlin.math.abs(q - r) <= shade } }
             // Peaks closer together than ~15 cm are one thing.
             val apart = (0.15 * 2 / 343.0 * rate).roundToInt()
             val picked = ArrayList<Pair<Int, Double>>()
             for (f in found.sortedByDescending { it.second }) if (picked.none { kotlin.math.abs(it.first - f.first) < apart }) { picked += f; if (picked.size == 3) break }
-            val now = picked.sortedBy { it.first }.map { (r, v) ->
+            val measured = picked.sortedBy { it.first }.map { (r, v) ->
                 val d = r / rate.toDouble() * 343.0 / 2
-                val before = targets.minByOrNull { kotlin.math.abs((it["distance"] as Double) - d) }?.takeIf { kotlin.math.abs((it["distance"] as Double) - d) < 0.3 }
-                val speed = before?.let { ((it["distance"] as Double) - d) * 1000 / frameMs } ?: 0.0   // positive: coming closer
-                mapOf("distance" to (d * 100).roundToInt() / 100.0, "strength" to r1(20 * log10(v / noise)), "speed" to (speed * 100).roundToInt() / 100.0)
+                val before = tracks.minByOrNull { kotlin.math.abs(it.d - d) }?.takeIf { kotlin.math.abs(it.d - d) < 0.3 }
+                // Positive: coming closer. Smoothed, since one frame moves a few millimetres.
+                val speed = before?.let { (it.speed + ((it.d - d) * 1000 / frameMs - it.speed) * 0.25).coerceIn(-3.0, 3.0) } ?: 0.0
+                // Which way: the same echo arrives a little earlier at the microphone nearer to it. 0° is straight out past the
+                // far end of the phone (away from the speaker), 90° out to the side, 180° past the speaker's end.
+                val angle = diff2?.let { a2 ->
+                    val at = peakNear(a2, r + reach, reach) ?: return@let null
+                    if (kotlin.math.abs(at - (r + reach)) >= reach - 1.5) return@let null   // its best match is at the edge: not this echo
+                    if (a2[at.toInt().coerceIn(0, a2.size - 1)] < v * 0.25) return@let null   // not clearly heard there too
+                    val shift = (at - reach) - refine(diff, r)   // samples later at the second microphone
+                    val raw = (if (farIsTwo) -shift else shift) * 343.0 / rate / spacing
+                    if (kotlin.math.abs(raw) > 1.2) return@let null   // further apart than the microphones are: a mismatch
+                    val cos = raw.coerceIn(-1.0, 1.0)
+                    val deg = Math.toDegrees(kotlin.math.acos(cos))
+                    before?.angle?.let { it + (deg - it) * 0.3 } ?: deg
+                }
+                Track(d, speed, angle) to v
+            }
+            tracks = measured.map { it.first }
+            val now = measured.map { (t, v) ->
+                mapOf("distance" to ((t.d + doppler * t.speed).coerceAtLeast(0.0) * 100).roundToInt() / 100.0, "strength" to r1(20 * log10(v / noise)),
+                    "speed" to (t.speed * 100).roundToInt() / 100.0, "angle" to t.angle?.roundToInt())
             }
             targets = now
             val out = ArrayList<Map<String, Any?>>(0)
@@ -250,7 +358,21 @@ object SoundDetectors {
             return out
         }
 
-        fun now() = mapOf("targets" to targets, "nearest" to lastNear, "range" to range)
+        fun now() = mapOf("targets" to targets, "nearest" to lastNear, "range" to range, "hearing" to hearing, "profile" to profile, "peak" to peak, "peak_at" to peakAt,
+            "needs" to r1(20 * log10(factor)), "directions" to (direction && two != null && separate), "spacing" to if (two != null && separate) r1(spacing * 100) / 100 else null)
+
+        /** The highest point within [reach] of [at], to a fraction of a sample. */
+        private fun peakNear(a: DoubleArray, at: Int, reach: Int): Double? {
+            var best = -1; for (i in (at - reach).coerceAtLeast(1)..(at + reach).coerceAtMost(a.size - 2)) if (best < 0 || a[i] > a[best]) best = i
+            return if (best < 0) null else refine(a, best)
+        }
+        private fun refine(a: DoubleArray, i: Int): Double {
+            if (i <= 0 || i >= a.size - 1) return i.toDouble()
+            val l = a[i - 1]; val c = a[i]; val r = a[i + 1]; val den = l - 2 * c + r
+            return if (den == 0.0) i.toDouble() else i + (0.5 * (l - r) / den).coerceIn(-0.5, 0.5)
+        }
+
+        companion object { const val PROFILE = 40 }
     }
 
     /** Sonar's Doppler detector, given the long frames it needs. */

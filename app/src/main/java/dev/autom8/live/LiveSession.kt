@@ -382,6 +382,15 @@ class LiveSession(private val context: Context, private val listener: AssistantE
         val mine = heard.count { it in exact || near(it) }
         return mine >= heard.size * 0.5
     }
+    /**
+     * Whether words heard over its reply are someone cutting in: a short "stop", "wait", "no"…, or at least three words
+     * that aren't its own. Fewer words could still be its echo arriving ahead of the text of what it is saying.
+     */
+    private fun interrupts(text: String): Boolean {
+        val w = text.lowercase().replace(Regex("[^\\p{L}0-9' ]"), " ").split(' ').filter { it.isNotBlank() }
+        if (w.isNotEmpty() && w.size <= 3 && w.any { it in STOP_WORDS }) return true
+        return w.size >= 3 && !isEcho(text)
+    }
     @Volatile private var heardNearSpeech = false       // this utterance began while it was speaking, or just after
 
     private fun startPhoneMic() {
@@ -395,7 +404,7 @@ class LiveSession(private val context: Context, private val listener: AssistantE
                 if (over) duck(true) else set(FaceState.Hearing)
                 recognizing = true
                 speech.begin(pre,
-                    onPartial = { t -> if (barge && !isEcho(t)) { barge = false; stopPlayback(); duck(false); set(FaceState.Hearing) }
+                    onPartial = { t -> if (barge && interrupts(t)) { barge = false; stopPlayback(); duck(false); set(FaceState.Hearing) }
                         if (!barge) listener.onUserText(t, false) },
                     onDone = { text, failed -> recognizing = false; heardPhone(text, failed) })
             },
@@ -405,8 +414,13 @@ class LiveSession(private val context: Context, private val listener: AssistantE
             onError = { listener.onError(it) }, reference = { playbackLevel() }).also { it.start() }
     }
 
-    private fun heardPhone(text: String?, failed: Boolean) {
+    private fun heardPhone(text: String?, failed: Boolean, rechecked: Boolean = false) {
         val wasBarge = barge; barge = false
+        // Heard while it was talking (or just after) and not matching its words yet: the text of what it said can lag
+        // behind its voice, so look again shortly before taking it as the user's.
+        if (!rechecked && text != null && (wasBarge || heardNearSpeech) && !isEcho(text) && !interruptsShort(text)) {
+            mainHandler.postDelayed({ barge = wasBarge; heardPhone(text, failed, true) }, 800); return
+        }
         val own = text != null && (wasBarge || heardNearSpeech) && isEcho(text)
         if (own) Log.i(TAG, "ignored its own voice: “${text?.take(80)}”")
         when {
@@ -431,6 +445,7 @@ class LiveSession(private val context: Context, private val listener: AssistantE
         }
     }
 
+    private fun interruptsShort(text: String) = text.lowercase().replace(Regex("[^\\p{L}0-9' ]"), " ").split(' ').filter { it.isNotBlank() }.let { w -> w.isNotEmpty() && w.size <= 3 && w.any { it in STOP_WORDS } }
     private val join = StringBuilder()
     private val joinTask = Runnable { sendHeard() }
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -539,5 +554,8 @@ class LiveSession(private val context: Context, private val listener: AssistantE
         state = FaceState.Closed; listener.onState(FaceState.Closed)
     }
 
-    companion object { const val TAG = "Autom8Live" }
+    companion object {
+        const val TAG = "Autom8Live"
+        private val STOP_WORDS = setOf("stop", "wait", "no", "pause", "hold", "enough", "cancel", "quiet", "shush", "shut")
+    }
 }

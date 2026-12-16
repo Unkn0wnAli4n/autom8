@@ -21,7 +21,7 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Drawn gestures as triggers. You record a shape once (Settings → Gestures); drawing it again runs every automation
+ * Drawn gestures as triggers. You record a shape once (the Gestures add-on, or the trigger itself); drawing it again runs every automation
  * whose trigger is "Gesture drawn" with that gesture.
  *
  * Where you can draw:
@@ -284,7 +284,7 @@ class GestureActivity : Activity() {
         val hint = Gestures.names(this).isEmpty()
         val v = object : View(this) {
             private val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44FFFFFF; textSize = 14 * resources.displayMetrics.scaledDensity; textAlign = Paint.Align.CENTER }
-            override fun onDraw(c: Canvas) { if (hint) c.drawText("No gestures saved yet (Autom8 → Settings → Gestures)", width / 2f, height * 0.5f, small) }
+            override fun onDraw(c: Canvas) { if (hint) c.drawText("No gestures saved yet (record one with the Gestures add-on)", width / 2f, height * 0.5f, small) }
             @Suppress("ClickableViewAccessibility")
             override fun onTouchEvent(e: MotionEvent): Boolean {
                 main.removeCallbacks(idle)

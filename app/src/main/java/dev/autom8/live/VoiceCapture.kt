@@ -120,11 +120,11 @@ class VoiceCapture(
                     // that voice makes (much less than before, so you can talk over it at a normal volume).
                     val threshold = when {
                         !assistantTalking -> maxOf(floor * 3, 0.008)
-                        learned >= 25 && ref > 0.0 -> maxOf(floor * 3, gain * ref * 2.0 + floor * 2, 0.007)
+                        learned >= 25 && ref > 0.0 -> maxOf(floor * 3, gain * ref * 2.6 + floor * 2, 0.007)
                         else -> maxOf(floor * 4, echo * 2.2, 0.015)
                     }
                     loud = if (rms > threshold) loud + 1 else maxOf(0, loud - 1)
-                    if (loud >= if (assistantTalking) 7 else 4) {     // 140 ms over the echo / 80 ms in quiet
+                    if (loud >= if (assistantTalking) 9 else 4) {     // 180 ms over the echo / 80 ms in quiet
                         talking = true; quiet = 0; loud = 0; frames = 0; voice = rms
                         android.util.Log.i(TAG, "speech start (over assistant: $assistantTalking)")
                         onStart(preRoll.toList(), assistantTalking); preRoll.clear()

@@ -51,10 +51,12 @@ class MainActivity : ComponentActivity() {
             val scope = rememberCoroutineScope(); val list = rememberScalingLazyListState()
             var automations by remember { mutableStateOf(Link.automations(app)) }
             var buttons by remember { mutableStateOf(Link.buttons(app)) }
+            // An assistant add-on on the phone that can talk from here (its name), or "" when there's none.
+            var talkTo by remember { mutableStateOf(Link.config(app).optString("live")) }
             var running by remember { mutableStateOf<String?>(null) }
             var result by remember { mutableStateOf<String?>(null) }
             var reachable by remember { mutableStateOf<Boolean?>(null) }
-            DisposableEffect(Unit) { val l = Link.watchChanges(app) { automations = Link.automations(app); buttons = Link.buttons(app) }; onDispose { Link.unwatch(app, l) } }
+            DisposableEffect(Unit) { val l = Link.watchChanges(app) { automations = Link.automations(app); buttons = Link.buttons(app); talkTo = Link.config(app).optString("live") }; onDispose { Link.unwatch(app, l) } }
             LaunchedEffect(Unit) { reachable = withContext(Dispatchers.IO) { Link.phone(app) != null } }
             // Heart rate, steps and notifications need the wearer's say-so; asked once, when the phone wants them.
             val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { SensorService.sync(app); PassiveService.sync(app) }
@@ -94,6 +96,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 ScalingLazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
                     item { Text("Autom8", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF9FB8FF)) }
+                    if (talkTo.isNotBlank()) item { Chip(onClick = { TalkActivity.open(app) }, modifier = Modifier.fillMaxWidth(), colors = ChipDefaults.gradientBackgroundChipColors(startBackgroundColor = Color(0xFF3B2A6E), endBackgroundColor = Color(0xFF2B4A8C)),
+                        label = { Text("Talk to $talkTo", Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) }) }
                     val note = result ?: when { running != null -> "Working…"; reachable == false -> "The phone isn't reachable"; else -> null }
                     if (note != null) item { Text(note, Modifier.fillMaxWidth().padding(horizontal = 14.dp), textAlign = TextAlign.Center, fontSize = 13.sp, lineHeight = 16.sp, color = Color.White, maxLines = 6, overflow = TextOverflow.Ellipsis) }
                     items(buttons.size) { i -> val b = buttons[i]

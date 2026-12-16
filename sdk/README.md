@@ -96,6 +96,10 @@ function M.start()
   M.update()
 end
 
+--- Runs when the add-on is switched off (level 10): put back anything it changed.
+function M.stop()
+end
+
 --- Draws the ring, or recolours it if it is already up.
 function M.update()
   ...
@@ -299,7 +303,7 @@ function M.talk()
          parameters = {seconds = {type = "integer", description = "How long"}, label = "What it is for"},
          required = {"seconds"}},
       },
-      tool = "tool",      -- your function that does a tool: called with {name, args}, returns text for the model
+      tool = "tool",      -- your function that does a tool: called with {name, args, via}, returns text for the model
       turn = "turn",      -- your function told each finished exchange: {user, assistant}; optional
       idle = 60,          -- close after this many quiet seconds; 0 = never
       face = true,        -- let it show feelings on its face
@@ -320,6 +324,19 @@ The tool function runs with your add-on's access, like any of its functions. The
 API key under Settings → AI models, and to allow the microphone; without them the panel says so. Themes: `aurora`,
 `ocean`, `sunset`, `forest`, `neon`, `red`, `rose`, `mono`. While it is small, the bubble is the face.
 
+Other things `live` can say: `start = "panel"` opens the full panel instead of the bubble, `style = "plain"` draws it
+in the app's plain style instead of dark glass, `say` is said to it when it starts, and `awake = false` lets the screen
+sleep (otherwise the screen stays on while it is showing).
+
+`via` in the tool call says where the conversation is: `"live"` (the floating window on the phone) or `"watch"`. Use it to ask for a yes in the right place, for example with `watch.ask` only when the conversation isn't on the watch already.
+
+**On the watch.** With the Autom8 watch app, the same conversation can be held on the person's watch, with its
+microphone, speaker and the face. The watch talks to the page that has `"opens_on": ["watch"]`, or else to the one
+that opens on `assist`. Its page function is called with `{on = "watch"}`, so it can change what it returns there. The
+tools still run on the phone, through your `tool` function, and `turn` hears each exchange as it does on the phone.
+`watch = false` in `live` keeps the page off the watch. `watchInstructions` replaces the line Autom8 adds to the
+instructions on the watch (that it's a small screen on their wrist, so answers should be short).
+
 ### Elements
 
 | Kind | Fields | Drawn as |
@@ -330,13 +347,14 @@ API key under Settings → AI models, and to allow the microphone; without them 
 | `button` | `label`, `icon`, `style` (`plain`, `danger`; leave out for the main one), `action` | A button. |
 | `switch` | `label`, `value` (true/false), `action` | A switch. The action's function gets `{value = true/false}`. |
 | `chat` | `messages = {{from = "me" or "them", text}, …}` | A conversation in bubbles; the page stays at the newest. |
+| `card` | `title`, `text`, `detail`, `icon`, `tone` (`ask`, `warning`, `done`, `info`), `buttons = {{label, style, icon, action}, …}` (up to 3; `style` `plain` or `danger`) | A tinted card that asks or tells something, with its buttons along the bottom. For confirmations: "Send this text?" with Cancel and Do it. Add-on level 10. |
 | `divider`, `space` | | A line; a gap. |
-| `html` | `html`, `script`, `height` (dp, default 320), `channel`, `handler` | Your own drawing inside the page, made like an overlay (`html` and `script`, with `autom8.on` and `autom8.send`). It keeps running while the page refreshes, as long as `html` and `script` stay the same. What is sent on `channel` (`live.send`, or a listener's `feed`) reaches its `autom8.on`; with `handler`, what it sends calls that function of yours and the reply comes back to `autom8.on`. |
+| `html` | `html`, `script`, `height` (dp, default 320), `channel`, `handler`, `grab` | Your own drawing inside the page, made like an overlay (`html` and `script`, with `autom8.on` and `autom8.send`). It keeps running while the page refreshes, as long as `html` and `script` stay the same. What is sent on `channel` (`live.send`, or a listener's `feed`) reaches its `autom8.on`; with `handler`, what it sends calls that function of yours and the reply comes back to `autom8.on`. `autom8.dark` says whether the app is in its dark look (the page's colour scheme already follows it). `grab = true` keeps a finger that lands on it with it, so the page doesn't scroll while you draw (level 10). |
 
 `icon` is one of: `payments`, `chart`, `bolt`, `star`, `time`, `check`, `warning`, `heart`, `message`, `sparkle`,
 `mic`, `delete`, `settings`, `person`, `note`, `play`, `add`, `info`, `memory`, `open`, `watch`, `vibration`, `camera`,
 `home`, `notifications`, `phone`, `music`, `place`, `calendar`, `mail`, `battery`, `light`, `sleep`, `pulse`, `calm`,
-`assistant`, `layers`, `lock`, `wifi`, `car`, `code`, `search`, `weather`, `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`. A name this version does not know is drawn as the
+`assistant`, `layers`, `lock`, `wifi`, `car`, `code`, `search`, `weather`, `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`, `gesture`, `draw`. A name this version does not know is drawn as the
 plain add-on icon.
 
 ### Actions
@@ -563,10 +581,10 @@ kind), `kind`, and the detector's own fields. Several add-ons can listen at once
 |---|---|---|
 | `doppler` | Movement near the phone, in the echo of one of the tones (`hz`, default the first tone). `sensitivity` 1-10. | `gesture` (`"wave"`, `"toward"`, `"away"`), `passes` (2 for one wave, 3 or more back and forth), `speed` (m/s), `strength` (dB), `seconds` |
 | `band` | Sound between `from` and `to` Hz getting loud: `above` dB over the room's normal (default 12, learnt as it goes) or a fixed `level` in dB below full scale for sounds that last. `min_ms`, `max_ms`, `end_ms` (quiet needed to end it, default 120), `starts = true` | `phase` (`"end"`, and `"start"` with `starts`), `ms`, `level`, `above` |
-| `echo` | The distance to things moving near the phone, from the echo of a `sweep` (needs `sweep = {from = 17000, to = 19500, volume}` on the listener). `range` in metres (default 2), `sensitivity` 1-10, `near` (metres), `end_ms`. Something that stops moving fades out after a second or two. It can tell how far, not which side. | `phase` (`"enter"` when something starts moving in range, `"near"` when the nearest comes within `near`, `"leave"`), `distance`. Its reading (state and feed) has `targets = {{distance, speed, strength}, …}` (speed positive coming closer) and `nearest` |
+| `echo` | The distance to things moving near the phone, from the echo of a `sweep` (needs `sweep = {from = 17000, to = 19500, volume}` on the listener). `range` in metres (default 2), `sensitivity` 1-10, `near` (metres), `end_ms`, `closest` (metres, default 0.15: anything nearer is ignored, such as the hand holding the phone), and `direction = true` to listen with two microphones and also tell which way each thing is. Only what moves shows; it can tell how far, not which side. | `phase` (`"enter"` when something starts moving in range, `"near"` when the nearest comes within `near`, `"leave"`), `distance`. Its reading (state and feed) has `targets = {{distance, speed, strength}, …}` (speed positive coming closer; with `direction`, also `angle`: 0° straight out past the top of the phone, 90° out to its side, 180° past its bottom, on either side), `nearest`, and for drawing or checking: `hearing` (dB its own sweep stands above the rest of the recording; under about 15 it can hardly hear itself), `profile` (40 values, dB of movement from the phone out to `range`), `peak`, `peak_at`, `needs` (dB a target must reach), `directions` (whether the phone gave two separate microphones) and `spacing` (metres between them) |
 | `tone` | Pure tones between `from` and `to` Hz (beeps, whistles, chirps): `prominence` dB above the sound around them (default 15), lasting `min_ms` (default 40). `sequence = true` collects tones until `gap_ms` (default 200) passes without one. | `hz`, `ms`, `level`; with `sequence`, `notes = {{hz, ms}, …}` and `count` |
 
-A `sweep` is played alongside any tones: up from `from` to `to` Hz and back every 43 ms, which is what `echo` times.
+A `sweep` is played alongside any tones: rising from `from` to `to` Hz every 43 ms, which is what `echo` times.
 One sweep plays at a time; keep it apart from any `doppler` tone (say a sweep of 17000-19500 and a tone of 20000).
 
 Tones are up to 4, 20-23000 Hz, each `{hz, volume}` (or just the number), at the media volume or with `stream = "alarm"`
@@ -662,6 +680,8 @@ level 5.
 | 6 | 0.10.4 | `watch.play`: buzz and sound anything on the watch from a score (see [Buzzes and sounds on the watch](#buzzes-and-sounds-on-the-watch)). `watch.tapTime` takes scores too, and sound files as `{clip = assets.Name}`. |
 | 7 | 0.10.6 | Sound: `sound.listen` (doppler, band and tone detectors), `sound.pause`, `sound.resume`, `sound.stop`, `sound.state`, `sound.play`, `sound.stopPlaying` and the `sound.heard` trigger (see [Sound](#sound-listening-and-playing)). The Microphone access. Page icon `sensors`. |
 | 8 | 0.10.7 | `echo` detector and `sweep` (distance to moving things), `feed` on `sound.listen`, `live.send`, and the `html` page element. |
+| 9 | 0.10.8 | Live pages on the watch (`opens_on` `watch`, `live.watch`, `live.watchInstructions`), `live.awake`. `direction` and `closest` on the `echo` detector (an `angle` for each target, from two microphones), and its `hearing`, `profile`, `peak`, `needs` readings. Echoes are measured more reliably. |
+| 10 | 0.10.8 | The `card` element; `via` in live tool calls. `automations.get` and `automations.compose` (write a new automation with AI, or change one as asked), with the Create and change automations access (`automations`). A `stop` function that runs when the add-on is switched off. Functions starting with `_` can be called by its own pages but aren't offered to automations. `grab` on `html`. `gestures.list`, `save`, `delete`, `config` and `configure` (changing them needs the `gestures` access). |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

@@ -9,12 +9,14 @@ android {
     namespace = "dev.autom8"
     compileSdk = 37
     ndkVersion = "29.0.14206865"
+    // The assistant's face and voice helpers, drawn by both the phone app and the watch app.
+    sourceSets["main"].kotlin.srcDir("../shared/src")
     defaultConfig {
         applicationId = "dev.autom8"
         minSdk = 26
         targetSdk = 37
-        versionCode = 24
-        versionName = "0.10.7"
+        versionCode = 25
+        versionName = "0.10.8"
         buildConfigField("String","LITERT_VERSION","\"2.3.2\"")
         // Where the app looks for newer versions of itself: a GitHub "owner/name" with releases (autom8.updateRepo in gradle.properties). Empty: it never looks.
         buildConfigField("String","UPDATE_REPO","\"${(project.findProperty("autom8.updateRepo") as String?).orEmpty()}\"")
