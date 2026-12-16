@@ -143,8 +143,14 @@ import kotlinx.coroutines.launch
     val look = remember(a.id, lookVersion) { AutomationLooks.of(app, a.id) }
     val info = triggerInfo(a.trigger)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val actions = listOf(
+    var testing by remember { mutableStateOf(false) }
+    var trying by remember { mutableStateOf(false) }
+    var tested by remember { mutableStateOf<Long?>(null) }
+    val isModuleRow = dev.autom8.runtime.Modules.isModule(a)
+    val actions = listOfNotNull(
         MenuAction("Run now", Icons.Outlined.PlayArrow) { Scheduler.enqueue(app, a); onMessage("Running ${a.name}") },
+        if (isModuleRow) null else MenuAction("Test", Icons.Outlined.Science) { testing = true },
+        if (isModuleRow) null else MenuAction("Try without doing anything", Icons.Outlined.Visibility) { trying = true },
         MenuAction("Edit", Icons.Outlined.Edit, onClick = onOpen),
         MenuAction(if (a.enabled) "Turn off" else "Turn on", if (a.enabled) Icons.Outlined.ToggleOff else Icons.Outlined.ToggleOn) { val next = a.copy(enabled = !a.enabled && !Setup.offer(app, a)); app.db.save(next); Scheduler.configure(app, next); if (a.enabled) Scheduler.cancel(app, a.id); onChanged() },
         MenuAction("Icon & colour…", Icons.Outlined.Palette) { styling = true },
@@ -157,6 +163,9 @@ import kotlinx.coroutines.launch
         MenuAction("Delete automation", Icons.Outlined.Delete, destructive = true, onClick = onDelete),
     )
     if (styling) LookDialog(app, a, onDismiss = { styling = false }) { styling = false; lookVersion++; onChanged() }
+    if (testing) TestEventSheet(app, a.id, a.trigger, onDismiss = { testing = false }) { payload -> testing = false; tested = System.currentTimeMillis(); Scheduler.test(app, a, null, a.trigger, payload) }
+    tested?.let { since -> RunSheet(app, a.id, since, "test", "sample event", onDismiss = { tested = null; onChanged() }, onHistory = { tested = null; onChanged() }) }
+    if (trying) TrySheet(app, a.name, onDismiss = { trying = false }) { listOf(dev.autom8.runtime.TryMode.run(app, a, a.trigger, samplePayload(app, a.id, a.trigger))) }
     val isModule = dev.autom8.runtime.Modules.isModule(a)
     val tint = if (a.enabled) look.color ?: Accent.Trigger else MaterialTheme.colorScheme.onSurfaceVariant
     val icon = look.icon?.let { AutomationLooks.Icons[it] } ?: info.icon
@@ -207,7 +216,7 @@ import kotlinx.coroutines.launch
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(a.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (dev.autom8.runtime.Modules.isModule(a)) Text("Module · require(\"${a.name}\")", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-                    else Text(if (a.trigger == "manual") "Runs when you tap Run" else (dev.autom8.runtime.TriggerOptions.summary(a.trigger, dev.autom8.runtime.TriggerOptions.get(app, a.id))?.takeIf { a.trigger in setOf("interval", "time.daily") } ?: "When ${info.label.replaceFirstChar { it.lowercase() }}") + dev.autom8.runtime.TriggerSlots.extras(app, a.id).size.let { if (it > 0) " · +$it more" else "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    else Text(if (a.trigger == "manual") "Runs when you tap Run" else (dev.autom8.runtime.TriggerOptions.summaryFor(app, a.trigger, a.id)?.takeIf { a.trigger in setOf("interval", "time.daily", "automation.finished") } ?: "When ${info.label.replaceFirstChar { it.lowercase() }}") + dev.autom8.runtime.TriggerSlots.extras(app, a.id).size.let { if (it > 0) " · +$it more" else "" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
                 if (!dev.autom8.runtime.Modules.isModule(a)) Switch(a.enabled, { v ->
                     val next = a.copy(enabled = v && !Setup.offer(app, a)); app.db.save(next); Scheduler.configure(app, next); if (!v) Scheduler.cancel(app, a.id); onChanged()

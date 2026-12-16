@@ -195,6 +195,9 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "media.art"->PhoneFeatures.art(context,(args["size"] as? Number)?.toInt() ?: 160)
         "apps.icon"->PhoneFeatures.appIcon(context,(args["package"] ?: args["app"] ?: error("Give the app's package")).toString(),(args["size"] as? Number)?.toInt() ?: 96)
         "alarms.set","alarms.timer"->PhoneFeatures.alarm(context,args)
+        "health.today"->{dev.autom8.health.PhoneHealth.tick(context);healthMap(dev.autom8.health.Health.today(context))}
+        "health.week"->{dev.autom8.health.PhoneHealth.tick(context);dev.autom8.health.Health.week(context,((args["days"] as? Number)?.toInt() ?: 7).coerceIn(1,90)).map {healthMap(it)}}
+        "health.summary"->{dev.autom8.health.PhoneHealth.tick(context);dev.autom8.health.Health.summary(context,args["period"]?.toString() ?: "today")}
         "calendar.events"->{
             val from=time(args["from"]) ?: System.currentTimeMillis()
             val to=time(args["to"]) ?: (from+((args["days"] as? Number)?.toDouble() ?: 7.0).times(86_400_000).toLong())
@@ -372,3 +375,6 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
     private fun Double?.orZero()=this ?: 0.0
 }
 
+private fun healthMap(d: dev.autom8.health.Health.Day): Map<String, Any?> = mapOf("date" to d.date,"steps" to d.steps,"calories" to d.calories,"distanceKm" to d.distanceKm,"floors" to d.floors,"resting" to d.resting,
+    "hrMin" to d.hrMin,"hrMax" to d.hrMax,"hrAvg" to d.hrAvg,"hrLast" to d.hrLast,"sleepMinutes" to d.sleepMinutes,"workoutMinutes" to d.workoutMinutes,"hourly" to d.hourly,"sleepStages" to d.stages,
+    "bloodOxygen" to d.spo2,"bloodOxygenLowest" to d.spo2Min,"stress" to d.stress)+d.more

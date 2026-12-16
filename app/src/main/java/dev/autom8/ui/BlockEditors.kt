@@ -53,6 +53,7 @@ internal fun eventFields(trigger: String): List<Pair<String, String>> = when (tr
     "app.foreground" -> listOf("event.app" to "App opened", "event.package" to "Package name")
     "voice.command" -> listOf("event.text" to "What was said", "event.source" to "Where it came from")
     "data.changed" -> listOf("event.key" to "Which value changed", "event.origin" to "Automation that changed it")
+    "automation.finished" -> listOf("event.name" to "The automation that finished", "event.id" to "Its id", "event.succeeded" to "Whether it worked", "event.result" to "What it returned (text)", "event.error" to "What went wrong (if it failed)")
     else -> emptyList()
 } + listOf("event.time" to "When it happened (ms)")
 
@@ -591,5 +592,5 @@ internal val AccessNames = mapOf(
     "messagesRead" to "Read approved conversations", "messagesSend" to "Send to approved conversations", "memory" to "Conversation memory", "ai" to "Run AI models",
     "speech" to "Speech", "network" to "Internet", "notifications" to "Post notifications", "launch" to "Open apps and links", "secrets" to "Read secrets",
     "notificationEvents" to "Notification contents", "sharedData" to "Shared data", "deviceControl" to "Sound, vibration and flashlight", "settings" to "System settings",
-    "uiControl" to "Screen control (accessibility)", "shizuku" to "Shizuku", "media" to "Play sounds", "calendar" to "Calendar", "contacts" to "Contacts", "phoneCalls" to "Make and answer phone calls"
+    "uiControl" to "Screen control (accessibility)", "shizuku" to "Shizuku", "media" to "Play sounds", "calendar" to "Calendar", "health" to "Health data", "contacts" to "Contacts", "phoneCalls" to "Make and answer phone calls"
 )

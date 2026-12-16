@@ -13,8 +13,8 @@ android {
         applicationId = "dev.autom8"
         minSdk = 26
         targetSdk = 37
-        versionCode = 16
-        versionName = "0.9.1"
+        versionCode = 17
+        versionName = "0.10.0"
         buildConfigField("String","LITERT_VERSION","\"2.3.2\"")
         // Where the app looks for newer versions of itself: a GitHub "owner/name" with releases (autom8.updateRepo in gradle.properties). Empty: it never looks.
         buildConfigField("String","UPDATE_REPO","\"${(project.findProperty("autom8.updateRepo") as String?).orEmpty()}\"")
@@ -42,6 +42,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    implementation("androidx.health.connect:connect-client:1.1.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
     implementation("party.iroiro.luajava:lua54:4.1.0")
     runtimeOnly("party.iroiro.luajava:android:4.1.0:lua54@aar")

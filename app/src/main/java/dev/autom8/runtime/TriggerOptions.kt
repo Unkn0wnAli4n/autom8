@@ -21,6 +21,7 @@ import java.time.ZoneId
  *   notification.received / notification.words: app (package or name), words (comma separated), ongoing (include ongoing ones)
  *   app.used: app, minutes    screentime.limit: minutes, app    steps.goal: steps    car.parked: device
  *   gesture.drawn: gesture (name)    qr.scanned / clipboard.changed: contains    fingerprint.swipe: direction
+ *   automation.finished: automation (id), name (its name when picked), when ("success" | "failure" | "either"); see Chains
  */
 object TriggerOptions {
     fun get(context: Context, id: String): Map<String, Any?> = (context.autom8.db.get("settings", "trigger.$id") as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: emptyMap()
@@ -63,7 +64,15 @@ object TriggerOptions {
         "qr.scanned", "clipboard.changed" -> text(o, "contains").ifEmpty { null }?.let { "Containing “$it”" }
         "fingerprint.swipe" -> text(o, "direction").ifEmpty { "Any direction" }
         "custom" -> text(o, "name").ifEmpty { null }?.let { "“$it”" + if (o["external"] == true) " · other apps allowed" else "" } ?: "No name set"
+        Chains.TRIGGER -> if (text(o, "automation").isEmpty()) "No automation picked" else "Runs after ${text(o, "name").ifEmpty { "another automation" }}" + when (text(o, "when")) { "failure" -> " fails"; "either" -> " finishes"; else -> " succeeds" }
         else -> null
+    }
+    /** [summary] with names looked up now (an automation that was renamed after it was picked). */
+    fun summaryFor(context: Context, trigger: String, optionsId: String): String? {
+        val o = get(context, optionsId)
+        if (trigger != Chains.TRIGGER) return summary(trigger, o)
+        val source = text(o, "automation").ifEmpty { null }?.let { context.autom8.db.automation(it) }
+        return summary(trigger, if (source != null) o + ("name" to source.name) else if (text(o, "automation").isNotEmpty()) o + ("name" to "a deleted automation") else o)
     }
     private fun daysText(o: Map<String, Any?>): String {
         val d = days(o); if (d.isEmpty() || d.size == 7) return ""
@@ -99,6 +108,9 @@ object TriggerOptions {
             "interval", "time.daily", "calendar.before", "calendar.start", "sun.rise", "sun.set", "location.enter", "location.exit", "screen.text", "webhook", "app.used", "screentime.limit", "steps.goal", "watch.battery", "watch.heartRate", "watch.steps" -> (payload["slot"] ?: payload["automation"]) == a.optionsId
             // triggers.fire / the FIRE broadcast: the name must match; other apps only reach triggers that allow them.
             "custom" -> payload["name"]?.toString().equals(text(o, "name"), true) && (payload["external"] != true || o["external"] == true)
+            // Never after itself; only after the one it follows, and only for the outcome it asked for.
+            Chains.TRIGGER -> payload["id"] != a.id && text(o, "automation").isNotEmpty() && payload["id"] == text(o, "automation") &&
+                Chains.wanted(text(o, "when"), if (payload["succeeded"] == true) "succeeded" else "failed")
             else -> true
         }
     }

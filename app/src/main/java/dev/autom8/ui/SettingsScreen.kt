@@ -191,6 +191,7 @@ private fun permissionList(app: Autom8App): List<Permission> {
         }
         SectionHeader("Shizuku (advanced)")
         ShizukuCard(app, scope, onMessage) { open(Intent.ACTION_VIEW, it) }
+        RecentUse(app, null) { onMessage("Recent use cleared") }
         if (a11yGuide) AccessibilityGuide(app, onDismiss = { a11yGuide = false; tick++ }, openUri = { action, uri -> open(action, uri) })
     }
 }

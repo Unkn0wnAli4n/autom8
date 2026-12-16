@@ -281,6 +281,7 @@ internal val Triggers = listOf(
     TriggerInfo("email.received", "New email", "When an email arrives in your inbox (looked for every few minutes). event.from, event.subject, event.text.", Icons.Outlined.Email, "Email set up in Settings → Email", group = "Apps & screen"),
     TriggerInfo("share.received", "Shared to Autom8", "When you share text, a link or a picture to Autom8 from any app's Share menu. event.text, event.url (the link in it), event.uri (a picture).", Icons.Outlined.Share, group = "Apps & screen"),
     TriggerInfo("custom", "Custom trigger", "Your own named trigger: another automation fires it with triggers.fire (other apps can too, if you allow it).", Icons.Outlined.Bolt, group = "Basics"),
+    TriggerInfo("automation.finished", "Another automation finishes", "When an automation you pick finishes: when it worked, when it failed, or either. event.name, event.succeeded, event.result and event.error say how it went.", Icons.Outlined.Link, group = "Basics"),
     TriggerInfo("watch.button", "Watch button", "When you tap a button you named, in Autom8 on your watch or on its tile.", Icons.Outlined.Watch, "Autom8 on your watch", group = "Watch"),
     TriggerInfo("watch.onWrist", "Watch put on", "When you put your watch on.", Icons.Outlined.Watch, "Autom8 on your watch", group = "Watch"),
     TriggerInfo("watch.offWrist", "Watch taken off", "When you take your watch off.", Icons.Outlined.WatchOff, "Autom8 on your watch", group = "Watch"),
@@ -294,7 +295,7 @@ internal val Triggers = listOf(
     TriggerInfo("watch.disconnected", "Watch out of reach", "When the phone loses the watch (it's off, or you've walked away from one of them).", Icons.Outlined.BluetoothDisabled, "Autom8 on your watch", group = "Watch"),
 )
 /** Triggers that have settings (TriggerSettingsDialog). */
-internal val TriggersWithOptions = setOf("interval", "time.daily", "sun.rise", "sun.set", "calendar.before", "calendar.start", "location.enter", "location.exit", "wifi.connected", "wifi.disconnected",
+internal val TriggersWithOptions = setOf("automation.finished", "interval", "time.daily", "sun.rise", "sun.set", "calendar.before", "calendar.start", "location.enter", "location.exit", "wifi.connected", "wifi.disconnected",
     "bluetooth.connected", "bluetooth.disconnected", "nfc.tag", "app.closed", "screen.text", "webhook", "custom",
     "notification.received", "notification.words", "app.foreground", "app.used", "screentime.limit", "steps.goal", "car.parked", "gesture.drawn", "qr.scanned", "clipboard.changed", "fingerprint.swipe", "watch.button", "watch.heartRate", "watch.steps", "watch.battery")
 internal fun triggerInfo(canonical: String) = Triggers.firstOrNull { it.canonical == canonical }

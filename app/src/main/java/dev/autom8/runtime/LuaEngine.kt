@@ -39,12 +39,26 @@ class LuaEngine(private val context: Context,private val db: Database,private va
         try { runLua(a,run,event,cancelled,deadline,::check) } finally { if(outer!=null) RunContext.run.set(outer) else RunContext.run.remove();if(outerAutomation!=null) RunContext.automation.set(outerAutomation) else RunContext.automation.remove(); dev.autom8.system.HiddenScreen.finishRun(context,run);dev.autom8.system.Overlay.finishRun(run) }
     }
     private var debugger: Debugger?=null
+    /** Set for a try: calls with an effect are written down and answered here instead of done, storage writes stay in it. */
+    var trial: TryLayer?=null
+    /** What this run called (path, short arguments), for its plain-language history. */
+    val trace=CallTrace()
+    /** The run's story for its history: the trigger, a few details of the event, and the calls it made (JSON). */
+    fun story(trigger: String,event: Map<String,Any?>): String = runCatching {
+        val details=event.filterKeys {it!="type" && it!="test"}.entries.mapNotNull {(k,v)->when(v) {is String->k to v.take(60);is Number,is Boolean->k to v;else->null}}.take(10).toMap()
+        Json.encode(mapOf("t" to trigger,"e" to details,"c" to trace.calls.map {listOf(it.first,secrets.redact(it.second))},"n" to trace.more,"test" to (event["test"]==true)))
+    }.getOrDefault("")
     /** Set to get what the script returns handed back instead of written to a run's history (the app calling an add-on's function to fill a place). Its logs are dropped: there is no run to show them in. */
     var capture: ((String) -> Unit)?=null
     /** Step-through debugging: [pause] is called before each script line and returns "step" or "continue". */
     interface Debugger { fun pause(line: Int,locals: Map<String,Any?>): String }
     private fun runLua(a: Automation,run: String,event: Map<String,Any?>,cancelled: ()->Boolean,deadline: Long,check: ()->Unit) {
         var logs=0
+        val addonOwner=dev.autom8.data.UserAddons.owner(db,a.id)
+        val useOwner=PermissionUse.ownerOf(a.id,addonOwner)
+        val t=trial
+        // A try may call what the automation hasn't been given yet: it is noted, so the result can say so.
+        val tryGrants=if(t!=null) a.grants+registry.capabilities().mapNotNull {it.permission} else a.grants
         Lua54().use { lua ->
             listOf("base","table","string","math","utf8","debug").forEach {lua.openLibrary(it)}
             lua.push(JFunction { l ->
@@ -56,15 +70,19 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                         "__check" -> null
                         "__debug" -> {@Suppress("UNCHECKED_CAST") debugger?.pause((args["line"] as Number).toInt(),(args["locals"] as? Map<String,Any?>).orEmpty()) ?: "continue"}
                         "__result" -> {capture?.invoke(args["value"].toString()) ?: db.log(run,"RESULT",secrets.redact(args["value"].toString()));null}
-                        "__addon_emit" -> dev.autom8.data.UserAddons.emit(context,args["name"].toString(),args["event"].toString(),args["data"],(event["addonHops"] as? Number)?.toInt() ?: 0)
-                        "__addon_data" -> dev.autom8.data.UserAddons.data(db,args["name"].toString(),args["op"].toString(),args["key"] as? String,args["value"])
-                        "__addon_show" -> {dev.autom8.data.UserAddons.get(db,args["name"].toString())?.takeIf {a->a.on && a.pages.any {it.id==args["page"]}} ?: error("No page called ${args["page"]}");@Suppress("UNCHECKED_CAST") dev.autom8.ui.AddonNav.open(context,args["name"].toString(),args["page"].toString(),(args["args"] as? Map<String,Any?>).orEmpty());null}
+                        "__addon_emit" -> if(t!=null) {t.effects.record("addons.emit",args["event"].toString());0} else dev.autom8.data.UserAddons.emit(context,args["name"].toString(),args["event"].toString(),args["data"],(event["addonHops"] as? Number)?.toInt() ?: 0)
+                        "__addon_data" -> if(t!=null) t.addonData(args["name"].toString(),args["op"].toString(),args["key"] as? String,args["value"]) {dev.autom8.data.UserAddons.data(db,args["name"].toString(),args["op"].toString(),args["key"] as? String,null)}
+                            else dev.autom8.data.UserAddons.data(db,args["name"].toString(),args["op"].toString(),args["key"] as? String,args["value"])
+                        "__addon_show" -> if(t!=null) {t.effects.record("addons.show",args["page"].toString());null} else {dev.autom8.data.UserAddons.get(db,args["name"].toString())?.takeIf {a->a.on && a.pages.any {it.id==args["page"]}} ?: error("No page called ${args["page"]}");@Suppress("UNCHECKED_CAST") dev.autom8.ui.AddonNav.open(context,args["name"].toString(),args["page"].toString(),(args["args"] as? Map<String,Any?>).orEmpty());null}
                         "__addon_settings" -> dev.autom8.data.UserAddons.settingsFor(db,args["name"].toString(),secrets,args["own"]==true)
                         "__addon" -> dev.autom8.data.UserAddons.source(db,args["name"].toString())?.let {dev.autom8.workflow.LuaDialect.translate(it)}
                         "__module" -> (db.get("modules",args["name"].toString()) as? String ?: Modules.source(db,args["name"].toString()))?.let {dev.autom8.workflow.LuaDialect.translate(it)}
                         else -> {
-                            registry.validate(name,args,a.grants)
-                            when(name) {
+                            val cap=registry.validate(name,args,tryGrants)
+                            if(t!=null) cap.permission?.let {if(it !in a.grants)t.needs+=it}
+                            else {trace.record(name,args,cap);(cap.permission ?: PermissionUse.extra(name))?.let {PermissionUse.count(context,useOwner,it)}}
+                            if(t!=null && (Effects.hasEffect(name) || name in Effects.LAYERED)) t.call(name,args,cap) {p,x->real(p,x,a)}
+                            else when(name) {
                                 "log.info","log.debug","log.error","log.warn" -> {require(++logs<=500) {"Log limit reached"}; if(capture==null) db.log(run,name.substringAfter('.').uppercase(),secrets.redact(if(args["message"] is String) args["message"].toString() else Json.encode(args["message"])));null}
                                 "events.current" -> event
                                 "storage.get" -> db.get(a.id,args["key"].toString())
@@ -134,8 +152,9 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                                     val prior=RuntimeControl.active.putIfAbsent(target.id,stop)
                                     val own=prior ?: stop
                                     try {
-                                        LuaEngine(context,db,registry,secrets,httpBuilder).execute(target,child,ev,{cancelled() || own.get()},minOf(left,target.timeoutSeconds*1000L))
-                                        db.finish(child,"succeeded")
+                                        val inner=LuaEngine(context,db,registry,secrets,httpBuilder)
+                                        inner.execute(target,child,ev,{cancelled() || own.get()},minOf(left,target.timeoutSeconds*1000L))
+                                        db.finish(child,"succeeded","",inner.story("manual",ev))
                                         val result=db.logs(child).lastOrNull {it.level=="RESULT"}?.message
                                         mapOf("ok" to true,"result" to result?.let {r->if(r.startsWith("{") || r.startsWith("["))runCatching {Json.decode(r)}.getOrDefault(r) else r},"run" to child)
                                     } catch(e: Exception) {
@@ -179,7 +198,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                     l.push(mapOf("value" to value),Lua.Conversion.FULL);1
                 } catch(e: Exception) {l.push(mapOf("error" to secrets.redact(e.message ?: e.javaClass.simpleName)),Lua.Conversion.FULL);1}
             });lua.setGlobal("__host")
-            val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"addons" to dev.autom8.data.UserAddons.namespaces(db),"addonApi" to dev.autom8.data.UserAddons.API,"addonOwner" to dev.autom8.data.UserAddons.owner(db,a.id),"capabilities" to registry.capabilities().filter {it.addon==null}.map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})
+            val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"addons" to dev.autom8.data.UserAddons.namespaces(db),"addonApi" to dev.autom8.data.UserAddons.API,"addonOwner" to addonOwner,"capabilities" to registry.capabilities().filter {it.addon==null}.map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})
             lua.push(config,Lua.Conversion.FULL);lua.setGlobal("__config")
             lua.push(dev.autom8.workflow.LuaDialect.translate(a.source));lua.setGlobal("__source")
             lua.push(event,Lua.Conversion.FULL);lua.setGlobal("__event")
@@ -196,6 +215,11 @@ class LuaEngine(private val context: Context,private val db: Database,private va
         /** Built-in Lua libraries from assets/lib, translated once (they use Autom8's `text {value}` strings). */
         fun libraries(context: Context): Map<String,String> = libs ?: context.assets.list("lib").orEmpty().filter {it.endsWith(".lua")}
             .associate {it.removeSuffix(".lua") to dev.autom8.workflow.LuaDialect.translate(context.assets.open("lib/$it").bufferedReader().use {r->r.readText()})}.also {libs=it}
+    }
+    /** A read-only call done for real during a try (storage and shared values the try hasn't changed). */
+    private fun real(path: String,args: Map<String,Any?>,a: Automation): Any? = when(path) {
+        "storage.get" -> db.get(a.id,args["key"].toString())
+        else -> AndroidCapabilities(context,db,registry).invoke(path,args,a)
     }
     private fun symbol(value: Any?): String {val p=(value as? Map<*,*>)?.get("__symbol") as? String ?: error("Expected symbolic value");return registry.symbol(p).canonical}
     private fun http(args: Map<String,Any?>,deadline: Long,cancelled: ()->Boolean,grants: Set<String>): Map<String,Any?> {
@@ -226,11 +250,13 @@ class LuaEngine(private val context: Context,private val db: Database,private va
         val task=watchdog.scheduleWithFixedDelay({if(cancelled() || System.nanoTime()>=deadline) call.cancel()},0,50,TimeUnit.MILLISECONDS)
         try {return call.execute().use {response ->
             val input=response.body.byteStream();val bytes=input.readBounded(1_048_576)
-            require(bytes.size<=1_048_576) {"Response exceeds 1 MB"}
-            val text=String(bytes,Charsets.UTF_8)
             val isJson=response.header("Content-Type").orEmpty().contains("json",true)
+            // Web pages can be bigger than 1 MB; the first megabyte is kept (it holds the title, price and such). Data can't be cut, so that still fails.
+            require(bytes.size<=1_048_576 || !isJson) {"Response exceeds 1 MB"}
+            val cut=bytes.size>1_048_576
+            val text=String(if(cut) bytes.copyOf(1_048_576) else bytes,Charsets.UTF_8)
             val data=if(isJson && text.isNotBlank()) try {Json.decode(text)} catch(e: Exception) {error("Invalid JSON response (HTTP ${response.code})")} else text
-            mapOf("ok" to response.isSuccessful,"status" to response.code,"body" to text,"data" to data)
+            mapOf("ok" to response.isSuccessful,"status" to response.code,"body" to text,"data" to data,"truncated" to cut)
         }} finally {task.cancel(true);watchdog.shutdownNow();client.connectionPool.evictAll();client.dispatcher.executorService.shutdown()}
     }
 }

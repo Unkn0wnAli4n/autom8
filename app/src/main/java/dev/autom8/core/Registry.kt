@@ -29,7 +29,8 @@ class Registry {
     @Synchronized fun capabilities() = functions.values.toList()
     @Synchronized fun symbol(path: String): Symbol = values[path] ?: error("Unknown symbolic value: $path")
     @Synchronized fun capability(path: String): Capability = functions[path] ?: error("Unknown function: $path")
-    fun validate(path: String, args: Map<String, Any?>, grants: Set<String> = emptySet()) {
+    /** Checks a call against its signature and the caller's grants; returns the capability. */
+    fun validate(path: String, args: Map<String, Any?>, grants: Set<String> = emptySet()): Capability {
         val c = capability(path)
         c.permission?.let { require(it in grants) { "Permission required: $it. Open this automation's access settings." } }
         require(args.keys.all { key -> c.parameters.any { it.name == key } }) { "Unknown parameter for $path: ${(args.keys - c.parameters.map { it.name }.toSet()).joinToString()}" }
@@ -54,6 +55,7 @@ class Registry {
                 require(valid) { "${p.name} expects ${p.type}" }
             }
         }
+        return c
     }
     fun complete(prefix: String, expected: String? = null): List<Suggestion> {
         if(expected?.startsWith("symbol:")==true) {
@@ -88,7 +90,7 @@ class Registry {
                 "PlaceEnter" to "location.enter", "PlaceExit" to "location.exit", "BluetoothConnected" to "bluetooth.connected", "BluetoothDisconnected" to "bluetooth.disconnected",
                 "WifiConnected" to "wifi.connected", "WifiDisconnected" to "wifi.disconnected", "VpnConnected" to "vpn.connected", "VpnDisconnected" to "vpn.disconnected", "HeadphonesConnected" to "headphones.connected", "HeadphonesDisconnected" to "headphones.disconnected",
                 "CallRinging" to "call.ringing", "CallAnswered" to "call.answered", "CallEnded" to "call.ended", "AppClosed" to "app.closed", "ScreenText" to "screen.text",
-                "Shake" to "device.shake", "FaceDown" to "device.faceDown", "FaceUp" to "device.faceUp", "NfcTag" to "nfc.tag", "Webhook" to "webhook", "Custom" to "custom")
+                "Shake" to "device.shake", "FaceDown" to "device.faceDown", "FaceUp" to "device.faceUp", "NfcTag" to "nfc.tag", "Webhook" to "webhook", "Custom" to "custom", "AutomationFinished" to "automation.finished")
             enum("notifications.Priority", "Default" to "default", "High" to "high", "Low" to "low")
             enum("device.Charging", "Charging" to "charging", "Discharging" to "discharging", "Full" to "full", "Unknown" to "unknown")
             enum("device.Connectivity", "WiFi" to "wifi", "Cellular" to "cellular", "Other" to "other", "Offline" to "offline")
@@ -117,7 +119,7 @@ class Registry {
             fn("notifications.post", "Post a notification, optionally with up to 3 buttons. A button press runs this automation again with event.button set (and event.text for reply buttons), or runs another automation with run = automations.X; with wait = seconds the script pauses until a button is pressed and gets it back. Reuse id to update a notification in place.", listOf(p("title","string","Title"),p("message","string","Body"),p("priority","symbol:notifications.Priority","Channel importance",false),p("image","symbol:assets","Picture to show in the notification",false),
                 p("buttons","table","Up to 3: {label = \"Snooze\", id = \"snooze\", run = automations.X, reply = true, input = {...}}",false),p("wait","number","Seconds to wait for a button press; returns {button, text}",false),p("id","string","Your own id: posting again with it updates the notification",false),p("ongoing","boolean","Keep it until dismissed by the automation",false),
                 p("icon","any","Status-bar icon: an emoji or character (\"🔋\"), an image asset, or \"none\" (default: Autom8)",false),p("largeIcon","any","Picture on the right: an emoji or image asset",false),p("color","string","Accent colour, e.g. \"#3fb6a8\"",false)),"table","notifications", "notifications.post({title = \"Autom8\", message = \"Ready\"})")
-            fn("http.request", "Make a bounded HTTPS request. Errors stop the script; non-2xx responses return ok=false. No implicit retries of writes.", listOf(p("url","string","HTTPS URL",false),p("endpoint","symbol:endpoints","Saved endpoint",false),p("method","symbol:http.Method","HTTP method",false),p("contentType","symbol:http.ContentType","Request format",false),p("body","any","Request body",false),p("headers","table","Headers",false),p("query","table","Query parameters",false),p("secret","string","Bearer secret name",false),p("timeout","number","Timeout in seconds (1–20)",false),p("file","symbol:assets","Send an asset as the request body",false)),"{ok: boolean, status: number, data: any, body: string}","network", "local r = http.request({url = \"https://httpbin.org/get\", method = http.Method.GET})\nlog.info(r.status)")
+            fn("http.request", "Make a bounded HTTPS request. Errors stop the script; non-2xx responses return ok=false. No implicit retries of writes. Pages over 1 MB are cut to their first megabyte (truncated = true); JSON over 1 MB is an error.", listOf(p("url","string","HTTPS URL",false),p("endpoint","symbol:endpoints","Saved endpoint",false),p("method","symbol:http.Method","HTTP method",false),p("contentType","symbol:http.ContentType","Request format",false),p("body","any","Request body",false),p("headers","table","Headers",false),p("query","table","Query parameters",false),p("secret","string","Bearer secret name",false),p("timeout","number","Timeout in seconds (1–20)",false),p("file","symbol:assets","Send an asset as the request body",false)),"{ok: boolean, status: number, data: any, body: string}","network", "local r = http.request({url = \"https://httpbin.org/get\", method = http.Method.GET})\nlog.info(r.status)")
             fn("secrets.get", "Read a Keystore-encrypted credential. Values are redacted from persisted diagnostics.", listOf(p("name","string","Secret name")),"string","secrets", positional=true)
             fn("time.sleep", "Pause only this script's worker, checking cancellation every 50 ms. Maximum 300 seconds, bounded by the run deadline.", listOf(p("seconds","number","Delay seconds")), positional=true)
             installAdvanced()

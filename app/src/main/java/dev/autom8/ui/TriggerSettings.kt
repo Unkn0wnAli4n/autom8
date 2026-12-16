@@ -42,6 +42,15 @@ import dev.autom8.runtime.TriggerOptions
     val background = trigger in setOf("location.enter", "location.exit") && android.os.Build.VERSION.SDK_INT >= 29
     val askBackground = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permTick++ }
 
+    // A chain that would come back round to this automation is refused.
+    val chainLoop = if (trigger != "automation.finished" || str("automation").isEmpty()) null else remember(o["automation"]) {
+        val self = automationId.substringBefore('#')
+        val links = dev.autom8.runtime.Chains.links(app).mapValues { (src, list) -> if (src == TriggerOptions.text(saved, "automation")) list - self else list }
+        dev.autom8.runtime.Chains.loop(links, str("automation"), self)?.let { path ->
+            val names = app.db.automations().associate { it.id to it.name }
+            "That would go round in a loop: " + path.joinToString(" → ") { names[it] ?: "?" } + ". Pick another automation."
+        }
+    }
     AppDialog(onDismissRequest = onDone, icon = { Icon(info.icon, null) }, title = { Text(info.label) }, text = {
         key(permTick) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -50,6 +59,18 @@ import dev.autom8.runtime.TriggerOptions
             if (missing.isNotEmpty()) Callout("Needs permission to work.", icon = Icons.Outlined.Shield, color = Accent.Trigger, action = "Allow") { ask.launch(missing.toTypedArray()) }
             else if (background && !has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) Callout("Choose “Allow all the time” so places work with Autom8 closed.", icon = Icons.Outlined.Shield, color = Accent.Trigger, action = "Allow") { askBackground.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
             when (trigger) {
+                "automation.finished" -> {
+                    val self = automationId.substringBefore('#')
+                    val others = remember { app.db.automations().filter { it.id != self && !dev.autom8.runtime.Modules.isModule(it) }.sortedBy { it.name.lowercase() } }
+                    if (others.isEmpty()) Text("There are no other automations yet.", style = MaterialTheme.typography.bodyMedium)
+                    else Choice("Runs after", str("automation"), others.map { it.id to it.name }) { id -> o["automation"] = id; o["name"] = others.firstOrNull { it.id == id }?.name }
+                    Text("When it", style = MaterialTheme.typography.labelMedium)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("success" to "Succeeds", "failure" to "Fails", "either" to "Either").forEachIndexed { i, (k, l) -> SegmentedButton(str("when", "success") == k, { o["when"] = k }, segShape(i, 3)) { Text(l, style = MaterialTheme.typography.labelSmall) } }
+                    }
+                    chainLoop?.let { Callout(it, icon = Icons.Outlined.Loop, color = MaterialTheme.colorScheme.error) }
+                    Text("It starts as a run of its own once the other one has finished. event.result is what that one returned.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 "interval" -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(str("every", "15"), { o["every"] = it.filter { c -> c.isDigit() || c == '.' } }, Modifier.width(110.dp), label = { Text("Every") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
@@ -194,7 +215,7 @@ import dev.autom8.runtime.TriggerOptions
             message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
         }
         }
-    }, confirmButton = { TextButton(onClick = { TriggerOptions.set(app, automationId, o.toMap()); onDone() }) { Text("Save") } })
+    }, confirmButton = { TextButton(enabled = chainLoop == null, onClick = { TriggerOptions.set(app, automationId, o.toMap()); onDone() }) { Text("Save") } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)

@@ -17,9 +17,11 @@ object Doctor {
     private fun allowed(c: Context, vararg p: String) = p.all { c.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     /** What the trigger needs that isn't there (or null when it has everything). */
-    private fun missing(c: Context, trigger: String): Pair<String, String?>? = when {
+    private fun missing(c: Context, trigger: String, optionsId: String = ""): Pair<String, String?>? = when {
         trigger == "manual" || trigger == Modules.TRIGGER -> null
-        !RuntimeService.running && trigger !in setOf("interval", "time.daily", "webhook", "custom", "nfc.tag", "voice.command", "qr.scanned") -> "Autom8's background engine is off, so this trigger is never noticed." to "engine"
+        trigger == Chains.TRIGGER -> TriggerOptions.text(TriggerOptions.get(c, optionsId), "automation").let { src ->
+            if (src.isEmpty()) "It doesn't say which automation it runs after." to null else if (c.autom8.db.automation(src) == null) "The automation it runs after was deleted." to null else null }
+        !RuntimeService.running && trigger !in setOf("interval", "time.daily", "webhook", "custom", "nfc.tag", "voice.command", "qr.scanned", Chains.TRIGGER) -> "Autom8's background engine is off, so this trigger is never noticed." to "engine"
         trigger.startsWith("notification.") || trigger == "messages.received" -> if (c.packageName !in androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(c)) "Autom8 doesn't have notification access." to "permissions" else null
         trigger == "screen.text" || trigger == "fingerprint.swipe" -> if (android.provider.Settings.Secure.getString(c.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains(c.packageName + "/") != true) "Autom8's UI automation (accessibility) is switched off." to "permissions" else null
         trigger.startsWith("location.") || trigger == "car.parked" -> if (!allowed(c, android.Manifest.permission.ACCESS_FINE_LOCATION)) "Location isn't allowed." to "permissions"
@@ -41,7 +43,7 @@ object Doctor {
                 out += Finding(a, "Keeps failing", "The last ${mine.takeWhile { it.state == "failed" }.size} runs failed: ${recent.first().error.lineSequence().firstOrNull().orEmpty().take(140).ifBlank { "no reason was recorded" }}")
             if (!a.enabled) continue
             // Can't start: something its trigger needs is missing.
-            for (slot in TriggerSlots.of(c, a)) missing(c, slot.trigger)?.let { (why, fix) -> if (out.none { it.automation.id == a.id && it.detail == why }) out += Finding(a, "Can't run by itself", why, fix) }
+            for (slot in TriggerSlots.of(c, a)) missing(c, slot.trigger, slot.optionsId)?.let { (why, fix) -> if (out.none { it.automation.id == a.id && it.detail == why }) out += Finding(a, "Can't run by itself", why, fix) }
             // On for more than a week and never run (an event trigger that never comes, or a mistake in its settings).
             if (a.trigger != "manual" && mine.isEmpty() && runs.none { it.automationId == a.id } && now - a.updated > 7 * 86_400_000L && out.none { it.automation.id == a.id })
                 out += Finding(a, "Has never run", "It's been switched on for more than a week without its trigger happening. Check the trigger's settings, or test it with a made-up event.", null, serious = false)

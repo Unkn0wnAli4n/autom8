@@ -56,6 +56,15 @@ internal val DocTopics: List<DocTopic> = listOf(
 
     DocTopic("triggers", "Building", "Triggers", "Every trigger, what it needs, and the details it provides", Icons.Outlined.Bolt, Accent.Trigger, listOf(
         p("The trigger decides **when** an automation runs. Change it with the **When** block in the block editor or in the automation's settings (the sliders icon). Tap **Add another trigger** under it to run on several (\"when I get home **or** at 6pm\"); `event.type` tells you which one fired."),
+        h("When another automation finishes"),
+        p("Pick **Another automation finishes**, then the automation it follows and whether it should run when that one **succeeds**, **fails** or **either**. It starts as a run of its own once the other has finished. The block editor shows the link (“Runs after Morning routine”), and the automation it follows lists what runs after it."),
+        table(
+            "`event.name`, `event.id`" to "The automation that finished",
+            "`event.succeeded`" to "`true` if it worked, `false` if it failed",
+            "`event.result`" to "What it returned, as text (a table arrives as JSON text: use `json.decode`)",
+            "`event.error`" to "What went wrong, when it failed"
+        ),
+        p("An automation can't follow itself, and a choice that would go round in a loop is refused. If automations still end up starting each other over and over, the chain is cut after 8 in a row and the run that was cut shows why in Activity."),
         h("Custom triggers"),
         p("Make your own trigger: pick **Custom trigger** and give it a name. Any automation fires it with `triggers.fire`; the data arrives in `event.data`. Turn on **Allow other apps** to fire it from Tasker, MacroDroid or adb with the broadcast `dev.autom8.action.FIRE` (extras `name` and `data`)."),
         code("""
@@ -475,8 +484,13 @@ internal val DocTopics: List<DocTopic> = listOf(
             "It runs with **its own** access settings, so give each automation only what it needs.",
             "If it fails, your run stops too; pass `stopOnError = false` to get `{ok = false, error = …}` instead.",
             "`automations.start` runs one in the background without waiting. Calls can nest up to 5 deep."
+        ),
+        h("automations.run or “Another automation finishes”?"),
+        table(
+            "`automations.run`" to "Inside your script, right now. Your run waits for it and gets its result back; if it fails, yours stops too (unless `stopOnError = false`).",
+            "Another automation finishes (trigger)" to "Set on the automation that comes next. It starts after the first one has finished, as a run of its own with its own entry in Activity, and only for the outcome you picked. The first one doesn't know or wait."
         )
-    ), related = listOf("functions", "language")),
+    ), related = listOf("functions", "language", "triggers")),
 
     DocTopic("graphics", "Features", "Graphics: 2D, 3D and HTML", "Draw, render 3D scenes and show them live", Icons.Outlined.ViewInAr, Accent.Ai, listOf(
         p("`render` turns code into pictures. Each render becomes an image asset you can show, send, share, put in a notification or give to an AI. `render.show` displays things full screen."),
@@ -612,6 +626,7 @@ internal val DocTopics: List<DocTopic> = listOf(
 
     DocTopic("limits", "Features", "Conditions, budgets & tiles", "Only run when…, AI spending limits, Insights and Quick Settings tiles", Icons.Outlined.Rule, Accent.Logic, listOf(
         p("**Only when…** (automation settings): conditions every automatic run must meet: time of day, days, a named Wi-Fi, mobile data, no internet, charging, battery above / below, screen on, headphones, VPN, ringer mode, Do Not Disturb, or a shared value. Choose whether all or any must match, or reverse one. When they aren't met the run quietly doesn't happen."),
+        p("**Only if still true after…**: give it a number of minutes and, when the trigger fires and the conditions are met, the automation waits that long, looks again and runs only if they are still met (with the event from when it fired). If the trigger fires again meanwhile, the wait starts over. 0 turns it off. The wait carries on even if the phone restarts Autom8."),
         p("**AI budget** (automation settings): a daily and / or monthly limit in dollars. Over it, the automation carries on with free models (on device, or your Gemini app), or its AI steps stop, your choice. Costs are estimated from list prices."),
         p("**Insights** (Activity → Insights): runs, success rate, a runs-per-day chart, average time and the most common error, overall and per automation, for today, 7 or 30 days."),
         p("**Quick Settings tiles**: pick a tile (1–5) in an automation's settings; tapping it in the pull-down panel runs the automation, or switches it on and off."),
@@ -781,6 +796,8 @@ internal val DocTopics: List<DocTopic> = listOf(
         p("The editor works out which access a flow needs from its trigger and steps. If something's missing, a **Needs access** banner appears with an **Allow** button. Changing access cancels any queued run of that automation."),
         h("Automation access"),
         Doc.Table(AccessNames.entries.map { (k, v) -> v to accessExplanation(k) }),
+        h("Recent use"),
+        p("Settings → Permissions → **Recent use** shows each time an automation or add-on actually used one of these, per day, for the last 14 days: “Camera ring used Screen control 14 times today”. Each automation's access settings and each add-on's page show their own. **Clear** empties it."),
         warn("Imported automations arrive paused, with no access. Read their steps before allowing sensitive access such as Internet together with Secrets, or Messages.")
     ), related = listOf("start", "shizuku")),
 
@@ -994,7 +1011,17 @@ internal val DocTopics: List<DocTopic> = listOf(
         table(
             "Run" to "Starts the whole flow by hand. Trigger details (`event`) describe a manual run, so steps that need a real message or notification won't have one.",
             "⚗ Test with a sample event" to "Runs the whole flow as if the trigger had just fired, with details you type: a message and sender, a notification's app and text, a battery level… It works even while the automation is off.",
-            "Run this step / from here / up to here" to "Press and hold a block. Useful for trying one action or finding which step fails."
+            "Run this step / from here / up to here" to "Press and hold a block. Useful for trying one action or finding which step fails.",
+            "Test (automation menu)" to "Press and hold an automation in the list and pick **Test**: the same sample-event sheet, without opening the editor. After setting one up, **Try it now** does the same.",
+            "Try without doing anything" to "Runs it once with nothing done for real, then shows **What it would do**. In the automation menu, the editor's menu, and as **Try first** before turning on an automation or add-on."
+        ),
+        h("Trying without doing anything"),
+        bullets(
+            "Anything that changes something is written down instead of done, and gets a believable answer back: notifications, messages, settings, opening apps, sounds and so on. Anything not known to be harmless counts as a change.",
+            "Reading goes ahead as normal: the battery, the time, stored and shared values, the calendar.",
+            "Web requests aren't sent. Values it stores or shares are kept aside for the try and then thrown away.",
+            "The sheet shows the made-up event it was tried with, each thing it would do, any access it would still need, and where it would stop with an error.",
+            "For an add-on, its start function and each script it runs by itself are tried, each with a sample event."
         ),
         h("What a test run won't do"),
         bullets(

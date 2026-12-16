@@ -123,6 +123,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     var history by remember { mutableStateOf(false) }
     var debug by remember { mutableStateOf(false) }
     var testLabel by remember { mutableStateOf<String?>(null) }
+    var trying by remember { mutableStateOf(false) }
     fun runNow() { if (save()) { testLabel = null; running = System.currentTimeMillis(); Scheduler.enqueue(app, current()) } }
     fun runTest(src: String?, label: String, type: String = "manual", payload: Map<String, Any?> = emptyMap()) { if (save()) { testLabel = label; running = System.currentTimeMillis(); Scheduler.test(app, current(), src, type, payload) } }
 
@@ -152,6 +153,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                         AppMenu(menu, { menu = false }) {
                             if (landscape) AppMenuItem(if (enabled) "Turn off" else "Turn on", if (enabled) Icons.Outlined.ToggleOn else Icons.Outlined.ToggleOff, onClick = { menu = false; enabled = !enabled; if (!enabled) Scheduler.cancel(app, original.id) })
                             AppMenuItem("Test with sample event…", Icons.Outlined.Science, onClick = { menu = false; testing = true })
+                            AppMenuItem("Try without doing anything", Icons.Outlined.Visibility, onClick = { menu = false; if (save()) trying = true })
                             AppMenuItem("Rename", Icons.Outlined.DriveFileRenameOutline, onClick = { menu = false; rename = true })
                             AppMenuItem("Find and replace", Icons.Outlined.FindReplace, onClick = { menu = false; searching = true })
                             AppMenuItem("Export", Icons.Outlined.Share, onClick = { menu = false; if (save()) export.launch(name.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".autom8.json") })
@@ -179,6 +181,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                 // The last run didn't make it: say so here, where it can be fixed, with the reason and the way to its log.
                 val lastBad = remember(original.id) { runCatching { app.db.runs().firstOrNull { it.automationId == original.id && it.state != "running" }?.takeIf { it.state in setOf("failed", "interrupted") && System.currentTimeMillis() - it.started < 7 * 86_400_000L } }.getOrNull() }
                 if (lastBad != null) Callout("Last run (${java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(lastBad.started))}) didn't finish: ${lastBad.error.lineSequence().firstOrNull().orEmpty().take(140).ifBlank { "no reason was recorded" }}", Modifier.padding(top = 6.dp), icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error, action = "See runs", onAction = onActivity)
+                if (codeMode) ChainLinks(app, original.id, trigger)
                 androidx.compose.animation.AnimatedVisibility(enabled && trigger in EngineTriggers && !RuntimeService.running, enter = AppearEnter, exit = AppearExit) { Callout("The background engine is off, so this trigger won't fire.", icon = Icons.Outlined.PauseCircle, color = Accent.Trigger, action = "Turn on") { RuntimeService.start(app) } }
             }
         }
@@ -243,6 +246,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     if (testing) TestEventSheet(app, original.id, trigger, onDismiss = { testing = false }) { payload -> testing = false; runTest(null, "sample event", trigger, payload) }
     if (history) VersionHistoryDialog(app, original.id, source, onDismiss = { history = false }) { restored -> history = false; changeSource(restored); status = "Version restored" }
     if (debug) DebuggerSheet(app, current(), onDismiss = { debug = false })
+    if (trying) TrySheet(app, name, onDismiss = { trying = false }) { listOf(TryMode.run(app, latest, trigger, samplePayload(app, original.id, trigger))) }
     running?.let { since -> RunSheet(app, original.id, since, if (testLabel != null) "test" else trigger, testLabel, onDismiss = { running = null }, onHistory = { running = null; if (save()) onActivity() }) }
 }
 
@@ -350,6 +354,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                 RowGroup { Column(Modifier.padding(8.dp)) { ContactTargets(app, targets) { targets = it; app.integrations.setTargets(id, it); Scheduler.cancel(app, id) } } }
             }
             Text("Android permissions (like notification access) are set up separately in Settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+            RecentUse(app, dev.autom8.runtime.PermissionUse.ownerOf(id, null), null)
         }
     }
 }
@@ -361,7 +366,7 @@ private fun accessIcon(key: String) = when (key) {
 }
 
 /** Live output of the run started from the editor. */
-@Composable private fun RunSheet(app: Autom8App, automationId: String, since: Long, trigger: String, label: String?, onDismiss: () -> Unit, onHistory: () -> Unit) {
+@Composable internal fun RunSheet(app: Autom8App, automationId: String, since: Long, trigger: String, label: String?, onDismiss: () -> Unit, onHistory: () -> Unit) {
     var run by remember { mutableStateOf<Run?>(null) }
     var logs by remember { mutableStateOf<List<Entry>>(emptyList()) }
     LaunchedEffect(since) {
@@ -400,7 +405,7 @@ internal fun snippet(c: Capability, registry: Registry): String {
 }
 
 /** Builds a made-up trigger event so a flow can be tried without waiting for the real thing. Nothing is sent. */
-@Composable private fun TestEventSheet(app: Autom8App, automationId: String, trigger: String, onDismiss: () -> Unit, onRun: (Map<String, Any?>) -> Unit) {
+@Composable internal fun TestEventSheet(app: Autom8App, automationId: String, trigger: String, onDismiss: () -> Unit, onRun: (Map<String, Any?>) -> Unit) {
     val info = triggerInfo(trigger)
     var text by remember { mutableStateOf(if (trigger == "messages.received") "hey, you around later?" else "") }
     var sender by remember { mutableStateOf("Alex") }
@@ -415,7 +420,7 @@ internal fun snippet(c: Capability, registry: Registry): String {
     // For triggers without their own form: one box for each detail the trigger carries, filled with something believable.
     val fields = remember(trigger) { if (trigger in setOf("messages.received", "notification.received", "battery.changed", "app.foreground", "data.changed")) emptyList() else eventFields(trigger) }
     val made = remember(trigger) { androidx.compose.runtime.mutableStateMapOf<String, String>().apply { val o = dev.autom8.runtime.TriggerOptions.get(app, automationId)
-        fields.forEach { (name, _) -> val k = name.removePrefix("event."); put(k, o[k]?.toString()?.takeIf { it.isNotBlank() } ?: sampleValue(k)) } } }
+        fields.forEach { (name, _) -> val k = name.removePrefix("event."); put(k, sampleFor(trigger, o, k)) } } }
     EditorDialog("Test with a sample event", onDismiss, applyLabel = "Run test", icon = Icons.Outlined.Science, color = Accent.Trigger, subtitle = info.label, onApply = {
         val payload: Map<String, Any?> = when (trigger) {
             "messages.received" -> {
@@ -429,7 +434,7 @@ internal fun snippet(c: Capability, registry: Registry): String {
             "app.foreground" -> mapOf("app" to appPath.ifBlank { null }?.let { mapOf("__symbol" to it) }, "package" to app.registry.symbols().find { it.path == appPath }?.canonical)
             "data.changed" -> mapOf("key" to key.ifBlank { null }?.let { mapOf("__symbol" to "data.keys.$it") }, "origin" to "test")
             // Every other trigger: the details it carries, as typed here (numbers stay numbers).
-            else -> made.entries.associate { (k, v) -> k to (v.trim().toLongOrNull() ?: v.trim().toDoubleOrNull() ?: when (v.trim().lowercase()) { "true" -> true; "false" -> false; else -> v.trim() }) }
+            else -> made.entries.associate { (k, v) -> k to typedSample(v) }
         }
         onRun(payload)
     }) {
@@ -487,10 +492,42 @@ internal fun snippet(c: Capability, registry: Registry): String {
     }
 }
 
+/** A trigger detail as typed: numbers stay numbers, true/false become yes/no values. */
+private fun typedSample(v: String): Any = v.trim().toLongOrNull() ?: v.trim().toDoubleOrNull() ?: when (v.trim().lowercase()) { "true" -> true; "false" -> false; else -> v.trim() }
+
+/** A detail's starting value: from the trigger's own settings where it has one, else something believable. */
+private fun sampleFor(trigger: String, o: Map<String, Any?>, k: String): String =
+    (if (trigger == "automation.finished" && k == "id") o["automation"] else o[k])?.toString()?.takeIf { it.isNotBlank() } ?: sampleValue(k)
+
+/** A made-up event for [trigger], without asking: what the test sheet starts with. Used to try things with nothing done for real. */
+internal fun samplePayload(app: Autom8App, optionsId: String, trigger: String): Map<String, Any?> {
+    val o = dev.autom8.runtime.TriggerOptions.get(app, optionsId)
+    return when (trigger) {
+        "manual" -> emptyMap()
+        "messages.received" -> mapOf("text" to "hey, you around later?", "sender" to "Alex", "conversationId" to "", "isGroup" to false, "canReply" to true)
+        "notification.received" -> mapOf("title" to "Sample title", "text" to "Sample text")
+        "battery.changed" -> mapOf("percent" to 15)
+        "data.changed" -> mapOf("origin" to "test")
+        else -> eventFields(trigger).map { it.first.removePrefix("event.") }.filter { it != "time" }.associateWith { typedSample(sampleFor(trigger, o, it)) }
+    }
+}
+
 /** Something believable for a trigger's detail, by its name (the person can change it before running the test). */
 private fun sampleValue(key: String): String = when (key) {
+    "succeeded" -> "true"; "result", "error" -> ""
     "percent" -> "15"; "bpm" -> "128"; "resting" -> "62"; "steps" -> "8200"; "goal" -> "8000"; "minutes" -> "65"; "minutesAsleep" -> "410"; "hours" -> "6.8"; "below" -> "20"; "limit" -> "120"
     "name", "device" -> "Galaxy Buds"; "button" -> "Torch"; "gesture" -> "Circle"; "direction" -> "up"; "text" -> "Sample text"; "title" -> "Sample title"; "place" -> "Home"; "distance" -> "40"
     "appName" -> "YouTube"; "package" -> "com.google.android.youtube"; "lat" -> "51.5074"; "lon" -> "-0.1278"; "address" -> "10 Sample Street"; "score" -> "0.9"; "force" -> "3.2"; "missed" -> "false"
     else -> "sample"
+}
+
+/** "Runs after Morning routine" / "Then: Evening lights runs after this": the chain links of an automation, in a line or two. */
+@Composable internal fun ChainLinks(app: Autom8App, id: String, trigger: String) {
+    val links = remember(id, trigger) {
+        val before = TriggerSlots.of(app, app.db.automation(id) ?: return@remember emptyList<String>()).filter { it.trigger == Chains.TRIGGER }
+            .mapNotNull { TriggerOptions.summaryFor(app, it.trigger, it.optionsId) }
+        val after = Chains.followers(app, id).map { it.name }
+        before + listOfNotNull(after.takeIf { it.isNotEmpty() }?.let { "Then runs: " + it.joinToString(", ") })
+    }
+    links.forEach { Text(it, style = MaterialTheme.typography.labelMedium, color = Accent.Trigger, maxLines = 2, overflow = TextOverflow.Ellipsis) }
 }

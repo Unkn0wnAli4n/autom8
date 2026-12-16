@@ -333,7 +333,7 @@ API key under Settings → AI models, and to allow the microphone; without them 
 `icon` is one of: `payments`, `chart`, `bolt`, `star`, `time`, `check`, `warning`, `heart`, `message`, `sparkle`,
 `mic`, `delete`, `settings`, `person`, `note`, `play`, `add`, `info`, `memory`, `open`, `watch`, `vibration`, `camera`,
 `home`, `notifications`, `phone`, `music`, `place`, `calendar`, `mail`, `battery`, `light`, `sleep`, `pulse`, `calm`,
-`assistant`, `layers`, `lock`, `wifi`, `car`, `code`, `search`, `weather`. A name this version does not know is drawn as the
+`assistant`, `layers`, `lock`, `wifi`, `car`, `code`, `search`, `weather`, `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`. A name this version does not know is drawn as the
 plain add-on icon.
 
 ### Actions
@@ -552,13 +552,14 @@ Autom8's own functions and what they return. Things are only added.
 an element kind, a field of an element, an `opens_on` moment. The rest of the add-on works.
 
 **The add-on level.** Everything added for add-ons raises one number, the add-on level. This document describes
-level 4.
+level 5.
 
 | Level | Autom8 | Added |
 |---|---|---|
 | 1 | 0.4.3 | Places, pages, elements and actions, storage, settings, `show`, `access`, `opens_on`. |
 | 3 | 0.5.0 | Floating pages (`float`, `bubble`, `input.continue`, `spoken`), `secret` settings. |
 | 4 | 0.6.0 | Live voice on floating pages (`live`). Settings: `colour`, `choice`, sliders (`min`, `max`, `step`, `unit`), `group`, `help`. Overlays: `handler`, `width` and `height`, and the page's `hole`, `resize`, `region`, `focus`, `outside`, `haptic`. `apps.icon`, `media.art`, `media.open`. |
+| 5 | 0.10.0 | `health.today`, `health.week` and `health.summary` (Health Connect, needs the Health data access). Page icons `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`. `howto`. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

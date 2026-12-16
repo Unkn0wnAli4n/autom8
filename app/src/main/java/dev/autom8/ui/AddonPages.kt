@@ -97,7 +97,7 @@ private val ElementIcons: Map<String, ImageVector> = mapOf("payments" to Icons.O
     "watch" to Icons.Outlined.Watch, "vibration" to Icons.Outlined.Vibration, "camera" to Icons.Outlined.PhotoCamera, "home" to Icons.Outlined.Home, "notifications" to Icons.Outlined.NotificationsNone,
     "phone" to Icons.Outlined.Smartphone, "music" to Icons.Outlined.MusicNote, "place" to Icons.Outlined.Place, "calendar" to Icons.Outlined.CalendarMonth, "mail" to Icons.Outlined.MailOutline, "battery" to Icons.Outlined.BatteryStd,
     "light" to Icons.Outlined.Lightbulb, "sleep" to Icons.Outlined.Bedtime, "pulse" to Icons.Outlined.MonitorHeart, "calm" to Icons.Outlined.SelfImprovement, "assistant" to Icons.Outlined.SmartToy, "layers" to Icons.Outlined.Layers,
-    "lock" to Icons.Outlined.Lock, "wifi" to Icons.Outlined.Wifi, "car" to Icons.Outlined.DirectionsCar, "code" to Icons.Outlined.Code, "search" to Icons.Outlined.Search, "weather" to Icons.Outlined.WbSunny)
+    "lock" to Icons.Outlined.Lock, "wifi" to Icons.Outlined.Wifi, "car" to Icons.Outlined.DirectionsCar, "code" to Icons.Outlined.Code, "search" to Icons.Outlined.Search, "package" to Icons.Outlined.Inventory2, "tag" to Icons.Outlined.Sell, "chat" to Icons.Outlined.Chat, "bluetooth" to Icons.Outlined.Bluetooth, "key" to Icons.Outlined.Key, "call" to Icons.Outlined.Call, "walk" to Icons.Outlined.DirectionsWalk, "weather" to Icons.Outlined.WbSunny)
 internal fun icon(name: Any?): ImageVector = ElementIcons[name?.toString()] ?: Icons.Outlined.Extension
 private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.toString()?.take(max).orEmpty()
 

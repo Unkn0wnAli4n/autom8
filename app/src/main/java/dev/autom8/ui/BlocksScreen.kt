@@ -91,7 +91,7 @@ internal val LocalBlockActions = staticCompositionLocalOf<BlockActions> { error(
                             AssistChip(onClick = { onSource(Workflow.source(Workflow.insert(blocks, blocks.size, BlockMoves.duplicate(clip), 0))) }, label = { Text("Paste at end") }, leadingIcon = { Icon(Icons.Outlined.ContentPaste, null, Modifier.size(18.dp)) })
                         }
                     }
-                    TriggerHat(trigger, dev.autom8.runtime.TriggerOptions.summary(trigger, dev.autom8.runtime.TriggerOptions.get(app, automationId)), onTrigger, if (trigger in TriggersWithOptions) onTriggerOptions else null)
+                    TriggerHat(trigger, dev.autom8.runtime.TriggerOptions.summaryFor(app, trigger, automationId), onTrigger, if (trigger in TriggersWithOptions) onTriggerOptions else null)
                     ExtraTriggers(app, automationId)
                     Box(Modifier.padding(start = 22.dp).width(3.dp).height(10.dp).background(Accent.Trigger.copy(alpha = .5f)))
                     CompositionLocalProvider(LocalCompactBlocks provides compact, LocalTopPositions provides { i, y -> positions[i] = y + scroll.value - canvas.top }) {
@@ -416,7 +416,7 @@ private val starters = listOf(
     var options by remember { mutableStateOf<dev.autom8.runtime.TriggerSlots.Extra?>(null) }
     extras.forEach { e ->
         val info = triggerInfo(e.type)
-        val summary = dev.autom8.runtime.TriggerOptions.summary(e.type, dev.autom8.runtime.TriggerOptions.get(app, "$automationId#${e.key}"))
+        val summary = dev.autom8.runtime.TriggerOptions.summaryFor(app, e.type, "$automationId#${e.key}")
         Surface(shape = RoundedCornerShape(3.dp), color = Accent.Trigger.copy(alpha = .10f), border = BorderStroke(1.dp, Accent.Trigger.copy(alpha = .35f)), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(info.icon, Accent.Trigger, 30)
@@ -430,6 +430,9 @@ private val starters = listOf(
             }
         }
     }
+    // What runs after this one finishes.
+    val followers = remember(tick, automationId) { dev.autom8.runtime.Chains.followers(app, automationId).map { it.name } }
+    if (followers.isNotEmpty()) Text("Then runs: " + followers.joinToString(", "), style = MaterialTheme.typography.labelMedium, color = Accent.Trigger, modifier = Modifier.padding(top = 6.dp, start = 4.dp))
     TextButton(onClick = { picking = true }) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Add another trigger") }
     if (picking) TriggerSheet("", onDismiss = { picking = false }) { type ->
         picking = false

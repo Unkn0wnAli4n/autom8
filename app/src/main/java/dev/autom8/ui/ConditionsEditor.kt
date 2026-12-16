@@ -24,6 +24,7 @@ internal fun conditionIcon(type: String): ImageVector = when (type) {
 @Composable internal fun ConditionsEditor(app: Autom8App, id: String) {
     var set by remember { mutableStateOf(Conditions.get(app, id)) }
     var editing by remember { mutableStateOf<Int?>(null) }          // index, or -1 for a new one
+    var waiting by remember { mutableStateOf(false) }
     fun save(s: Conditions.Set) { set = s; Conditions.set(app, id, s) }
     SectionHeader("Only when…")
     RowGroup {
@@ -40,11 +41,25 @@ internal fun conditionIcon(type: String): ImageVector = when (type) {
             ListRow(Conditions.describe(c), if (now) "True right now" else "Not true right now", conditionIcon(c.type), if (now) Accent.Device else Accent.Trigger, onClick = { editing = i },
                 trailing = { IconButton(onClick = { save(set.copy(list = set.list.filterIndexed { j, _ -> j != i })) }) { Icon(Icons.Outlined.Close, "Remove condition") } })
         }
-        if (set.list.isNotEmpty()) RowDivider()
+        if (set.list.isNotEmpty()) {
+            RowDivider()
+            ListRow("Only if still true after…", if (set.wait == 0) "Off" else "${set.wait} minute${if (set.wait == 1) "" else "s"}", Icons.Outlined.HourglassTop, onClick = { waiting = true })
+            RowDivider()
+        }
         ListRow("Add a condition", if (set.list.isEmpty()) "e.g. only on weekdays, only on home Wi-Fi, only while charging" else null, Icons.Outlined.AddCircleOutline, onClick = { editing = -1 })
     }
     if (set.list.isNotEmpty()) Text("Checked before each automatic run; when they aren't met it quietly doesn't run. Runs you start yourself always go ahead.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+    if (waiting) {
+        var text by remember { mutableStateOf(if (set.wait == 0) "" else set.wait.toString()) }
+        EditSheet("Only if still true after…", { waiting = false }, Icons.Outlined.HourglassTop, Accent.Logic, "Only when", primary = "Save",
+            onPrimary = { save(set.copy(wait = (text.toIntOrNull() ?: 0).coerceIn(0, Conditions.MAX_WAIT))); waiting = false }) {
+            OutlinedTextField(text, { text = it.filter { c -> c.isDigit() }.take(4) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Minutes") }, placeholder = { Text("0") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0, 5, 10, 30, 60).forEach { n -> FilterChip(text == (if (n == 0) "" else "$n") || text == "$n", { text = if (n == 0) "" else "$n" }, label = { Text(if (n == 0) "Off" else "$n min") }) } }
+            Text("When it's triggered and the conditions are met, it waits this long, then runs only if they are still met. If it's triggered again meanwhile, the wait starts over.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     editing?.let { index ->
         ConditionSheet(set.list.getOrNull(index), onDismiss = { editing = null }) { c ->
             save(set.copy(list = if (index < 0) set.list + c else set.list.mapIndexed { j, old -> if (j == index) c else old })); editing = null

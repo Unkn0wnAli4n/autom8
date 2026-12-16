@@ -102,6 +102,10 @@ internal object Setup {
         if (triggers.any { it.startsWith("call.") }) out += Step("phoneState", "Phone", "Lets it notice incoming and finished calls.", Icons.Outlined.PhoneInTalk, { has(Manifest.permission.READ_PHONE_STATE) }, ask = listOf(Manifest.permission.READ_PHONE_STATE), open = listOf(info))
         if ("phoneCalls" in grants) out += Step("calls", "Phone calls", "Lets it call, answer and hang up.", Icons.Outlined.Call, { has(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS) }, ask = listOf(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS), open = listOf(info))
         if ("calendar" in grants || triggers.any { it.startsWith("calendar.") }) out += Step("calendar", "Calendar", "Lets it read and add calendar events.", Icons.Outlined.CalendarMonth, { has(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR) }, ask = listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR), open = listOf(info))
+        if ("health" in grants || calls(source, "health")) out += if (dev.autom8.health.PhoneHealth.available(app)) Step("health", "Health Connect", "Lets it read your steps, heart rate and sleep. It only reads, and the data stays on your phone.", Icons.Outlined.MonitorHeart,
+                { dev.autom8.health.PhoneHealth.ready(app) }, open = listOf("Open Health Connect" to page(androidx.health.connect.client.HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS)), how = "Choose what to share, then tap Allow. If your watch uses Samsung Health, open Samsung Health → Settings → Health Connect and let it share too.")
+            else Step("healthInstall", "Health Connect", "Lets it read your steps, heart rate and sleep. Install or update Health Connect from the Play Store first.", Icons.Outlined.MonitorHeart, { dev.autom8.health.PhoneHealth.ready(app) },
+                open = listOf("Open the Play Store" to page(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata"))))
         if ("contacts" in grants) out += Step("contacts", "Contacts", "Lets it find people by name.", Icons.Outlined.Contacts, { has(Manifest.permission.READ_CONTACTS) }, ask = listOf(Manifest.permission.READ_CONTACTS), open = listOf(info))
         if (Build.VERSION.SDK_INT >= 29 && triggers.any { it == "steps.goal" }) out += Step("activity", "Physical activity", "Lets it count your steps.", Icons.Outlined.DirectionsWalk, { has(Manifest.permission.ACTIVITY_RECOGNITION) }, ask = listOf(Manifest.permission.ACTIVITY_RECOGNITION), open = listOf(info))
         if (Build.VERSION.SDK_INT >= 31 && triggers.any { it.startsWith("bluetooth.") }) out += Step("nearby", "Nearby devices", "Lets it notice Bluetooth devices connecting.", Icons.Outlined.Bluetooth, { has(Manifest.permission.BLUETOOTH_CONNECT) }, ask = listOf(Manifest.permission.BLUETOOTH_CONNECT), open = listOf(info))
@@ -202,8 +206,15 @@ internal object Setup {
     val current = if (!going) null else plan.steps.firstOrNull { done[it.id] == false && it.id !in skipped }
     val checked = done.size == plan.steps.size
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result -> if (result.values.any { !it }) current?.let { refused = refused + it.id } }
+    val healthAsk = rememberLauncherForActivityResult(androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()) { got ->
+        if (got.isEmpty()) current?.let { refused = refused + it.id } else Thread { runCatching { dev.autom8.health.PhoneHealth.recheck(); dev.autom8.health.PhoneHealth.sync(app) } }.start() }
     fun open(i: Intent) { runCatching { app.startActivity(i) }.onFailure { onMessage("That settings page couldn't be opened on this phone.") } }
     val finished = going && checked && current == null
+    var trying by remember { mutableStateOf(false) }
+    var testing by remember { mutableStateOf<Automation?>(null) }
+    var tested by remember { mutableStateOf<Pair<Automation, Long>?>(null) }
+    // The one to try for real once it's on: the first that starts by itself.
+    val triggered = remember(tick) { r.automations.mapNotNull { app.db.automation(it) }.firstOrNull { it.trigger != "manual" && !Modules.isModule(it) } }
     LaunchedEffect(finished) { if (finished && !plan.on && plan.blocked == null) { Setup.turnOn(app, r); tick++ } }
     EditSheet(r.title, onClose, if (r.addon != null) Icons.Outlined.Extension else if (basics) Icons.Outlined.WavingHand else Icons.Outlined.AccountTree, MaterialTheme.colorScheme.primary,
         subtitle = if (basics) "Getting started" else "Set up", dismissLabel = if (finished) "Done" else "Not now") {
@@ -218,6 +229,7 @@ internal object Setup {
                 if (plan.imported || r.automations.isNotEmpty()) Text("Only turn on things from people you trust.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val left = plan.steps.count { !it.optional && done[it.id] == false }
                 if (left > 0) Text(if (left == 1) "It turns on after one thing is allowed on your phone." else "It turns on after a few things are allowed on your phone, one at a time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!basics) OutlinedButton(onClick = { trying = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Visibility, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Try first") }
                 Button(onClick = { agreed = true }, modifier = Modifier.fillMaxWidth()) { Text("Turn on") }
             }
             else -> {
@@ -230,9 +242,10 @@ internal object Setup {
                     if (s === current) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(s.why, style = MaterialTheme.typography.bodyMedium)
                         val stuck = s.id in refused
-                        (if (stuck) "Android has stopped asking. Tap Open App info, then Permissions, then ${s.title}, and allow it." else s.how)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        (if (stuck && s.id == "health") "Open Health Connect, then App permissions, then Autom8, and allow steps, heart rate and sleep." else if (stuck) "Android has stopped asking. Tap Open App info, then Permissions, then ${s.title}, and allow it." else s.how)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         when {
                             s.run != null -> Button(onClick = { s.run.second() }, modifier = Modifier.fillMaxWidth()) { Text(s.run.first) }
+                            s.id == "health" && !stuck -> Button(onClick = { runCatching { healthAsk.launch(dev.autom8.health.PhoneHealth.permissions) }.onFailure { onMessage("Health Connect couldn't be opened on this phone.") } }, modifier = Modifier.fillMaxWidth()) { Text("Allow") }
                             s.ask.isNotEmpty() && !stuck -> Button(onClick = { ask.launch(s.ask.toTypedArray()) }, modifier = Modifier.fillMaxWidth()) { Text("Allow") }
                             else -> s.open.forEachIndexed { n, (label, intent) -> if (n == 0) Button(onClick = { open(intent) }, modifier = Modifier.fillMaxWidth()) { Text(label) } else OutlinedButton(onClick = { open(intent) }, modifier = Modifier.fillMaxWidth()) { Text(label) } }
                         }
@@ -242,9 +255,19 @@ internal object Setup {
                 if (finished) {
                     val left = plan.steps.filter { done[it.id] != true && !it.optional }
                     if (left.isEmpty()) Callout(if (basics) "You're set. Add an automation with New, or find one in the Library." else "${r.title} is on and ready.", icon = Icons.Outlined.CheckCircle, color = runColor("succeeded"))
-                    else Callout("${if (basics) "Automations" else r.title} may not work until ${left.joinToString(", ") { it.title.lowercase() }} ${if (left.size == 1) "is" else "are"} allowed.", icon = Icons.Outlined.Info, color = Accent.Trigger)
+                    if (left.isEmpty()) { if (triggered != null) OutlinedButton(onClick = { testing = triggered }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Science, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Try it now") } }
+                    else { val who = if (basics) "Automations" else r.title; val rest = left.filter { it.id != "watch" }
+                        Callout(listOfNotNull(rest.takeIf { it.isNotEmpty() }?.let { "$who may not work until ${it.joinToString(", ") { s -> s.title.lowercase() }} ${if (it.size == 1) "is" else "are"} allowed." },
+                            "Connect your watch any time from the Watch page to use it with $who.".takeIf { left.any { it.id == "watch" } }).joinToString(" "), icon = Icons.Outlined.Info, color = Accent.Trigger) }
                 }
             }
         }
     }
+    if (trying) TrySheet(app, r.title, onDismiss = { trying = false }) {
+        val addon = r.addon?.let { UserAddons.get(app.db, it) }
+        if (addon != null) dev.autom8.runtime.TryMode.addon(app, addon) { x -> samplePayload(app, x.id, x.trigger) }
+        else r.automations.mapNotNull { app.db.automation(it) }.filter { !Modules.isModule(it) }.map { a -> dev.autom8.runtime.TryMode.run(app, a, a.trigger, samplePayload(app, a.id, a.trigger)) }
+    }
+    testing?.let { a -> TestEventSheet(app, a.id, a.trigger, onDismiss = { testing = null }) { payload -> testing = null; tested = a to System.currentTimeMillis(); Scheduler.test(app, a, null, a.trigger, payload) } }
+    tested?.let { (a, since) -> RunSheet(app, a.id, since, "test", "sample event", onDismiss = { tested = null }, onHistory = { tested = null }) }
 }

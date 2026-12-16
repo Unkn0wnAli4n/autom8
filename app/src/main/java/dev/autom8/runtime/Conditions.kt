@@ -14,10 +14,23 @@ import java.time.LocalDateTime
  * "Only when…" conditions on an automation's triggers, set without code (editor → settings → Conditions).
  * Stored as settings conditions.<id> = {mode = "all" | "any", list = [{type, value, not}]}. Checked before every
  * automatic run (runs you start yourself always go ahead); a run that's held back is logged as skipped.
+ * wait (minutes, optional, 0 = off): when the trigger fires and the conditions hold, look again that much later (with the
+ * same event) and run only if they still hold. A newer firing replaces a look that is still waiting.
  */
 object Conditions {
     data class Condition(val type: String, val value: String = "", val not: Boolean = false)
-    data class Set(val mode: String = "all", val list: List<Condition> = emptyList())
+    data class Set(val mode: String = "all", val list: List<Condition> = emptyList(), val wait: Int = 0)
+
+    /** What to do with an automatic run: go ahead, not run, or look again in a while. */
+    enum class Decision { Run, Skip, Wait }
+
+    /** [holds]: the conditions hold now (true when there are none). [recheck]: this is the second look. */
+    fun decide(s: Set, holds: Boolean, recheck: Boolean): Decision = when {
+        s.list.isEmpty() -> Decision.Run
+        !holds -> Decision.Skip
+        s.wait > 0 && !recheck -> Decision.Wait
+        else -> Decision.Run
+    }
 
     /** type → (label, what value means). */
     val Types = linkedMapOf(
@@ -40,11 +53,14 @@ object Conditions {
     fun get(context: Context, id: String): Set {
         val m = context.autom8.db.get("settings", "conditions.$id") as? Map<*, *> ?: return Set()
         val list = (m["list"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { c -> Condition(c["type"].toString(), c["value"]?.toString().orEmpty(), c["not"] == true) } }
-        return Set(if (m["mode"] == "any") "any" else "all", list)
+        return Set(if (m["mode"] == "any") "any" else "all", list, ((m["wait"] as? Number)?.toInt() ?: 0).coerceIn(0, MAX_WAIT))
     }
 
     fun set(context: Context, id: String, s: Set) = context.autom8.db.set("settings", "conditions.$id",
-        if (s.list.isEmpty()) null else mapOf("mode" to s.mode, "list" to s.list.map { mapOf("type" to it.type, "value" to it.value, "not" to it.not) }))
+        if (s.list.isEmpty() && s.wait <= 0) null else mapOf("mode" to s.mode, "list" to s.list.map { mapOf("type" to it.type, "value" to it.value, "not" to it.not) }) + (if (s.wait > 0) mapOf("wait" to s.wait) else emptyMap()))
+
+    /** The longest wait, in minutes (a day). */
+    const val MAX_WAIT = 1440
 
     fun describe(c: Condition): String {
         val (label, _) = Types[c.type] ?: (c.type to "")
@@ -113,8 +129,8 @@ object Conditions {
     }.getOrNull()
 
     /** Why the conditions block a run now, or null when they're met (or there are none). */
-    fun blocked(context: Context, id: String): String? {
-        val s = get(context, id)
+    fun blocked(context: Context, id: String): String? = blocked(context, get(context, id))
+    fun blocked(context: Context, s: Set): String? {
         if (s.list.isEmpty()) return null
         val failing = s.list.filterNot { holds(context, it) }
         return when {

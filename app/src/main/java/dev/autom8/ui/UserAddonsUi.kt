@@ -168,6 +168,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
                 } }
                 Text("Functions this add-on gives your scripts.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             }
+            RecentUse(app, dev.autom8.runtime.PermissionUse.ownerOf("", a.id), null)
             if (assets.isNotEmpty()) { SectionHeader("Assets"); Text(assets.joinToString { it.name }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
             Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

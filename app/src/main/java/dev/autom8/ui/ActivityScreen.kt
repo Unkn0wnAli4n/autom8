@@ -107,11 +107,18 @@ private fun dayLabel(t: Long): String {
         .combinedClickable(onClick = onOpen, onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true })) {
         Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBadge(when (r.state) { "succeeded" -> Icons.Outlined.CheckCircle; "running", "queued" -> Icons.Outlined.PlayCircle; "cancelled" -> Icons.Outlined.Cancel; else -> Icons.Outlined.ErrorOutline }, color, 36)
+            val sentence = remember(r.id, r.state, r.story) { RunStory.of(r) }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(r.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(runLabel(r.state), SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(r.started)), duration(r.started, r.ended)).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (r.error.isNotBlank()) Text(r.error.lineSequence().first(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (sentence != null) {
+                    Text(sentence, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(r.name, SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(r.started)), duration(r.started, r.ended)).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(r.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(runLabel(r.state), SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(r.started)), duration(r.started, r.ended)).filter { it.isNotBlank() }.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (r.error.isNotBlank()) Text(r.error.lineSequence().first(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
             // A run that didn't make it offers what you'd want next: another go. The rest can be cleared away.
             if (automation != null && r.state !in setOf("running", "queued", "succeeded", "cancelled")) IconButton(onClick = { Scheduler.enqueue(app, automation); onChanged() }) { Icon(Icons.Outlined.Replay, "Run ${r.name} again", tint = MaterialTheme.colorScheme.primary) }
@@ -144,6 +151,7 @@ private fun dayLabel(t: Long): String {
             val shots = dev.autom8.system.ScreenOcr.stepShots(app, r.id)
             if (shots.isNotEmpty()) item { RunReplay(shots, logs) }
             item {
+                RunStory.of(r)?.let { Text(it, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp)) }
                 Text("Started ${date(r.started)}${duration(r.started, r.ended).let { if (it.isBlank()) "" else " · took $it" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (r.state == "running" || r.state == "queued") OutlinedButton(onClick = { Scheduler.cancel(app, r.automationId) }, modifier = Modifier.padding(top = 8.dp)) { Icon(Icons.Outlined.Stop, null); Spacer(Modifier.width(6.dp)); Text("Cancel execution") }
                 if (r.error.isNotBlank()) Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {

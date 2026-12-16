@@ -39,17 +39,19 @@ data class Automation(val id: String = UUID.randomUUID().toString(), val name: S
     /** Where this trigger's options live: trigger.<id> for the main trigger, trigger.<id>#<slot> for additional ones. */
     val optionsId: String get() = if (slot == null) id else "$id#$slot"
 }
-data class Run(val id: String, val automationId: String, val name: String, val state: String, val started: Long, val ended: Long, val error: String)
+data class Run(val id: String, val automationId: String, val name: String, val state: String, val started: Long, val ended: Long, val error: String,
+    /** What the run did, as JSON (see dev.autom8.ui.RunStory); empty for runs from before it was recorded. */
+    val story: String = "")
 data class Entry(val level: String, val message: String, val time: Long, val id: Long = 0, val runId: String = "")
 data class DataValue(val id: String, val name: String, val type: String, val value: Any?, val description: String, val updated: Long)
-class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(context,name,null,3) {
+class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(context,name,null,4) {
     /** Told about every line a run writes (for live views of a run). */
     @Volatile var onLog: ((String,String,String)->Unit)? = null
     /** Told when a run ends (its id, how it ended, the error if any). */
     @Volatile var onFinish: ((String,String,String)->Unit)? = null
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE automations(id TEXT PRIMARY KEY,name TEXT NOT NULL,source TEXT NOT NULL,enabled INTEGER NOT NULL,trigger TEXT NOT NULL,grants TEXT NOT NULL,updated INTEGER NOT NULL,timeout_seconds INTEGER NOT NULL DEFAULT 120,group_name TEXT NOT NULL DEFAULT '')")
-        db.execSQL("CREATE TABLE runs(id TEXT PRIMARY KEY,automation_id TEXT NOT NULL,name TEXT NOT NULL,state TEXT NOT NULL,started INTEGER NOT NULL,ended INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE TABLE runs(id TEXT PRIMARY KEY,automation_id TEXT NOT NULL,name TEXT NOT NULL,state TEXT NOT NULL,started INTEGER NOT NULL,ended INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '',story TEXT NOT NULL DEFAULT '')")
         db.execSQL("CREATE TABLE logs(id INTEGER PRIMARY KEY AUTOINCREMENT,run_id TEXT NOT NULL,level TEXT NOT NULL,message TEXT NOT NULL,time INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX logs_run ON logs(run_id)")
         db.execSQL("CREATE TABLE kv(namespace TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(namespace,key))")
@@ -63,13 +65,14 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
         db.execSQL("CREATE TABLE IF NOT EXISTS deleted_automations(id TEXT PRIMARY KEY)")
     }
     override fun onUpgrade(db: SQLiteDatabase,old: Int,new: Int) {
-        // Step-by-step, non-destructive migrations: 1 → 2 → 3.
-        require(old in 1..2 && new==3) {"No migration from $old to $new; refusing destructive fallback"}
+        // Step-by-step, non-destructive migrations: 1 → 2 → 3 → 4.
+        require(old in 1..3 && new==4) {"No migration from $old to $new; refusing destructive fallback"}
         if(old<2) {
             db.execSQL("ALTER TABLE automations ADD COLUMN timeout_seconds INTEGER NOT NULL DEFAULT 120")
             createV2Tables(db)
         }
         if(old<3) db.execSQL("ALTER TABLE automations ADD COLUMN group_name TEXT NOT NULL DEFAULT ''")
+        if(old<4) db.execSQL("ALTER TABLE runs ADD COLUMN story TEXT NOT NULL DEFAULT ''")
     }
     /** Renames a group (or ungroups with an empty name) without touching anything else. */
     fun renameGroup(from: String, to: String) {writableDatabase.execSQL("UPDATE automations SET group_name=? WHERE group_name=?",arrayOf(to.trim().take(60),from))}
@@ -99,8 +102,8 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
         } finally {db.endTransaction()}
     }
     fun start(a: Automation,id: String) { writableDatabase.insertOrThrow("runs",null,ContentValues().apply {put("id",id);put("automation_id",a.id);put("name",a.name);put("state","running");put("started",System.currentTimeMillis())}) }
-    fun finish(id: String,state: String,error: String="") { runCatching {onFinish?.invoke(id,state,error)}; writableDatabase.update("runs",ContentValues().apply {put("state",state);put("ended",System.currentTimeMillis());put("error",error.take(4000))},"id=?", arrayOf(id)) }
-    fun runs(): List<Run> = readableDatabase.rawQuery("SELECT * FROM runs ORDER BY started DESC LIMIT 150",null).use { c -> buildList {while(c.moveToNext()) add(Run(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4),c.getLong(5),c.getString(6))) } }
+    fun finish(id: String,state: String,error: String="",story: String?=null) { runCatching {onFinish?.invoke(id,state,error)}; writableDatabase.update("runs",ContentValues().apply {put("state",state);put("ended",System.currentTimeMillis());put("error",error.take(4000));story?.let {put("story",it.take(8000))}},"id=?", arrayOf(id)) }
+    fun runs(): List<Run> = readableDatabase.rawQuery("SELECT id,automation_id,name,state,started,ended,error,story FROM runs ORDER BY started DESC LIMIT 150",null).use { c -> buildList {while(c.moveToNext()) add(Run(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4),c.getLong(5),c.getString(6),c.getString(7) ?: "")) } }
     fun log(id: String,level: String,message: String) { runCatching {onLog?.invoke(id,level,message)}; writableDatabase.insertOrThrow("logs",null,ContentValues().apply { put("run_id",id);put("level",level);put("message",message.take(8000));put("time",System.currentTimeMillis()) }) }
     /** Per-automation run stats since [since]: counts by outcome, average duration and the last run. */
     data class RunStat(val automationId: String, val name: String, val runs: Int, val succeeded: Int, val failed: Int, val cancelled: Int, val skipped: Int, val avgMs: Long, val last: Long)

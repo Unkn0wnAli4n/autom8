@@ -21,8 +21,16 @@ object Scheduler {
      * arrive while another is waiting, which is how "screen off" and busy notification triggers used to get lost.
      */
     fun enqueue(context: Context,a: Automation,type: String="manual",payload: Map<String,Any?> = emptyMap(),delivery: String=UUID.randomUUID().toString()) {
-        val event=mapOf("type" to mapOf("__symbol" to context.autom8.registry.symbols().first {it.path.startsWith("events.types.") && it.canonical==type}.path),"time" to System.currentTimeMillis())+payload
-        Runner.submit(context.applicationContext,a.id,type,Json.encode(event),delivery,0,false)
+        Runner.submit(context.applicationContext,a.id,type,Json.encode(event(context,type,payload)),delivery,0,false)
+    }
+    /** The event a run of [type] gets: its type, the time, and the trigger's details. */
+    fun event(context: Context,type: String,payload: Map<String,Any?>): Map<String,Any?> =
+        mapOf("type" to mapOf("__symbol" to (context.autom8.registry.symbols().firstOrNull {it.path.startsWith("events.types.") && it.canonical==type}?.path ?: "events.types.Manual")),"time" to System.currentTimeMillis())+payload
+    /** "Only if still true after N minutes": looks again later with the same event. A newer firing replaces one still waiting. */
+    fun recheck(context: Context,a: Automation,eventJson: String,minutes: Int) {
+        val input=workDataOf("automation" to a.id,"event" to eventJson,"delivery" to UUID.randomUUID().toString(),"recheck" to true)
+        WorkManager.getInstance(context).enqueueUniqueWork("recheck.${a.id}",ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<AutomationWorker>().setInputData(input).addTag("automation.${a.id}").setInitialDelay(minutes.toLong(),TimeUnit.MINUTES).build())
     }
     /** A failed run tried again after [delayMs] with the same event (attempt counts up). */
     fun retry(context: Context,a: Automation,eventJson: String,attempt: Int,delayMs: Long) {
@@ -54,7 +62,7 @@ object Scheduler {
             wm.enqueueUniquePeriodicWork("schedule.${a.id}",ExistingPeriodicWorkPolicy.KEEP,request)
         } else wm.cancelUniqueWork("schedule.${a.id}")
     }
-    fun cancel(context: Context,id: String) {Runner.clear(id);dev.autom8.system.Overlay.closeOwned(id);RuntimeControl.active[id]?.set(true);WorkManager.getInstance(context).cancelUniqueWork("run.$id");WorkManager.getInstance(context).cancelUniqueWork("messages.$id")}
+    fun cancel(context: Context,id: String) {Runner.clear(id);dev.autom8.system.Overlay.closeOwned(id);RuntimeControl.active[id]?.set(true);WorkManager.getInstance(context).cancelUniqueWork("run.$id");WorkManager.getInstance(context).cancelUniqueWork("messages.$id");WorkManager.getInstance(context).cancelUniqueWork("recheck.$id")}
     fun delete(context: Context,id: String) {cancel(context,id);WorkManager.getInstance(context).cancelAllWorkByTag("automation.$id");context.autom8.db.delete(id);context.autom8.integrations.deleteAutomation(id)}
     fun restore(context: Context) {context.autom8.db.automations().forEach {configure(context,it)}}
 }
@@ -63,7 +71,7 @@ class AutomationWorker(context: Context,params: WorkerParameters): CoroutineWork
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val id=inputData.getString("automation") ?: return@withContext Result.failure()
         val scheduled=inputData.getBoolean("scheduled",false)
-        Runner.execute(applicationContext,id,if(scheduled)"scheduled" else "",inputData.getString("event") ?: "{}",inputData.getString("delivery") ?: UUID.randomUUID().toString(),inputData.getInt("attempt",0),scheduled) {isStopped}
+        Runner.execute(applicationContext,id,if(scheduled)"scheduled" else "",inputData.getString("event") ?: "{}",inputData.getString("delivery") ?: UUID.randomUUID().toString(),inputData.getInt("attempt",0),scheduled,inputData.getBoolean("recheck",false)) {isStopped}
         Result.success()
     }
 }
@@ -102,7 +110,7 @@ object Runner {
     }
 
     /** One run, start to finish, on the calling thread. */
-    fun execute(context: Context,id: String,type: String,eventJson: String,run: String,attempt: Int,scheduled: Boolean,stopped: ()->Boolean) {
+    fun execute(context: Context,id: String,type: String,eventJson: String,run: String,attempt: Int,scheduled: Boolean,recheck: Boolean=false,stopped: ()->Boolean) {
         val app=context.autom8
         val saved=app.db.automation(id) ?: return
         val override=app.db.get("test_sources",run) as? String
@@ -120,7 +128,15 @@ object Runner {
         // Battery/data budgets apply to automatic runs; ones you start yourself always go ahead.
         val automatic=scheduled || !manual
         // "Only when…" conditions: quietly not run (no Activity entry: a trigger like screen-on fires all day).
-        if(!isTest && automatic && Conditions.blocked(context,a.id)!=null) return
+        // With "only if still true after N minutes" a run that may go ahead first waits, then looks again.
+        if(!isTest && automatic) {
+            val conditions=Conditions.get(context,a.id)
+            when(Conditions.decide(conditions,conditions.list.isEmpty() || Conditions.blocked(context,conditions)==null,recheck)) {
+                Conditions.Decision.Skip -> return
+                Conditions.Decision.Wait -> {Scheduler.recheck(context,saved,Json.encode(event),conditions.wait);return}
+                Conditions.Decision.Run -> {}
+            }
+        }
         if(!isTest && automatic) RunPolicy.blocked(context,a)?.let {why->
             app.db.start(a,run);app.db.log(run,"INFO","Skipped: $why");app.db.finish(run,"skipped","Skipped: $why");return
         }
@@ -133,17 +149,23 @@ object Runner {
             val uid=android.os.Process.myUid();val bytesBefore=android.net.TrafficStats.getUidRxBytes(uid)+android.net.TrafficStats.getUidTxBytes(uid)
             fun used()=(android.net.TrafficStats.getUidRxBytes(uid)+android.net.TrafficStats.getUidTxBytes(uid)-bytesBefore).coerceAtLeast(0)
             val started=System.nanoTime()
+            val registry=app.refreshRegistry()
+            val engine=LuaEngine(context,app.db,registry,app.secrets)
+            // Reading notifications (the trigger hands their contents over) counts as using notification access.
+            val trigger=(event["type"] as? Map<*,*>)?.get("__symbol")?.toString()?.let {p->runCatching {registry.symbol(p).canonical}.getOrNull()} ?: if(scheduled)"scheduled" else type
+            if(!isTest && (trigger.startsWith("notification.") || trigger=="messages.received")) PermissionUse.count(context,PermissionUse.ownerOf(a.id,dev.autom8.data.UserAddons.owner(app.db,a.id)),"notificationEvents")
             try {
-                val registry=app.refreshRegistry()
-                LuaEngine(context,app.db,registry,app.secrets).execute(a,run,event,{stopped() || cancelled.get()},a.timeoutSeconds*1000L)
+                engine.execute(a,run,event,{stopped() || cancelled.get()},a.timeoutSeconds*1000L)
                 app.db.log(run,"INFO","Completed in ${(System.nanoTime()-started)/1_000_000} ms")
-                app.db.finish(run,"succeeded")
+                app.db.finish(run,"succeeded","",engine.story(trigger,event))
+                if(!isTest)runCatching {Chains.finished(context,saved,run,"succeeded","",event)}
                 if(!isTest)RunPolicy.record(context,a.id,used())
             } catch(e: Exception) {
                 val state=if(stopped() || cancelled.get() || e.message.orEmpty().contains("cancelled",true)) "cancelled" else "failed"
                 val message=friendlyError(app.secrets.redact(e.message ?: e.javaClass.simpleName))
-                app.db.log(run,"ERROR",message);app.db.finish(run,state,message)
+                app.db.log(run,"ERROR",message);app.db.finish(run,state,message,engine.story(trigger,event))
                 if(!isTest) {
+                    runCatching {Chains.finished(context,saved,run,state,message,event)}
                     RunPolicy.record(context,a.id,used())
                     val policy=RunPolicy.get(context,a.id)
                     if(state=="failed") {
