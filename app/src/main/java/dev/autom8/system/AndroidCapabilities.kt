@@ -16,6 +16,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 
 class AndroidCapabilities(private val context: Context,private val db: Database,private val registry: Registry) {
+    /** Listening belongs to the add-on (any of its scripts can pause or stop it), or else to the automation. */
+    private fun soundOwner(automationId: String) = dev.autom8.data.UserAddons.owner(db,automationId) ?: automationId
     private fun symbol(v: Any?)=registry.symbol((v as? Map<*,*>)?.get("__symbol") as? String ?: error("Expected symbolic value")).canonical
     private fun stream(v: Any?)=when(symbol(v)) {"music"->AudioManager.STREAM_MUSIC;"ring"->AudioManager.STREAM_RING;"alarm"->AudioManager.STREAM_ALARM;"notification"->AudioManager.STREAM_NOTIFICATION;"call"->AudioManager.STREAM_VOICE_CALL;else->error("Unknown stream")}
     private val audio get()=context.getSystemService(AudioManager::class.java)
@@ -173,6 +175,13 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "overlay.show"->mapOf("id" to Overlay.show(context,args,dev.autom8.runtime.LuaEngine.RunContext.run.get(),automation.id))
         "overlay.wait"->Overlay.waitEvent(args["id"].toString(),(args["seconds"] as? Number)?.toDouble()) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
         "overlay.send"->{Overlay.send(args["id"].toString(),args["data"]);null}
+        "sound.listen"->Sound.listen(context,soundOwner(automation.id),args)
+        "sound.pause"->Sound.pause(context,soundOwner(automation.id),args["id"] as? String,true)
+        "sound.resume"->Sound.pause(context,soundOwner(automation.id),args["id"] as? String,false)
+        "sound.stop"->{Sound.stop(context,soundOwner(automation.id),args["id"] as? String);null}
+        "sound.state"->Sound.state(soundOwner(automation.id),args["id"] as? String)
+        "sound.play"->Sound.play(context,registry,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "sound.stopPlaying"->{Sound.stopPlaying();null}
         "overlay.close"->{(args["id"] as? String)?.let {Overlay.close(it)} ?: Overlay.closeAll();null}
         "device.flash"->PhoneFeatures.flash(context,args) {check(dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()!=true) {"Execution cancelled"}}
         "device.wake"->PhoneFeatures.wake(context,(args["seconds"] as? Number)?.toDouble() ?: 10.0)

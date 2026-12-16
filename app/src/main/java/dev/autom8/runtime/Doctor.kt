@@ -21,7 +21,7 @@ object Doctor {
         trigger == "manual" || trigger == Modules.TRIGGER -> null
         trigger == Chains.TRIGGER -> TriggerOptions.text(TriggerOptions.get(c, optionsId), "automation").let { src ->
             if (src.isEmpty()) "It doesn't say which automation it runs after." to null else if (c.autom8.db.automation(src) == null) "The automation it runs after was deleted." to null else null }
-        !RuntimeService.running && trigger !in setOf("interval", "time.daily", "webhook", "custom", "nfc.tag", "voice.command", "qr.scanned", Chains.TRIGGER) -> "Autom8's background engine is off, so this trigger is never noticed." to "engine"
+        !RuntimeService.running && trigger !in setOf("interval", "time.daily", "webhook", "custom", "nfc.tag", "voice.command", "qr.scanned", Chains.TRIGGER, dev.autom8.system.Sound.TRIGGER) -> "Autom8's background engine is off, so this trigger is never noticed." to "engine"
         trigger.startsWith("notification.") || trigger == "messages.received" -> if (c.packageName !in androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(c)) "Autom8 doesn't have notification access." to "permissions" else null
         trigger == "screen.text" || trigger == "fingerprint.swipe" -> if (android.provider.Settings.Secure.getString(c.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains(c.packageName + "/") != true) "Autom8's UI automation (accessibility) is switched off." to "permissions" else null
         trigger.startsWith("location.") || trigger == "car.parked" -> if (!allowed(c, android.Manifest.permission.ACCESS_FINE_LOCATION)) "Location isn't allowed." to "permissions"

@@ -36,6 +36,11 @@ internal object RunStory {
             "audio.setRinger" -> "set" to "the ringer to ${first.lowercase().ifBlank { "a mode" }}"
             "audio.setVolume" -> "change" to "the volume"
             "device.vibrate" -> "vibrate" to ""
+            "sound.listen" -> "start" to "listening"
+            "sound.stop" -> "stop" to "listening"
+            "sound.pause" -> "pause" to "listening"
+            "sound.resume" -> "resume" to "listening"
+            "sound.play" -> "play" to "a sound"
             "overlay.show" -> "show" to "something over other apps"
             "overlay.close" -> "take" to "away what it showed over other apps"
             "overlay.send" -> "update" to "what it shows over other apps"
@@ -63,7 +68,7 @@ internal object RunStory {
         "wait" to "waited", "change" to "changed", "stop" to "stopped", "press" to "pressed", "find" to "found", "increase" to "increased",
         "reply" to "replied", "save" to "saved", "draw" to "drew", "render" to "rendered", "flash" to "flashed", "wake" to "woke", "vibrate" to "vibrated",
         "share" to "shared", "download" to "downloaded", "export" to "exported", "rename" to "renamed", "text" to "texted", "message" to "messaged",
-        "clear" to "cleared", "do" to "did", "look" to "looked", "create" to "created", "pause" to "paused", "dismiss" to "dismissed",
+        "clear" to "cleared", "do" to "did", "look" to "looked", "create" to "created", "pause" to "paused", "resume" to "resumed", "dismiss" to "dismissed",
         "snooze" to "snoozed", "connect" to "connected", "disconnect" to "disconnected", "toggle" to "toggled", "record" to "recorded",
         "transcribe" to "transcribed", "remember" to "remembered", "forget" to "forgot", "pick" to "picked", "verify" to "verified", "list" to "listed",
         "update" to "updated", "use" to "used", "tell" to "told", "handle" to "handled", "convert" to "converted", "recall" to "recalled", "force-stop" to "force-stopped",
@@ -92,6 +97,7 @@ internal object RunStory {
             "screen.off" -> "the screen turned off"
             "device.boot" -> "the phone restarted"
             "device.shake" -> "the phone was shaken"
+            "sound.heard" -> when (s("gesture")) { "wave" -> "a hand waved near the phone"; "toward" -> "something came towards the phone"; "away" -> "something moved away from the phone"; else -> "it heard " + (s("detector") ?: "a sound") }
             "headphones.connected" -> "headphones were plugged in"
             "headphones.disconnected" -> "headphones were removed"
             "wifi.connected" -> "the phone joined " + (s("ssid") ?: "Wi-Fi")

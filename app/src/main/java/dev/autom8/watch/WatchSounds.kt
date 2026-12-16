@@ -29,6 +29,8 @@ object WatchSounds {
     private val HASH = Regex("[0-9a-f]{64}")
 
     private fun dir(context: Context) = File(context.filesDir, "watch-sounds").apply { mkdirs() }
+    /** Where a prepared sound file is kept (by its hash), for playing it on the phone too. */
+    fun file(context: Context, hash: String) = File(dir(context), hash)
 
     /** A copy of [value] with every {clip = asset} turned into {clip = hash}; the files are made ready to cross. */
     fun prepare(context: Context, registry: dev.autom8.core.Registry, value: Any?): Any? {

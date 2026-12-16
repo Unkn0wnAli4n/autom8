@@ -92,7 +92,7 @@ object AddonNav {
 
 private val ElementIcons: Map<String, ImageVector> = mapOf("payments" to Icons.Outlined.Payments, "chart" to Icons.Outlined.Insights, "bolt" to Icons.Outlined.Bolt, "star" to Icons.Outlined.StarOutline, "time" to Icons.Outlined.Schedule,
     "check" to Icons.Outlined.CheckCircleOutline, "warning" to Icons.Outlined.WarningAmber, "heart" to Icons.Outlined.FavoriteBorder, "message" to Icons.Outlined.ChatBubbleOutline, "sparkle" to Icons.Outlined.AutoAwesome,
-    "mic" to Icons.Outlined.Mic, "delete" to Icons.Outlined.DeleteOutline, "settings" to Icons.Outlined.Settings, "person" to Icons.Outlined.PersonOutline, "note" to Icons.Outlined.StickyNote2, "play" to Icons.Outlined.PlayArrow,
+    "mic" to Icons.Outlined.Mic, "sensors" to Icons.Outlined.Sensors, "delete" to Icons.Outlined.DeleteOutline, "settings" to Icons.Outlined.Settings, "person" to Icons.Outlined.PersonOutline, "note" to Icons.Outlined.StickyNote2, "play" to Icons.Outlined.PlayArrow,
     "add" to Icons.Outlined.Add, "info" to Icons.Outlined.Info, "memory" to Icons.Outlined.Psychology, "open" to Icons.Outlined.OpenInNew,
     "watch" to Icons.Outlined.Watch, "vibration" to Icons.Outlined.Vibration, "camera" to Icons.Outlined.PhotoCamera, "home" to Icons.Outlined.Home, "notifications" to Icons.Outlined.NotificationsNone,
     "phone" to Icons.Outlined.Smartphone, "music" to Icons.Outlined.MusicNote, "place" to Icons.Outlined.Place, "calendar" to Icons.Outlined.CalendarMonth, "mail" to Icons.Outlined.MailOutline, "battery" to Icons.Outlined.BatteryStd,

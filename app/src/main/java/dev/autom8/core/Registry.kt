@@ -90,7 +90,7 @@ class Registry {
                 "PlaceEnter" to "location.enter", "PlaceExit" to "location.exit", "BluetoothConnected" to "bluetooth.connected", "BluetoothDisconnected" to "bluetooth.disconnected",
                 "WifiConnected" to "wifi.connected", "WifiDisconnected" to "wifi.disconnected", "VpnConnected" to "vpn.connected", "VpnDisconnected" to "vpn.disconnected", "HeadphonesConnected" to "headphones.connected", "HeadphonesDisconnected" to "headphones.disconnected",
                 "CallRinging" to "call.ringing", "CallAnswered" to "call.answered", "CallEnded" to "call.ended", "AppClosed" to "app.closed", "ScreenText" to "screen.text",
-                "Shake" to "device.shake", "FaceDown" to "device.faceDown", "FaceUp" to "device.faceUp", "NfcTag" to "nfc.tag", "Webhook" to "webhook", "Custom" to "custom", "AutomationFinished" to "automation.finished")
+                "Shake" to "device.shake", "FaceDown" to "device.faceDown", "FaceUp" to "device.faceUp", "SoundHeard" to "sound.heard", "NfcTag" to "nfc.tag", "Webhook" to "webhook", "Custom" to "custom", "AutomationFinished" to "automation.finished")
             enum("notifications.Priority", "Default" to "default", "High" to "high", "Low" to "low")
             enum("device.Charging", "Charging" to "charging", "Discharging" to "discharging", "Full" to "full", "Unknown" to "unknown")
             enum("device.Connectivity", "WiFi" to "wifi", "Cellular" to "cellular", "Other" to "other", "Offline" to "offline")

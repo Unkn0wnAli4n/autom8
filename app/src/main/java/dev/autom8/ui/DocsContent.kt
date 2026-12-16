@@ -1082,5 +1082,6 @@ private fun accessExplanation(key: String) = when (key) {
     "uiControl" -> "Read the screen and tap through the accessibility service."
     "shizuku" -> "Run the supported privileged Shizuku operations."
     "phoneCalls" -> "Phone people, answer and end calls."
+    "microphone" -> "Use the microphone, for example for sonar. Nothing is recorded or saved."
     else -> ""
 }

@@ -62,7 +62,7 @@ object Scheduler {
             wm.enqueueUniquePeriodicWork("schedule.${a.id}",ExistingPeriodicWorkPolicy.KEEP,request)
         } else wm.cancelUniqueWork("schedule.${a.id}")
     }
-    fun cancel(context: Context,id: String) {Runner.clear(id);dev.autom8.system.Overlay.closeOwned(id);RuntimeControl.active[id]?.set(true);WorkManager.getInstance(context).cancelUniqueWork("run.$id");WorkManager.getInstance(context).cancelUniqueWork("messages.$id");WorkManager.getInstance(context).cancelUniqueWork("recheck.$id")}
+    fun cancel(context: Context,id: String) {Runner.clear(id);dev.autom8.system.Overlay.closeOwned(id);dev.autom8.system.Sound.stopOwned(context,id);RuntimeControl.active[id]?.set(true);WorkManager.getInstance(context).cancelUniqueWork("run.$id");WorkManager.getInstance(context).cancelUniqueWork("messages.$id");WorkManager.getInstance(context).cancelUniqueWork("recheck.$id")}
     fun delete(context: Context,id: String) {cancel(context,id);WorkManager.getInstance(context).cancelAllWorkByTag("automation.$id");context.autom8.db.delete(id);context.autom8.integrations.deleteAutomation(id)}
     fun restore(context: Context) {context.autom8.db.automations().forEach {configure(context,it)}}
 }

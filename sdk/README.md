@@ -15,6 +15,7 @@ You need a text editor and Python 3. You do not need Android Studio.
 - [Places: putting things into Autom8's screens](#places-putting-things-into-autom8s-screens)
 - [Assets](#assets)
 - [Buzzes and sounds on the watch](#buzzes-and-sounds-on-the-watch)
+- [Sound: listening and playing](#sound-listening-and-playing)
 - [Access and safety](#access-and-safety)
 - [Testing on a phone](#testing-on-a-phone)
 - [Limits](#limits)
@@ -537,6 +538,51 @@ most; it crosses to the watch once and stays there while something uses it.
 `watch.tapTime` takes the same symbols, with `times`: one score per minute of the day, 1440 of them (or 720 for a
 12-hour clock), worked out by your add-on. The watch then plays the score for the minute it is lifted in.
 
+## Sound: listening and playing
+
+`sound.listen` lets a script react to what the phone hears, without recording anything. You say what to listen for
+(detectors), and optionally what steady tones to play while listening. The app does the listening; your scripts get a
+`sound.heard` trigger each time a detector notices something.
+
+```lua
+-- Sonar: a tone too high to hear, and movement in its echo.
+sound.listen({id = "sonar", tones = {19000}, detectors = {{kind = "doppler", sensitivity = 6}}})
+
+-- Claps, and a washing machine's hum starting and stopping.
+sound.listen({id = "room", detectors = {
+  {kind = "band", name = "clap", from = 2000, to = 8000, above = 15, max_ms = 200},
+  {kind = "band", name = "machine", from = 80, to = 400, level = -50, min_ms = 5000, starts = true},
+}})
+```
+
+A script with the `sound.heard` trigger gets each one as `event`: `id` (which listener), `detector` (its `name`, or its
+kind), `kind`, and the detector's own fields. Several add-ons can listen at once, so check `event.id`.
+
+| Detector | What it finds | What the event has |
+|---|---|---|
+| `doppler` | Movement near the phone, in the echo of one of the tones (`hz`, default the first tone). `sensitivity` 1-10. | `gesture` (`"wave"`, `"toward"`, `"away"`), `passes` (2 for one wave, 3 or more back and forth), `speed` (m/s), `strength` (dB), `seconds` |
+| `band` | Sound between `from` and `to` Hz getting loud: `above` dB over the room's normal (default 12, learnt as it goes) or a fixed `level` in dB below full scale for sounds that last. `min_ms`, `max_ms`, `end_ms` (quiet needed to end it, default 120), `starts = true` | `phase` (`"end"`, and `"start"` with `starts`), `ms`, `level`, `above` |
+| `tone` | Pure tones between `from` and `to` Hz (beeps, whistles, chirps): `prominence` dB above the sound around them (default 15), lasting `min_ms` (default 40). `sequence = true` collects tones until `gap_ms` (default 200) passes without one. | `hz`, `ms`, `level`; with `sequence`, `notes = {{hz, ms}, …}` and `count` |
+
+Tones are up to 4, 20-23000 Hz, each `{hz, volume}` (or just the number), at the media volume or with `stream = "alarm"`
+the alarm volume. They play on the phone's own speaker and listening uses its own microphone, even with headphones in.
+Calling `sound.listen` again with the same `id` updates that listener. It keeps going after the script ends, until
+`sound.stop`, or until the automation or add-on is switched off. Each listener reports at most 10 things a second.
+
+`sound.state({id})` says whether it is on, listening or paused, `silenced` (another app, such as a call, has the
+microphone), `level` (how loud it is), `tones` (each tone's level and whether it is `heard` back: if not, the volume is
+too low or the speaker can't play that high), `detectors` (what each reads right now) and `last` (the last event).
+
+Android only lets an app start using the microphone while it is open. So start listening when your add-on is switched
+on (`M.start`), and to listen only some of the time use `sound.pause()` and `sound.resume()`: those work with Autom8
+closed. If listening ever has to start from the background (after the phone restarts, say), it shows a notification to
+tap instead. Android shows its microphone dot while anything listens.
+
+`sound.play` plays a score on the phone, in the same format as `watch.play` (see
+[Buzzes and sounds on the watch](#buzzes-and-sounds-on-the-watch)), with tones up to 23000 Hz and sound files. Add
+`speaker = true` to use the phone's own speaker even with headphones in, and `wait = true` to wait until it has
+finished. Together with a `tone` detector with `sequence = true`, two phones can pass short messages by sound.
+
 ## Access and safety
 
 Autom8 guards anything sensitive behind access the person grants: notifications, the network, screen control and so
@@ -604,6 +650,7 @@ level 5.
 | 4 | 0.6.0 | Live voice on floating pages (`live`). Settings: `colour`, `choice`, sliders (`min`, `max`, `step`, `unit`), `group`, `help`. Overlays: `handler`, `width` and `height`, and the page's `hole`, `resize`, `region`, `focus`, `outside`, `haptic`. `apps.icon`, `media.art`, `media.open`. |
 | 5 | 0.10.0 | `health.today`, `health.week` and `health.summary` (Health Connect, needs the Health data access). Page icons `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`. `howto`. |
 | 6 | 0.10.4 | `watch.play`: buzz and sound anything on the watch from a score (see [Buzzes and sounds on the watch](#buzzes-and-sounds-on-the-watch)). `watch.tapTime` takes scores too, and sound files as `{clip = assets.Name}`. |
+| 7 | 0.10.6 | Sound: `sound.listen` (doppler, band and tone detectors), `sound.pause`, `sound.resume`, `sound.stop`, `sound.state`, `sound.play`, `sound.stopPlaying` and the `sound.heard` trigger (see [Sound](#sound-listening-and-playing)). The Microphone access. Page icon `sensors`. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

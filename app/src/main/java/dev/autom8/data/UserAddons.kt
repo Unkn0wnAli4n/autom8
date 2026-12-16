@@ -126,7 +126,7 @@ object UserAddons {
      * level N runs on every later level. An add-on says the lowest level it needs ("requires": {"api": N}) and can read
      * the level it is running on as id.api, to use newer things only where they exist.
      */
-    const val API = 6
+    const val API = 7
     const val NS = "addons.user"
     const val MAX_ASSET = 20_000_000
     const val MAX_TOTAL = 60_000_000L
@@ -285,7 +285,7 @@ object UserAddons {
         }
         library(db, a)?.let { lib -> db.save(lib.copy(grants = if (on) grantsFor(lib) + a.access else emptySet())) }
         if (on) library(db, a)?.let { call(context, next, "start", grantsFor(it) + a.access) }
-        else runners(db, a).values.forEach { dev.autom8.runtime.Scheduler.cancel(context, it) }
+        else { runners(db, a).values.forEach { dev.autom8.runtime.Scheduler.cancel(context, it) }; dev.autom8.system.Sound.stopOwned(context, a.id) }
         return next
     }
 

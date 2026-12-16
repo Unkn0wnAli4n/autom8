@@ -592,5 +592,5 @@ internal val AccessNames = mapOf(
     "messagesRead" to "Read approved conversations", "messagesSend" to "Send to approved conversations", "memory" to "Conversation memory", "ai" to "Run AI models",
     "speech" to "Speech", "network" to "Internet", "notifications" to "Post notifications", "launch" to "Open apps and links", "secrets" to "Read secrets",
     "notificationEvents" to "Notification contents", "sharedData" to "Shared data", "deviceControl" to "Sound, vibration and flashlight", "settings" to "System settings",
-    "uiControl" to "Screen control (accessibility)", "shizuku" to "Shizuku", "media" to "Play sounds", "calendar" to "Calendar", "health" to "Health data", "contacts" to "Contacts", "phoneCalls" to "Make and answer phone calls"
+    "uiControl" to "Screen control (accessibility)", "shizuku" to "Shizuku", "media" to "Play sounds", "calendar" to "Calendar", "health" to "Health data", "contacts" to "Contacts", "phoneCalls" to "Make and answer phone calls", "microphone" to "Microphone"
 )

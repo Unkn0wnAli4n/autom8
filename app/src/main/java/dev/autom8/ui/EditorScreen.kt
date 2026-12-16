@@ -362,7 +362,7 @@ private fun accessIcon(key: String) = when (key) {
     "messagesRead", "messagesSend" -> Icons.Outlined.Forum; "memory" -> Icons.Outlined.Psychology; "ai" -> Icons.Outlined.AutoAwesome; "speech" -> Icons.Outlined.RecordVoiceOver
     "network" -> Icons.Outlined.Public; "notifications" -> Icons.Outlined.Notifications; "launch" -> Icons.Outlined.OpenInNew; "secrets" -> Icons.Outlined.Key
     "notificationEvents" -> Icons.Outlined.NotificationsActive; "sharedData" -> Icons.Outlined.Storage; "deviceControl" -> Icons.Outlined.VolumeUp; "settings" -> Icons.Outlined.Tune
-    "uiControl" -> Icons.Outlined.Accessibility; "phoneCalls" -> Icons.Outlined.Call; "media" -> Icons.Outlined.MusicNote; else -> Icons.Outlined.AdminPanelSettings
+    "uiControl" -> Icons.Outlined.Accessibility; "phoneCalls" -> Icons.Outlined.Call; "microphone" -> Icons.Outlined.Mic; "media" -> Icons.Outlined.MusicNote; else -> Icons.Outlined.AdminPanelSettings
 }
 
 /** Live output of the run started from the editor. */

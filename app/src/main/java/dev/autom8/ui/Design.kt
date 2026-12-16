@@ -256,6 +256,7 @@ internal val Triggers = listOf(
     TriggerInfo("assist.invoked", "Assistant gesture", "When you call up the phone's assistant (long-press the side or home button) with Autom8 chosen as the digital assistant app.", Icons.Outlined.Assistant),
     TriggerInfo("camera.released", "Camera released", "When no app is using a camera any more.", Icons.Outlined.VideocamOff),
     TriggerInfo("device.shake", "Shake the phone", "Shake it firmly a few times.", Icons.Outlined.Vibration),
+    TriggerInfo("sound.heard", "A sound is heard", "When something listening with sound.listen notices what it listens for: movement near the phone (sonar), a clap or knock, a beep, a machine starting or stopping.", Icons.Outlined.Hearing),
     TriggerInfo("device.faceDown", "Phone turned face down", "When you put the phone face down.", Icons.Outlined.FlipToBack),
     TriggerInfo("device.faceUp", "Phone turned face up", "When you turn it back over.", Icons.Outlined.FlipToFront),
     TriggerInfo("gesture.drawn", "Gesture drawn", "When you draw one of your saved gestures on the edge handle or the gesture pad.", Icons.Outlined.Gesture, "Record gestures in Settings → Gestures"),
