@@ -365,7 +365,7 @@ private val starters = listOf(
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Text("Add a step", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(search, { search = it }, placeholder = { Text("Search, e.g. notification, wait, wifi") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
+            OutlinedTextField(search, { search = it }, placeholder = { Text("Search blocks") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
         }
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val q = search.trim()

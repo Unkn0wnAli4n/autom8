@@ -124,8 +124,10 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
 /** One installed add-on in the list. [folded]: how many add-ons are listed under it and whether they are showing. */
 @Composable private fun AddonRow(app: Autom8App, a: UserAddon, onOpen: () -> Unit, onSwitch: (Boolean) -> Unit, onRemove: () -> Unit,
                                  folded: Pair<Int, Boolean>? = null, onFold: () -> Unit = {}) {
-    ListRow(a.name, (if (UserAddons.library(app.db, a) == null) "Its code was deleted" else if (a.on) a.description.ifBlank { "On" } else "Off" + if (a.description.isBlank()) "" else " · ${a.description}").take(90),
-        icon(a.icon), if (a.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = onOpen, onLongClick = onRemove, trailing = {
+    val tags = remember(a) { runCatching { dev.autom8.data.AddonCategories.of(app.db, a) }.getOrDefault(emptyList()) }
+    ListRow(a.name, (if (UserAddons.library(app.db, a) == null) "Its code was deleted" else if (a.on) a.description.ifBlank { "On" } else "Off" + if (a.description.isBlank()) "" else " · ${a.description}").let { d -> if (d.length > 90) d.take(88).trimEnd() + "…" else d },
+        if (hasIcon(a.icon)) icon(a.icon) else categoryIcon(tags.firstOrNull()), if (a.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = onOpen, onLongClick = onRemove,
+        below = if (tags.isEmpty()) null else ({ Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { tags.forEach { c -> Tag(dev.autom8.data.AddonCategories.label(c)) } } }), trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 folded?.let { (count, shown) ->
                     TextButton(onFold, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.semantics { contentDescription = if (shown) "Hide the $count add-ons that build on ${a.name}" else "Show the $count add-ons that build on ${a.name}" }) {

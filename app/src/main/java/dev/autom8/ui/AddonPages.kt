@@ -98,7 +98,20 @@ private val ElementIcons: Map<String, ImageVector> = mapOf("payments" to Icons.O
     "watch" to Icons.Outlined.Watch, "vibration" to Icons.Outlined.Vibration, "camera" to Icons.Outlined.PhotoCamera, "home" to Icons.Outlined.Home, "notifications" to Icons.Outlined.NotificationsNone,
     "phone" to Icons.Outlined.Smartphone, "music" to Icons.Outlined.MusicNote, "place" to Icons.Outlined.Place, "calendar" to Icons.Outlined.CalendarMonth, "mail" to Icons.Outlined.MailOutline, "battery" to Icons.Outlined.BatteryStd,
     "light" to Icons.Outlined.Lightbulb, "sleep" to Icons.Outlined.Bedtime, "pulse" to Icons.Outlined.MonitorHeart, "calm" to Icons.Outlined.SelfImprovement, "assistant" to Icons.Outlined.SmartToy, "layers" to Icons.Outlined.Layers,
-    "lock" to Icons.Outlined.Lock, "wifi" to Icons.Outlined.Wifi, "car" to Icons.Outlined.DirectionsCar, "code" to Icons.Outlined.Code, "search" to Icons.Outlined.Search, "package" to Icons.Outlined.Inventory2, "tag" to Icons.Outlined.Sell, "chat" to Icons.Outlined.Chat, "bluetooth" to Icons.Outlined.Bluetooth, "key" to Icons.Outlined.Key, "call" to Icons.Outlined.Call, "walk" to Icons.Outlined.DirectionsWalk, "weather" to Icons.Outlined.WbSunny, "gesture" to Icons.Outlined.Gesture, "draw" to Icons.Outlined.Draw)
+    "lock" to Icons.Outlined.Lock, "wifi" to Icons.Outlined.Wifi, "car" to Icons.Outlined.DirectionsCar, "code" to Icons.Outlined.Code, "search" to Icons.Outlined.Search, "package" to Icons.Outlined.Inventory2, "tag" to Icons.Outlined.Sell, "chat" to Icons.Outlined.Chat, "bluetooth" to Icons.Outlined.Bluetooth, "key" to Icons.Outlined.Key, "call" to Icons.Outlined.Call, "walk" to Icons.Outlined.DirectionsWalk, "weather" to Icons.Outlined.WbSunny, "gesture" to Icons.Outlined.Gesture, "draw" to Icons.Outlined.Draw,
+    "earbuds" to Icons.Outlined.Earbuds, "earbudsBattery" to Icons.Outlined.EarbudsBattery, "headphones" to Icons.Outlined.Headphones, "headset" to Icons.Outlined.Headset, "speaker" to Icons.Outlined.Speaker,
+    "target" to Icons.Outlined.GpsFixed, "focus" to Icons.Outlined.CenterFocusStrong, "radar" to Icons.Outlined.Radar, "timer" to Icons.Outlined.Timer, "alarm" to Icons.Outlined.Alarm,
+    "map" to Icons.Outlined.Map, "explore" to Icons.Outlined.Explore, "delivery" to Icons.Outlined.LocalShipping, "savings" to Icons.Outlined.Savings, "fitness" to Icons.Outlined.FitnessCenter,
+    "run" to Icons.Outlined.DirectionsRun, "water" to Icons.Outlined.WaterDrop, "food" to Icons.Outlined.Restaurant, "school" to Icons.Outlined.School, "work" to Icons.Outlined.Work, "pets" to Icons.Outlined.Pets,
+    "tv" to Icons.Outlined.Tv, "cast" to Icons.Outlined.Cast, "keyboard" to Icons.Outlined.Keyboard, "palette" to Icons.Outlined.Palette, "brush" to Icons.Outlined.Brush, "language" to Icons.Outlined.Language,
+    "translate" to Icons.Outlined.Translate, "cloud" to Icons.Outlined.Cloud, "dashboard" to Icons.Outlined.Dashboard, "widgets" to Icons.Outlined.Widgets, "pip" to Icons.Outlined.PictureInPicture,
+    "usb" to Icons.Outlined.Usb, "nfc" to Icons.Outlined.Nfc, "router" to Icons.Outlined.Router, "visibility" to Icons.Outlined.Visibility, "flashlight" to Icons.Outlined.FlashlightOn,
+    "game" to Icons.Outlined.SportsEsports, "notes" to Icons.Outlined.Notes, "feed" to Icons.Outlined.DynamicFeed, "insights" to Icons.Outlined.Insights)
+/** The icon for a category when an add-on has none of its own. */
+internal fun categoryIcon(c: String?): ImageVector = when (c) {
+    "watch" -> Icons.Outlined.Watch; "health" -> Icons.Outlined.MonitorHeart; "screen" -> Icons.Outlined.Layers; "earbuds" -> Icons.Outlined.Earbuds; "assistant" -> Icons.Outlined.SmartToy
+    "messages" -> Icons.Outlined.ChatBubbleOutline; "media" -> Icons.Outlined.MusicNote; "home" -> Icons.Outlined.Home; "places" -> Icons.Outlined.Place; else -> Icons.Outlined.Extension }
+internal fun hasIcon(name: String?) = name != null && name in ElementIcons
 internal fun icon(name: Any?): ImageVector = ElementIcons[name?.toString()] ?: Icons.Outlined.Extension
 private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.toString()?.take(max).orEmpty()
 

@@ -74,6 +74,7 @@ doesn't mention.
 | `icon` | Optional. The icon it has in the add-on list: one of the icon names listed under Elements. Older versions of Autom8 ignore it. |
 | `requires` | Optional: `{"api": 2, "addons": ["other_id"]}`: the lowest add-on level it works on (see [Compatibility](#compatibility)) and the add-ons it can't work without (see [Working with other add-ons](#working-with-other-add-ons)). |
 | `devices` | Optional: a list of `"phone"`, `"watch"`, `"earbuds"` saying what the add-on is for, shown as tags in the library. When left out, the library works it out from what the add-on does. |
+| `categories` | Optional: up to two of `"watch"`, `"health"`, `"screen"`, `"earbuds"`, `"assistant"`, `"messages"`, `"media"`, `"home"`, `"places"`, `"tools"`, shown as tags on the Add-ons tab and in the library (Autom8 0.10.12 and newer). When left out, they are worked out from `devices`, what the code calls and what it reacts to. An add-on without an `icon` is drawn with its first category's icon. |
 | `listens` | See [Working with other add-ons](#working-with-other-add-ons). |
 | `access` | Optional: access to ask for on top of what Autom8 finds in your code. See [Access and safety](#access-and-safety). |
 | `settings` | See [Settings](#settings). |
@@ -354,7 +355,7 @@ instructions on the watch (that it's a small screen on their wrist, so answers s
 `icon` is one of: `payments`, `chart`, `bolt`, `star`, `time`, `check`, `warning`, `heart`, `message`, `sparkle`,
 `mic`, `delete`, `settings`, `person`, `note`, `play`, `add`, `info`, `memory`, `open`, `watch`, `vibration`, `camera`,
 `home`, `notifications`, `phone`, `music`, `place`, `calendar`, `mail`, `battery`, `light`, `sleep`, `pulse`, `calm`,
-`assistant`, `layers`, `lock`, `wifi`, `car`, `code`, `search`, `weather`, `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`, `gesture`, `draw`. A name this version does not know is drawn as the
+`assistant`, `layers`, `lock`, `wifi`, `car`, `code`, `search`, `weather`, `package`, `tag`, `chat`, `bluetooth`, `key`, `call`, `walk`, `gesture`, `draw`. From Autom8 0.10.12 also: `earbuds`, `earbudsBattery`, `headphones`, `headset`, `speaker`, `target`, `focus`, `radar`, `timer`, `alarm`, `map`, `explore`, `delivery`, `savings`, `fitness`, `run`, `water`, `food`, `school`, `work`, `pets`, `tv`, `cast`, `keyboard`, `palette`, `brush`, `language`, `translate`, `cloud`, `dashboard`, `widgets`, `pip`, `usb`, `nfc`, `router`, `visibility`, `flashlight`, `game`, `notes`, `feed`, `insights`. A name this version does not know is drawn as the
 plain add-on icon.
 
 ### Actions

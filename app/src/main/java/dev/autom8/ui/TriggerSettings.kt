@@ -93,10 +93,10 @@ import dev.autom8.runtime.TriggerOptions
                 "sun.rise", "sun.set" -> OutlinedTextField(str("offset", "0"), { o["offset"] = it.filter { c -> c.isDigit() || c == '-' } }, Modifier.fillMaxWidth(), label = { Text("Minutes after (negative = before)") }, singleLine = true)
                 "calendar.before", "calendar.start" -> {
                     if (trigger == "calendar.before") OutlinedTextField(str("minutes", "30"), { o["minutes"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Minutes before") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(str("match"), { o["match"] = it }, Modifier.fillMaxWidth(), label = { Text("Only events containing (optional)") }, placeholder = { Text("e.g. shift") }, singleLine = true)
+                    OutlinedTextField(str("match"), { o["match"] = it }, Modifier.fillMaxWidth(), label = { Text("Only events containing (optional)") }, singleLine = true)
                 }
                 "location.enter", "location.exit" -> {
-                    OutlinedTextField(str("place"), { o["place"] = it }, Modifier.fillMaxWidth(), label = { Text("Place name") }, placeholder = { Text("e.g. Work") }, singleLine = true)
+                    OutlinedTextField(str("place"), { o["place"] = it }, Modifier.fillMaxWidth(), label = { Text("Place name") }, singleLine = true)
                     // A saved place by name follows that place; or pin this trigger to where you are now.
                     val saved = remember { dev.autom8.runtime.Places.all(app) }
                     if (saved.isNotEmpty()) FlowRowChips(saved.map { it.name }) { n -> saved.firstOrNull { it.name == n }?.let { p -> o["place"] = p.name; o["lat"] = p.lat; o["lon"] = p.lon; o["radius"] = p.radius.toInt() } }
@@ -125,20 +125,20 @@ import dev.autom8.runtime.TriggerOptions
                     if (paired.isNotEmpty()) FlowRowChips(paired) { o["device"] = it }
                 }
                 "nfc.tag" -> {
-                    OutlinedTextField(str("tag"), { o["tag"] = it.filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }, Modifier.fillMaxWidth(), label = { Text("Tag name") }, placeholder = { Text("e.g. desk") }, singleLine = true)
+                    OutlinedTextField(str("tag"), { o["tag"] = it.filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }, Modifier.fillMaxWidth(), label = { Text("Tag name") }, singleLine = true)
                     val uri = "autom8://tag/${str("tag").ifEmpty { "name" }}"
                     Text("Write this link onto an NFC sticker with any NFC writer app (as a URL/URI record):", style = MaterialTheme.typography.bodySmall)
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Text(uri, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f)); IconButton(onClick = { clipboard.setText(AnnotatedString(uri)); message = "Copied" }) { Icon(Icons.Outlined.ContentCopy, "Copy") } }
                 }
                 "app.closed", "app.foreground" -> OutlinedTextField(str("app"), { o["app"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("App package (optional, e.g. com.whatsapp)") }, singleLine = true)
                 "notification.received", "notification.words" -> {
-                    OutlinedTextField(str("words"), { o["words"] = it }, Modifier.fillMaxWidth(), label = { Text(if (trigger == "notification.words") "Words to look for" else "Only with these words (optional)") }, placeholder = { Text("delivered, refund, Sam") }, supportingText = { Text("Separate with commas; any one of them is enough. Capitals don't matter.") }, singleLine = true)
-                    OutlinedTextField(str("app"), { o["app"] = it }, Modifier.fillMaxWidth(), label = { Text("Only from this app (optional)") }, placeholder = { Text("WhatsApp") }, supportingText = { Text("The app's name (or its package)") }, singleLine = true)
+                    OutlinedTextField(str("words"), { o["words"] = it }, Modifier.fillMaxWidth(), label = { Text(if (trigger == "notification.words") "Words to look for" else "Only with these words (optional)") }, supportingText = { Text("Separate with commas") }, singleLine = true)
+                    OutlinedTextField(str("app"), { o["app"] = it }, Modifier.fillMaxWidth(), label = { Text("Only from this app (optional)") }, singleLine = true)
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Text("Also ongoing notifications (music, downloads, timers…)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium); Switch(o["ongoing"] == true, { o["ongoing"] = it }) }
                     Text("To answer it from the automation: notifications.reply({key = event.key, text = \"…\"}) when event.canReply is true.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 "app.used" -> {
-                    OutlinedTextField(str("app"), { o["app"] = it }, Modifier.fillMaxWidth(), label = { Text("App") }, placeholder = { Text("Instagram") }, supportingText = { Text("The app's name (or its package)") }, singleLine = true)
+                    OutlinedTextField(str("app"), { o["app"] = it }, Modifier.fillMaxWidth(), label = { Text("App") }, singleLine = true)
                     OutlinedTextField(str("minutes", "20"), { o["minutes"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Minutes in one go") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Text("Fires once each time the app has stayed in front that long.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -147,12 +147,12 @@ import dev.autom8.runtime.TriggerOptions
                     OutlinedTextField(str("app"), { o["app"] = it }, Modifier.fillMaxWidth(), label = { Text("Only this app (optional: empty = the whole phone)") }, singleLine = true)
                 }
                 "watch.button" -> {
-                    OutlinedTextField(str("button"), { o["button"] = it.take(18) }, Modifier.fillMaxWidth(), label = { Text("Button name") }, placeholder = { Text("e.g. Lights") }, singleLine = true)
+                    OutlinedTextField(str("button"), { o["button"] = it.take(18) }, Modifier.fillMaxWidth(), label = { Text("Button name") }, singleLine = true)
                     Text("A button with this name appears in Autom8 on your watch and on its tile. Tapping it runs this.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 "watch.heartRate" -> {
-                    OutlinedTextField(str("above"), { o["above"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Above (beats a minute, optional)") }, placeholder = { Text("e.g. 120") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(str("below"), { o["below"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Below (optional)") }, placeholder = { Text("e.g. 45") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(str("above"), { o["above"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Above (beats a minute, optional)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(str("below"), { o["below"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Below (optional)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Text("The watch takes a reading every few minutes (more often when you're moving), so this isn't instant. It fires when your heart rate crosses the line, and again only after it has gone back. Not a medical alarm.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 "watch.steps" -> OutlinedTextField(str("steps", "8000"), { o["steps"] = it.filter { c -> c.isDigit() } }, Modifier.fillMaxWidth(), label = { Text("Steps") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -188,21 +188,21 @@ import dev.autom8.runtime.TriggerOptions
                     Text("Picked: ${str("direction").ifEmpty { "any" }}." + if (dev.autom8.system.ScreenAdapter.current?.fingerprintSwipes() == false) " This phone's sensor doesn't report swipes, so this won't fire here." else "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 "screen.text" -> {
-                    OutlinedTextField(str("text"), { o["text"] = it }, Modifier.fillMaxWidth(), label = { Text("Text to watch for") }, placeholder = { Text("e.g. Delivered") }, singleLine = true)
+                    OutlinedTextField(str("text"), { o["text"] = it }, Modifier.fillMaxWidth(), label = { Text("Text to watch for") }, singleLine = true)
                     OutlinedTextField(str("app"), { o["app"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Only in this app (package, optional)") }, singleLine = true)
                 }
                 "android.broadcast" -> {
-                    OutlinedTextField(str("action"), { o["action"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Broadcast action (several: separate with commas)") }, placeholder = { Text("e.g. android.intent.action.AIRPLANE_MODE") }, singleLine = true)
+                    OutlinedTextField(str("action"), { o["action"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Broadcast action (several: separate with commas)") }, singleLine = true)
                     OutlinedTextField(str("data"), { o["data"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Only when its data contains (optional)") }, singleLine = true)
-                    OutlinedTextField(str("scheme"), { o["scheme"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Data scheme some broadcasts need (optional)") }, placeholder = { Text("e.g. package, file") }, singleLine = true)
+                    OutlinedTextField(str("scheme"), { o["scheme"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Data scheme some broadcasts need (optional)") }, singleLine = true)
                 }
                 "setting.changed" -> {
-                    OutlinedTextField(str("name"), { o["name"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Setting name") }, placeholder = { Text("e.g. screen_brightness") }, singleLine = true)
-                    OutlinedTextField(str("table"), { o["table"] = it.trim().lowercase() }, Modifier.fillMaxWidth(), label = { Text("Where it lives: system, secure or global") }, placeholder = { Text("system") }, singleLine = true)
+                    OutlinedTextField(str("name"), { o["name"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Setting name") }, singleLine = true)
+                    OutlinedTextField(str("table"), { o["table"] = it.trim().lowercase() }, Modifier.fillMaxWidth(), label = { Text("Where it lives: system, secure or global") }, singleLine = true)
                     OutlinedTextField(str("value"), { o["value"] = it }, Modifier.fillMaxWidth(), label = { Text("Only when it becomes (optional)") }, singleLine = true)
                 }
                 "content.changed" -> {
-                    OutlinedTextField(str("uri"), { o["uri"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Address to watch") }, placeholder = { Text("e.g. content://media/external/images/media") }, singleLine = true)
+                    OutlinedTextField(str("uri"), { o["uri"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Address to watch") }, singleLine = true)
                 }
                 "webhook" -> {
                     if (str("topic").isEmpty()) o["topic"] = "autom8-" + java.util.UUID.randomUUID().toString().replace("-", "").take(16)
@@ -213,7 +213,7 @@ import dev.autom8.runtime.TriggerOptions
                     Text("e.g.  curl -d \"hello\" $url", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 "custom" -> {
-                    OutlinedTextField(str("name"), { o["name"] = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Trigger name") }, placeholder = { Text("e.g. Shift found") }, singleLine = true)
+                    OutlinedTextField(str("name"), { o["name"] = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Trigger name") }, singleLine = true)
                     Text("Any automation can fire it:", style = MaterialTheme.typography.bodySmall)
                     Text("triggers.fire({name = \"${str("name").ifEmpty { "Shift found" }}\", data = {when = \"9am\"}})", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.labelSmall)
                     Text("The data is in event.data. Several automations can share one name.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

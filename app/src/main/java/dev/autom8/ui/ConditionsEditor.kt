@@ -54,7 +54,7 @@ internal fun conditionIcon(type: String): ImageVector = when (type) {
         var text by remember { mutableStateOf(if (set.wait == 0) "" else set.wait.toString()) }
         EditSheet("Only if still true after…", { waiting = false }, Icons.Outlined.HourglassTop, Accent.Logic, "Only when", primary = "Save",
             onPrimary = { save(set.copy(wait = (text.toIntOrNull() ?: 0).coerceIn(0, Conditions.MAX_WAIT))); waiting = false }) {
-            OutlinedTextField(text, { text = it.filter { c -> c.isDigit() }.take(4) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Minutes") }, placeholder = { Text("0") },
+            OutlinedTextField(text, { text = it.filter { c -> c.isDigit() }.take(4) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Minutes") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0, 5, 10, 30, 60).forEach { n -> FilterChip(text == (if (n == 0) "" else "$n") || text == "$n", { text = if (n == 0) "" else "$n" }, label = { Text(if (n == 0) "Off" else "$n min") }) } }
             Text("When it's triggered and the conditions are met, it waits this long, then runs only if they are still met. If it's triggered again meanwhile, the wait starts over.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -89,7 +89,7 @@ internal fun conditionIcon(type: String): ImageVector = when (type) {
                 }
                 "ringer" -> Choice("Mode", value.ifEmpty { "normal" }, listOf("normal" to "Normal", "vibrate" to "Vibrate", "silent" to "Silent")) { value = it }
                 else -> OutlinedTextField(value, { value = it.take(80) }, Modifier.fillMaxWidth(), singleLine = true,
-                    placeholder = { Text(when (type) { "time" -> "08:00-17:30"; "wifi" -> "Any Wi-Fi"; "data" -> "AtWork=true"; else -> "20" }) })
+                    placeholder = { Text(when (type) { "time" -> "08:00-17:30"; "wifi" -> "Any Wi-Fi"; else -> "" }) })
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

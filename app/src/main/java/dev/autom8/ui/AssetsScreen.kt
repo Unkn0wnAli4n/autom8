@@ -217,7 +217,7 @@ private fun kindFolder(kind: String) = when (kind) { "image" -> "Images"; "audio
             else -> Thumbnail(app, a, Modifier.fillMaxWidth().height(120.dp).clip(MaterialTheme.shapes.medium))
         }
         if (a.linked) { val there = remember(a.id) { app.assets.present(a) }; Callout(if (there) "Linked to the file in phone storage, so it takes no extra space here. If you move or delete that file, this asset stops working." else "The file this was linked to has been moved or deleted. Delete this asset and import the file again.") }
-        OutlinedTextField(name, { name = it }, label = { Text("Name") }, supportingText = { Text("Used in Lua as assets.${dev.autom8.data.AssetStore.identifier(name)}") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(description, { description = it.take(300) }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth())
         FieldGroup("Ideas", "Tap to copy the Lua, or build the same thing with blocks.") {
             assetIdeas(a).forEach { (title, code) ->
@@ -280,9 +280,9 @@ private fun kindFolder(kind: String) = when (kind) { "image" -> "Images"; "audio
             OutlinedButton(onClick = { import.launch(arrayOf("audio/*", "video/*")) }) { Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(6.dp)); Text("Import a clip") }
             clip?.let { c -> AudioPreview(c.id) { app.assets.source(it, c) } }
         }
-        OutlinedTextField(name, { name = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(40) }, label = { Text("Voice name") }, supportingText = { Text("Used as tts.voices.$name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(40) }, label = { Text("Voice name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         FieldGroup("What is said in the clip", "The model needs the exact words to learn the voice.") {
-            OutlinedTextField(transcript, { transcript = it }, minLines = 2, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Type the words spoken in the clip") })
+            OutlinedTextField(transcript, { transcript = it }, minLines = 2, modifier = Modifier.fillMaxWidth())
             TextButton(enabled = clip != null && working == null, onClick = {
                 working = "Transcribing…"
                 scope.launch {

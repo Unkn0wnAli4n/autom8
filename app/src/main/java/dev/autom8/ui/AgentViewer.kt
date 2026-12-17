@@ -167,7 +167,7 @@ import kotlinx.coroutines.withContext
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("The agent needs your help", style = MaterialTheme.typography.titleMedium)
                 Text(question, style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(reply, { reply = it; HiddenScreen.helpReply = it.ifBlank { null } }, Modifier.fillMaxWidth(), minLines = 2, shape = RoundedCornerShape(3.dp), label = { Text("A note for the agent (optional)") }, placeholder = { Text("e.g. I've signed in, carry on") })
+                OutlinedTextField(reply, { reply = it; HiddenScreen.helpReply = it.ifBlank { null } }, Modifier.fillMaxWidth(), minLines = 2, shape = RoundedCornerShape(3.dp), label = { Text("A note for the agent (optional)") })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { askOpen = false }, modifier = Modifier.weight(1f)) { Text("Do it on the screen") }
                     Button(onClick = { askOpen = false; keyboard = false; HiddenScreen.paused.value = false }, modifier = Modifier.weight(1f)) { Text("Hand back") }

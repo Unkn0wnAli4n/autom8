@@ -63,7 +63,7 @@ import dev.autom8.workflow.*
             app.db.set(automationId, k, Json.decode(json)); tick++; stored = null
         }, secondary = if (key.isEmpty()) null else ({ TextButton(onClick = { app.db.removeValue(automationId, key); tick++; stored = null }) { Text("Forget", color = MaterialTheme.colorScheme.error) } })) {
             OutlinedTextField(k, { k = it }, label = { Text("Key") }, singleLine = true, enabled = key.isEmpty(), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(json, { json = it }, label = { Text("Value (JSON)") }, supportingText = { Text("e.g. 42, \"text\", true, [1, 2]") }, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
+            OutlinedTextField(json, { json = it }, label = { Text("Value (JSON)") }, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
         }
     }
     sharedEdit?.let { v ->

@@ -330,7 +330,7 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
 /** A single list row inside a grouped card: icon, title, subtitle and an optional trailing slot. */
 @Composable internal fun ListRow(
     title: String, subtitle: String? = null, icon: ImageVector? = null, tint: Color = MaterialTheme.colorScheme.primary,
-    onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, onLongClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, onLongClick: (() -> Unit)? = null, below: (@Composable () -> Unit)? = null
 ) {
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     val press = when {
@@ -346,6 +346,7 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            below?.let { Spacer(Modifier.height(6.dp)); it() }
         }
         if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
         else if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -359,6 +360,14 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
     }
 }
 @Composable internal fun RowDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+/** A small outlined tag, such as a category or where something works. */
+@Composable internal fun Tag(text: String, icon: ImageVector? = null, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+    Row(Modifier.border(1.dp, color.copy(alpha = .45f), Square).padding(horizontal = 7.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        icon?.let { Icon(it, null, Modifier.size(13.dp), tint = color); Spacer(Modifier.width(4.dp)) }
+        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+    }
+}
 
 @Composable internal fun StatusPill(text: String, target: Color, modifier: Modifier = Modifier) {
     val color by androidx.compose.animation.animateColorAsState(target, label = "pill")

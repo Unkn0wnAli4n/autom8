@@ -46,6 +46,39 @@ private fun size(n: Long) = when { n < 1024 -> "$n B"; n < 1024 * 1024 -> "%.1f 
 private fun deviceLabel(it: Library.Item): String? = it.devices.filter { d -> d in setOf("phone", "watch", "earbuds") }.joinToString(" + ").replaceFirstChar { c -> c.uppercase() }.ifBlank { null }
 private fun kindLabel(it: Library.Item) = if (it.kind == "addon") "Add-on" + (if (it.version.isNotBlank()) " ${it.version}" else "") else if (it.count > 1) "${it.count} automations" else "Automation"
 private fun rated(it: Library.Item) = it.rating?.let { r -> "%.1f of 5 (%d)".format(r, it.ratings) }
+
+/** What a namespace an item calls is, in words; Autom8's plumbing (data, time, logs…) and other add-ons are left out. */
+private val UseNames = mapOf("notifications" to "Notifications", "location" to "Location", "bluetooth" to "Bluetooth", "audio" to "Volume", "sound" to "Sounds",
+    "media" to "Media", "tts" to "Speech", "http" to "Internet", "net" to "Network", "webhook" to "Internet", "ui" to "Screen control", "overlay" to "Draws on screen",
+    "watch" to "Watch", "health" to "Health", "calendar" to "Calendar", "sms" to "Texts", "messages" to "Messages", "whatsapp" to "WhatsApp", "discord" to "Discord",
+    "phone" to "Calls", "contacts" to "Contacts", "people" to "Contacts", "apps" to "Apps", "android" to "Other apps", "usb" to "USB", "nfc" to "NFC", "ai" to "AI",
+    "agent" to "AI", "camera" to "Camera", "qr" to "Camera", "sensors" to "Sensors", "device" to "Phone controls", "clipboard" to "Clipboard", "alarms" to "Alarms",
+    "system" to "System settings", "shizuku" to "Shizuku", "gestures" to "Gestures", "email" to "Email", "recordings" to "Recordings", "vpn" to "VPN", "live" to "Live voice")
+private fun usesLabels(it: Library.Item) = it.uses.map { u -> u.substringBefore('.') }.mapNotNull { UseNames[it] }.distinct()
+private fun deviceName(d: String) = when (d) { "phone" -> "Phone"; "watch" -> "Watch"; "earbuds" -> "Earbuds"; else -> d.replaceFirstChar { it.uppercase() } }
+private fun categories(it: Library.Item) = dev.autom8.data.AddonCategories.of(it.categories, it.devices, it.uses, it.triggers, 3)
+/** Its own icon when it names one this app has, else one for what it is about. */
+@Composable private fun itemIcon(it: Library.Item) = if (hasIcon(it.icon)) icon(it.icon) else if (it.kind == "addon") categoryIcon(categories(it).firstOrNull()) else Icons.Outlined.AccountTree
+private fun tooNew(it: Library.Item) = (it.api ?: 0) > dev.autom8.data.UserAddons.API
+private fun triggersText(it: Library.Item): String? = it.triggers.distinct().takeIf { t -> t.isNotEmpty() }?.let { t ->
+    t.take(3).joinToString(", ") { x -> triggerLabel(x) } + (if (t.size > 3) " and ${t.size - 3} more" else "") }
+
+/** Every tag for an item: kind, devices, then its state (verified, installed, private, flagged, needs a newer Autom8). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable private fun Tags(it: Library.Item, have: Int?) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Tag(if (it.kind == "addon") "Add-on" else if (it.count > 1) "${it.count} automations" else "Automation", if (it.kind == "addon") Icons.Outlined.Extension else Icons.Outlined.AccountTree,
+            if (it.kind == "addon") MaterialTheme.colorScheme.primary else Accent.Trigger)
+        it.devices.filter { d -> d in setOf("phone", "watch", "earbuds") }.forEach { d ->
+            Tag(deviceName(d), when (d) { "watch" -> Icons.Outlined.Watch; "earbuds" -> Icons.Outlined.Headphones; else -> Icons.Outlined.PhoneAndroid }) }
+        categories(it).filter { c -> c != "watch" && c != "earbuds" }.forEach { c -> Tag(dev.autom8.data.AddonCategories.label(c), categoryIcon(c)) }
+        if (it.verified) Tag("Verified", Icons.Outlined.VerifiedUser, Accent.Logic)
+        if (have != null) Tag(if (it.latest > have) "Update available" else "Installed", if (it.latest > have) Icons.Outlined.Download else Icons.Outlined.CheckCircleOutline, if (it.latest > have) Accent.Trigger else Accent.Logic)
+        if (it.private) Tag("Private", Icons.Outlined.Lock)
+        if (it.risk >= 2) Tag("Flagged", Icons.Outlined.WarningAmber, MaterialTheme.colorScheme.error)
+        if (tooNew(it)) Tag("Needs Autom8 ${it.needsApp.ifBlank { "update" }}", Icons.Outlined.SystemUpdate, MaterialTheme.colorScheme.error)
+    }
+}
 private fun web(app: Autom8App, url: String) { runCatching { app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 private fun back() {
     val open = Library.open.value
@@ -120,17 +153,37 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
 }
 @Composable private fun Thin() = HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
 
-/** Rows for a list of shared things, as used in the list, on a profile and under the account. */
+/** Cards for a list of shared things, as used in the list, on a profile and under the account. */
 @Composable private fun ItemRows(items: List<Library.Item>, showAuthor: Boolean = true, trailing: (@Composable (Library.Item) -> Unit)? = null, onOpen: (Library.Item) -> Unit = { Library.open.value = it.id }) {
     val context = androidx.compose.ui.platform.LocalContext.current
     Library.changed.intValue   // installed marks follow what was just added
     RowGroup { items.forEachIndexed { i, it ->
         if (i > 0) RowDivider()
         val have = Library.installedVersion(context, it.id)
-        val facts = listOfNotNull(if (have == null) null else if (it.latest > have) "Update available" else "Installed", if (it.verified) "Verified" else null, kindLabel(it), deviceLabel(it), if (showAuthor) "by ${it.author}" else null, rated(it), "${it.downloads} installed", if (it.private) "Private" else null, if (it.risk >= 2) "Flagged" else null)
-        ListRow(it.name, facts.joinToString(" · ") + (if (it.note.isNotBlank()) "\n" + it.note.take(160) else if (it.description.isNotBlank()) "\n" + it.description.take(120) else ""),
-            if (it.kind == "addon") Icons.Outlined.Extension else Icons.Outlined.AccountTree, if (it.risk >= 2) MaterialTheme.colorScheme.error else if (it.kind == "addon") Accent.Lua else Accent.Trigger,
-            onClick = { onOpen(it) }, trailing = trailing?.let { t -> { t(it) } })
+        Row(Modifier.fillMaxWidth().clickable { onOpen(it) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            IconBadge(itemIcon(it), if (it.risk >= 2) MaterialTheme.colorScheme.error else if (it.kind == "addon") Accent.Lua else Accent.Trigger, 40)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(it.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (it.version.isNotBlank()) Text("  " + it.version, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontFamily = FontFamily.Monospace)
+                }
+                Text(listOfNotNull(if (showAuthor) "by ${it.author}" else null, "updated ${relativeTime(it.updated)}").joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val about = it.note.ifBlank { it.description }
+                if (about.isNotBlank()) Text(about, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Tags(it, have)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (it.rating != null) { Stars(Math.round(it.rating).toInt(), 13); Text(" %.1f (%d)".format(it.rating, it.ratings), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    else Text("Not rated yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(listOfNotNull("${it.downloads} installed", size(it.size), if (it.versions > 1) "${it.versions} versions" else null).joinToString(" · ", prefix = "  ·  "),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                val inside = listOfNotNull(usesLabels(it).takeIf { u -> u.isNotEmpty() }?.let { u -> "Uses " + u.take(5).joinToString(", ") + (if (u.size > 5) " and more" else "") },
+                    triggersText(it)?.let { t -> "Reacts to $t" })
+                if (inside.isNotEmpty()) Text(inside.joinToString("\n"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            trailing?.let { t -> Spacer(Modifier.width(8.dp)); t(it) }
+        }
     } }
 }
 
@@ -358,19 +411,17 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 4.dp, 16.dp, 32.dp)) {
         Text(it.name, style = MaterialTheme.typography.headlineSmall)
         Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(kindLabel(it) + (deviceLabel(it)?.let { d -> " · $d" } ?: "") + " · by ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text((if (it.version.isNotBlank()) "Version ${it.version} · " else "") + "by ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(it.author, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable { Library.open.value = "@" + it.author })
-            Text(" · ${size(it.size)} · ${it.downloads} installed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(" · ${it.downloads} installed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Stars(Math.round(it.rating ?: 0.0).toInt(), 16); Spacer(Modifier.width(8.dp))
             Text(rated(it) ?: "Not rated yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(" · updated ${relativeTime(it.updated)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (it.verified) StatusPill("Verified", Accent.Logic)
-            if (have != null) StatusPill(if (it.latest > have) "Update available" else "Installed", if (it.latest > have) Accent.Trigger else Accent.Logic)
-        }
+        Box(Modifier.padding(top = 10.dp)) { Tags(it, have) }
+        if (tooNew(it)) Callout("It needs Autom8 ${it.needsApp.ifBlank { "with add-on level ${it.api}" }} or newer. Update Autom8 first, in Settings.", Modifier.padding(top = 10.dp), icon = Icons.Outlined.SystemUpdate, color = MaterialTheme.colorScheme.error)
         if (it.description.isNotBlank()) Text(it.description, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
 
         // What an automatic read of the code found. The worst first.
@@ -396,7 +447,17 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
             Switch(it.private, { on -> act(reload = true) { Library.edit(app, it.id, private = on); if (on) "Now private" else "Now public" } }, enabled = !busy)
         }
 
-        val facts = listOfNotNull(it.access.takeIf { a -> a.isNotEmpty() }?.let { a -> "Access it asks for" to a.joinToString() }, it.uses.takeIf { a -> a.isNotEmpty() }?.let { a -> "Calls" to a.joinToString() },
+        val details = listOfNotNull("Made for" to it.devices.filter { d -> d in setOf("phone", "watch", "earbuds") }.joinToString(", ") { d -> deviceName(d) }.ifBlank { "Phone" },
+            it.needsApp.takeIf { n -> n.isNotBlank() }?.let { n -> "Works with" to "Autom8 $n or newer" },
+            "Updated" to relativeTime(it.updated), "First shared" to relativeTime(it.created), "Size" to size(it.size),
+            (if (it.versions > 1) "Versions" to "${it.versions}" else null),
+            listOfNotNull(if (it.pagesCount > 0) (if (it.pagesCount == 1) "1 page" else "${it.pagesCount} pages") else null, if (it.settingsCount > 0) (if (it.settingsCount == 1) "1 setting" else "${it.settingsCount} settings") else null,
+                if (it.scriptsCount > 0) (if (it.scriptsCount == 1) "1 thing it does by itself" else "${it.scriptsCount} things it does by itself") else null).takeIf { x -> x.isNotEmpty() }?.let { x -> "Inside" to x.joinToString(", ") },
+            if (it.needsCount > 0) "Needs" to (if (it.needsCount == 1) "1 other add-on" else "${it.needsCount} other add-ons") else null)
+        SectionHeader("Details"); RowGroup { details.forEachIndexed { i, f -> if (i > 0) Thin(); ListRow(f.first, f.second) } }
+
+        val facts = listOfNotNull(it.access.takeIf { a -> a.isNotEmpty() }?.let { a -> "Access it asks for" to a.joinToString { k -> AccessNames[k] ?: k } },
+            usesLabels(it).takeIf { a -> a.isNotEmpty() }?.let { a -> "Uses" to a.joinToString() },
             it.triggers.distinct().takeIf { a -> a.isNotEmpty() }?.let { a -> (if (a.size == 1) "Trigger" else "Triggers") to a.joinToString { t -> triggerLabel(t) } }) +
             it.warnings.filter { w -> w.level == "info" }.map { w -> "Network" to w.text }
         if (facts.isNotEmpty()) { SectionHeader("What it uses"); RowGroup { facts.forEachIndexed { i, f -> if (i > 0) Thin(); ListRow(f.first, f.second) } } }

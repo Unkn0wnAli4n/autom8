@@ -290,9 +290,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
             ConditionsEditor(app, id)
             SectionHeader("What it does")
             var description by remember { mutableStateOf(app.db.get("settings", "description.$id") as? String ?: "") }
-            OutlinedTextField(description, { description = it.take(300); app.db.set("settings", "description.$id", description.trim().ifEmpty { null }) }, Modifier.fillMaxWidth(), minLines = 2,
-                placeholder = { Text("e.g. Checks my work rota and says when my next shift is") },
-                supportingText = { Text("Helps Gemini pick this automation when you ask for something in your own words, like “when am I working next?”.") })
+            OutlinedTextField(description, { description = it.take(300); app.db.set("settings", "description.$id", description.trim().ifEmpty { null }) }, Modifier.fillMaxWidth(), minLines = 2)
             QuickTileSection(app, id)
             SectionHeader("Group")
             RowGroup { ListRow(group.ifEmpty { "No group" }, "Bundle related automations together on the home screen", Icons.Outlined.Folder, onClick = onGroup) }
@@ -472,7 +470,7 @@ internal fun snippet(c: Capability, registry: Registry): String {
             else -> if (fields.isEmpty()) Text("This trigger doesn't carry any details, so the test simply runs the flow as if it had just happened.", style = MaterialTheme.typography.bodyMedium)
                 else { Text("Make up what happened. These are the details this trigger hands to the flow:", style = MaterialTheme.typography.bodyMedium)
                     fields.forEach { (name, what) -> val k = name.removePrefix("event.")
-                        OutlinedTextField(made[k].orEmpty(), { made[k] = it.take(200) }, label = { Text(what) }, supportingText = { Text(name) }, singleLine = true, modifier = Modifier.fillMaxWidth()) } }
+                        OutlinedTextField(made[k].orEmpty(), { made[k] = it.take(200) }, label = { Text(what) }, singleLine = true, modifier = Modifier.fillMaxWidth()) } }
         }
     }
     if (picking) ReferencePicker(app, namespace = "apps", onDismiss = { picking = false }, onSelect = { appPath = it; picking = false })

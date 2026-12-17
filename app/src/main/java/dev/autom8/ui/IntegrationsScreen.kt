@@ -185,12 +185,11 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
                 Icon(Icons.Outlined.Contacts, null); Spacer(Modifier.width(8.dp)); Text("Pick from contacts")
             }
             OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(phone, { phone = it }, label = { Text("Phone number") }, placeholder = { Text("+44 7700 900123") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(phone, { phone = it }, label = { Text("Phone number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone))
             OutlinedTextField(whatsapp, { whatsapp = it }, label = { Text("WhatsApp number (if different)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Phone))
             OutlinedTextField(discord, { discord = it.filter { c -> c.isDigit() } }, label = { Text("Discord user ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Discord → Settings → Advanced → Developer mode, then long-press them → Copy User ID") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
             Text("Include the country code (e.g. +44) so WhatsApp can find the number.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -413,10 +412,10 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
     AppDialog(onDismissRequest = onDismiss, icon = { Icon(Icons.Outlined.Download, null) }, title = { Text("Add a local model") }, text = {
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Paste a Hugging Face link to a GGUF model (or owner/name).", style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(link, { link = it.trim(); files = emptyList(); chosen = null; error = null }, label = { Text("Link") }, placeholder = { Text("unsloth/Qwen3.5-2B-GGUF") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(link, { link = it.trim(); files = emptyList(); chosen = null; error = null }, label = { Text("Link") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (files.isNotEmpty()) {
                 Choice("File", chosen?.file ?: "", files.map { it.file to "${it.file} · ${it.bytes / 1_000_000} MB" }) { f -> chosen = files.first { it.file == f } }
-                OutlinedTextField(name, { name = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(45) }, label = { Text("Name") }, supportingText = { Text("Used as ai.profiles.$name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(45) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
@@ -518,7 +517,7 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         }
         FieldGroup("Model", "Load the list from the provider, or type a model id.") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(model, { model = it.trim() }, singleLine = true, modifier = Modifier.weight(1f), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace), placeholder = { Text("model id") })
+                OutlinedTextField(model, { model = it.trim() }, singleLine = true, modifier = Modifier.weight(1f), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
                 Spacer(Modifier.width(8.dp))
                 FilledTonalButton(enabled = !loading, onClick = {
                     loading = true; error = null
@@ -586,7 +585,7 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val d = draft
             if (d == null) {
-                OutlinedTextField(prompt, { prompt = it.take(6000) }, label = { Text("What should happen, and when?") }, placeholder = { Text("When I get home after 6, turn on Wi-Fi and text mum that I'm back") }, minLines = 4, modifier = Modifier.fillMaxWidth(), enabled = !busy)
+                OutlinedTextField(prompt, { prompt = it.take(6000) }, label = { Text("What should happen, and when?") }, placeholder = { Text("Describe what it should do") }, minLines = 4, modifier = Modifier.fillMaxWidth(), enabled = !busy)
                 Choice("Built by", provider, profiles.map { it.id to it.name } + listOf("needle" to "Needle 3 · simple actions, offline")) { provider = it }
                 if (provider != "needle") Text("Your description and Autom8's function list go to that model. No messages, contacts or secrets are included.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Writing it and checking it over…", style = MaterialTheme.typography.bodySmall) }
@@ -657,7 +656,7 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
             val d = draft
             if (profiles.isEmpty()) { Text("Add an AI model under Settings → AI models first."); return@Column }
             if (d == null) {
-                OutlinedTextField(request, { request = it.take(4000) }, label = { Text("What should change?") }, placeholder = { Text("Also turn on Bluetooth, and don't run at weekends") }, minLines = 3, modifier = Modifier.fillMaxWidth(), enabled = !busy)
+                OutlinedTextField(request, { request = it.take(4000) }, label = { Text("What should change?") }, placeholder = { Text("Describe the change") }, minLines = 3, modifier = Modifier.fillMaxWidth(), enabled = !busy)
                 Choice("Changed by", provider ?: "", profiles.map { it.id to it.name }) { provider = it }
                 if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Changing it and checking it over…", style = MaterialTheme.typography.bodySmall) }
             } else {
@@ -891,12 +890,12 @@ internal fun lineDiff(old: String, new: String): List<Pair<Char, String>> {
         OutlinedTextField(address, { address = it.trim(); if (!servers) { imap = ""; smtp = "" } }, Modifier.fillMaxWidth(), label = { Text("Email address") }, singleLine = true)
         val pwHidden = rememberHidden()
         OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), label = { Text(if (hasPassword) "Replace the password" else "Password (usually an app password)") }, singleLine = true,
-            visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) }, supportingText = { Text(if ('@' in address) M.hint(address) + " Stored encrypted on this phone." else "Stored encrypted on this phone.") })
+            visualTransformation = pwHidden.mask, trailingIcon = { Eye(pwHidden) }, supportingText = if ('@' in address) ({ Text(M.hint(address)) }) else null)
         OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Your name, as people should see it (optional)") }, singleLine = true)
         TextButton(onClick = { servers = !servers; if (servers && '@' in address) { val p = M.preset(address); if (imap.isBlank()) imap = "${p.imapHost}:${p.imapPort}"; if (smtp.isBlank()) smtp = "${p.smtpHost}:${p.smtpPort}" } }) { Text(if (servers) "Hide server settings" else "Server settings (filled in for you)") }
         if (servers) {
-            OutlinedTextField(imap, { imap = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Incoming (IMAP) server:port") }, placeholder = { Text("imap.example.com:993") }, singleLine = true)
-            OutlinedTextField(smtp, { smtp = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Outgoing (SMTP) server:port") }, placeholder = { Text("smtp.example.com:587") }, singleLine = true, supportingText = { Text("Port 587 or 465.") })
+            OutlinedTextField(imap, { imap = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Incoming (IMAP) server:port") }, singleLine = true)
+            OutlinedTextField(smtp, { smtp = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Outgoing (SMTP) server:port") }, singleLine = true)
             OutlinedTextField(user, { user = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Sign-in name, if it isn't your address") }, singleLine = true)
         }
         Button(enabled = !busy && '@' in address && (hasPassword || password.isNotBlank()), onClick = {
@@ -1070,8 +1069,7 @@ internal val EndpointTemplates = listOf(
             if (name != initialName && !isNew) app.db.removeValue("modules", initialName)
             app.db.set("modules", name, source); app.refreshRegistry(); onSaved()
         }) {
-        OutlinedTextField(name, { name = it }, label = { Text("Module name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace),
-            supportingText = { Text("Load it with local m = require(\"$name\")") })
+        OutlinedTextField(name, { name = it }, label = { Text("Module name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
         LuaCodeField(app, source, { source = it }, height = 380.dp)
         Text("Return a table of functions at the end. Modules run in the same sandbox as automations and can call the SDK.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -1168,7 +1166,7 @@ internal val EndpointTemplates = listOf(
     }
     msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
     if (naming) AppDialog(onDismissRequest = { naming = false }, icon = { Icon(Icons.Outlined.Place, null) }, title = { Text("Name this place") },
-        text = { OutlinedTextField(name, { name = it.take(40) }, singleLine = true, placeholder = { Text("Home, Work, Gym…") }) },
+        text = { OutlinedTextField(name, { name = it.take(40) }, singleLine = true) },
         confirmButton = { Button(enabled = name.isNotBlank(), onClick = { val n = name; naming = false; msg = "Finding where you are…"
             Thread { val r = dev.autom8.runtime.Places.saveHere(app, n); msg = r; places = dev.autom8.runtime.Places.all(app) }.start() }) { Text("Save") } },
         dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } })

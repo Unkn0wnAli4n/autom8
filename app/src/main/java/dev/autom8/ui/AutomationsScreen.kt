@@ -351,7 +351,7 @@ internal val EngineTriggers = Triggers.map { it.canonical }.toSet() - setOf("man
             groups.forEachIndexed { i, g -> if (i > 0) RowDivider(); ListRow(g, if (g == current) "Current $noun" else null, Icons.Outlined.Folder, onClick = { onPick(g) }, trailing = { if (g == current) Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }) }
             if (current.isNotEmpty()) { RowDivider(); ListRow("No $noun", "Remove from “$current”", Icons.Outlined.FolderOff, onClick = { onPick("") }) }
         }
-        OutlinedTextField(newName, { newName = it.take(60) }, label = { Text("New $noun") }, placeholder = { Text(example) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(newName, { newName = it.take(60) }, label = { Text("New $noun") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     }
 }
 

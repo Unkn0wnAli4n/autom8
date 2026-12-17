@@ -47,7 +47,11 @@ object Library {
                val mine: Boolean = false, val canRemove: Boolean = false, val addonId: String = "", val requires: List<Dep> = emptyList(), val usedBy: List<Pair<String, String>> = emptyList(), val latest: Int = 0,
                /** Where it works: "phone", "watch", "earbuds". Empty when the library did not say. */ val devices: List<String> = emptyList(),
                /** Checked by the library team. */ val verified: Boolean = false, /** How to use it, in the author's words. */ val howto: String = "",
-               /** The collection's note on it, inside a collection. */ val note: String = "")
+               /** The collection's note on it, inside a collection. */ val note: String = "",
+               /** The add-on level it needs, and the first Autom8 version with it. */ val api: Int? = null, val needsApp: String = "",
+               /** What it holds: settings, pages of its own, scripts that run by themselves, other add-ons it needs. */
+               val settingsCount: Int = 0, val pagesCount: Int = 0, val scriptsCount: Int = 0, val needsCount: Int = 0,
+               /** The icon it names and the categories it gives itself, from its file. */ val icon: String = "", val categories: List<String> = emptyList())
     class Page(val items: List<Item>, val total: Int, val page: Int, val pages: Int)
     class Mine(val username: String, val avatar: String, val role: String, val email: String, val emailVerified: Boolean, val bio: String, val items: List<Item>, val bytes: Long, val maxBytes: Long, val maxItems: Int)
     class Person(val username: String, val avatar: String, val joined: Long, val bio: String, val role: String, val items: List<Item>, val downloads: Int)
@@ -103,18 +107,24 @@ object Library {
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.optString(it) }
     private fun <T> list(a: JSONArray?, f: (JSONObject) -> T): List<T> = (0 until (a?.length() ?: 0)).mapNotNull { a!!.optJSONObject(it)?.let(f) }
-    private fun item(o: JSONObject) = Item(o.optString("id"), o.optString("kind"), o.optString("name"), o.optString("description"), o.optString("version"), o.optInt("count", 1), o.optLong("size"),
+    private fun item(o: JSONObject): Item {
+        val f = o.optJSONObject("facts")
+        fun arr(k: String): JSONArray? = o.optJSONArray(k) ?: f?.optJSONArray(k)
+        return Item(o.optString("id"), o.optString("kind"), o.optString("name"), o.optString("description"), o.optString("version"), o.optInt("count", 1), o.optLong("size"),
         o.optLong("created") * 1000, o.optLong("updated", o.optLong("created")) * 1000, o.optInt("downloads"), o.optString("author"), o.optString("filename"), o.optString("url"),
         o.optString("visibility") == "private", if (o.isNull("rating")) null else o.optDouble("rating").takeIf { !it.isNaN() }, o.optInt("ratings"), o.optInt("risk"), o.optInt("versions", 1),
         list(o.optJSONArray("sources")) { s -> Triple(s.optString("name"), s.optString("text"), s.optBoolean("cut")) },
-        strings(o.optJSONArray("access")), strings(o.optJSONArray("triggers")), strings(o.optJSONArray("uses")),
+        strings(arr("access")), strings(arr("triggers")), strings(arr("uses")),
         list(o.optJSONArray("warnings")) { w -> Warning(w.optString("level"), w.optString("text")) },
         list(o.optJSONArray("history")) { v -> Version(v.optInt("n"), v.optString("version"), v.optString("notes"), v.optLong("size"), v.optLong("created") * 1000) },
         o.optJSONObject("myReview")?.let { it.optInt("rating") to it.optString("text") }, o.optBoolean("mine"), o.optBoolean("canRemove"), o.optString("addonId"),
         list(o.optJSONArray("requires")) { d -> Dep(d.optString("id"), d.optString("name"), d.optString("kind"), d.optString("author"), d.optString("version"), d.optString("addonId"), d.optBoolean("available") && d.optString("id").isNotBlank()) },
         list(o.optJSONArray("usedBy")) { d -> d.optString("id") to d.optString("name") },
         o.optInt("latest", o.optJSONArray("history")?.optJSONObject(0)?.optInt("n") ?: 0), strings(o.optJSONArray("devices")),
-        o.optBoolean("verified"), o.optString("howto").take(2000), o.optString("note").take(400))
+        o.optBoolean("verified"), o.optString("howto").take(2000), o.optString("note").take(400),
+        f?.optInt("api", 0)?.takeIf { it > 0 }, f?.optString("app").orEmpty().takeIf { it != "null" }.orEmpty(),
+        f?.optInt("settings") ?: 0, f?.optInt("pages") ?: 0, f?.optInt("scripts") ?: 0, f?.optInt("needs") ?: 0,
+        f?.optString("icon").orEmpty().take(24), strings(f?.optJSONArray("categories")).take(6)) }
 
     fun config(c: Context): Config = obj(c, "GET", "/config").let { Config(it.optBoolean("google"), it.optString("terms", "$SITE/terms"), it.optString("privacy", "$SITE/privacy"), it.optLong("maxFile", 2_097_152)) }
 

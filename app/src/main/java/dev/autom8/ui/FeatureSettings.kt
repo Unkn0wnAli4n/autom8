@@ -134,7 +134,7 @@ private val dayTime get() = java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.
                     drawCircle(color, 16f, Offset(points.first().first, points.first().second))
                 }
             }
-            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") }, placeholder = { Text("e.g. Torch, Play music, L for lights") })
+            OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     }, confirmButton = { Button(enabled = name.isNotBlank() && points.size > 3, onClick = {

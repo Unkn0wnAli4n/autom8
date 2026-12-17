@@ -100,7 +100,7 @@ private val commonExpressions = listOf("device.battery().percent" to "Battery pe
             }
         }
         when (kind) {
-            Kind.Text -> OutlinedTextField(LuaSyntax.unquote(value) ?: value, { onChange(LuaSyntax.quote(it)) }, Modifier.fillMaxWidth(), placeholder = { Text("Text") })
+            Kind.Text -> OutlinedTextField(LuaSyntax.unquote(value) ?: value, { onChange(LuaSyntax.quote(it)) }, Modifier.fillMaxWidth())
             Kind.Number -> OutlinedTextField(value, { onChange(it.filter { c -> c.isDigit() || c == '.' || c == '-' }) }, Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
             Kind.Bool -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf("true" to "True", "false" to "False").forEach { (v, l) -> FilterChip(value == v, { onChange(v) }, label = { Text(l) }) } }
             Kind.Variable -> {
@@ -112,7 +112,7 @@ private val commonExpressions = listOf("device.battery().percent" to "Battery pe
                 else Choice("Shared value", value, ctx.sharedKeys.map { "data.get(data.keys.$it)" to it }) { onChange(it) }
             Kind.App -> OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Text(value.removePrefix("apps."), Modifier.weight(1f)); Icon(Icons.Outlined.Apps, null) }
             Kind.Template -> {
-                OutlinedTextField(Expressions.templateText(value), { onChange(Expressions.template(it)) }, Modifier.fillMaxWidth(), placeholder = { Text("Hi {name}, battery is {event.percent}%") })
+                OutlinedTextField(Expressions.templateText(value), { onChange(Expressions.template(it)) }, Modifier.fillMaxWidth())
                 Text("Put any variable or Lua inside {braces}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 val inserts = ctx.variables + ctx.eventFields.map { it.first }
                 if (inserts.isNotEmpty()) Row(Modifier.horizontalScrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -123,7 +123,7 @@ private val commonExpressions = listOf("device.battery().percent" to "Battery pe
             Kind.Function -> FunctionField(value, ctx, onChange)
             Kind.Random -> RandomField(value, ctx, onChange)
             Kind.Expression -> {
-                OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace), placeholder = { Text("Any Lua expression") })
+                OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
                 Row(Modifier.horizontalScrollRow(), horizontalArrangement = Arrangement.spacedBy(6.dp)) { commonExpressions.forEach { (e, l) -> SuggestionChip({ onChange(e) }, label = { Text(l) }) } }
             }
         }
@@ -338,7 +338,7 @@ private fun defaultClause(ctx: FlowContext): Conditions.Clause {
             params.forEachIndexed { i, p ->
                 key(version, i) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(p, { params[i] = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' } }, Modifier.weight(1f), singleLine = true, placeholder = { Text("input name") }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
+                        OutlinedTextField(p, { params[i] = it.filter { c -> c.isLetterOrDigit() || c == '_' || c == '.' } }, Modifier.weight(1f), singleLine = true, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
                         IconButton(onClick = { params.removeAt(i); version++ }) { Icon(Icons.Outlined.Close, "Remove input") }
                     }
                 }
@@ -372,7 +372,7 @@ private fun defaultClause(ctx: FlowContext): Conditions.Clause {
         (sig?.params ?: List(args.size) { "value ${it + 1}" }).forEachIndexed { i, p ->
             key(version, fn, i) { OperandField(p, args.getOrElse(i) { "nil" }, ctx, { v -> while (args.size <= i) args += "nil"; args[i] = v }) }
         }
-        OutlinedTextField(result, { result = it.filter { c -> c.isLetterOrDigit() || c == '_' } }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Keep the returned value as (optional)") }, placeholder = { Text("e.g. total") }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
+        OutlinedTextField(result, { result = it.filter { c -> c.isLetterOrDigit() || c == '_' } }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Keep the returned value as (optional)") }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
     }
 }
 
@@ -524,7 +524,7 @@ private data class FormValue(val text: String, val expression: Boolean)
                     if (people.isNotEmpty()) Choice("Saved person", if (isPerson) current.text else "", listOf("" to "Someone else (type below)") + people.map { it.path to it.description }) { set(FormValue(it, it.isNotEmpty())) }
                     else Text("Save people in Settings → Messaging → People to pick them here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!isPerson) OutlinedTextField(LuaSyntax.unquote(current.text) ?: current.text, { set(FormValue(LuaSyntax.quote(it), true)) }, Modifier.fillMaxWidth(), singleLine = true,
-                        label = { Text(if (cap.path == "discord.sendTo") "Discord user ID" else "Phone number") }, placeholder = { Text(if (cap.path == "discord.sendTo") "123456789012345678" else "+44 7700 900123") })
+                        label = { Text(if (cap.path == "discord.sendTo") "Discord user ID" else "Phone number") })
                 }
                 cap.path in incomingFns && p.name == "message" ->
                     Choice("Message", current.text, listOf("event.messageId" to "The message that triggered this flow", "messages.current().id" to "Current captured message")) { set(FormValue(it, true)) }
@@ -554,7 +554,7 @@ private data class FormValue(val text: String, val expression: Boolean)
         if (cap.returns != "nil") {
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             Text("Save result as (optional)", style = MaterialTheme.typography.labelLarge)
-            OutlinedTextField(resultName, { resultName = it }, placeholder = { Text("e.g. result") }, singleLine = true, modifier = Modifier.fillMaxWidth(), supportingText = { Text("Returns ${cap.returns}") }, textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
+            OutlinedTextField(resultName, { resultName = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace))
         }
         cap.permission?.let { Callout("Needs “${AccessNames[it] ?: it}” access in this automation's settings.", icon = Icons.Outlined.Shield) }
     }

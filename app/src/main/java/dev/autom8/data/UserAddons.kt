@@ -29,11 +29,16 @@ data class UserAddon(val id: String, val name: String, val version: String = "1.
                      /** Other add-ons it can't work without (their ids). */ val requires: List<String> = emptyList(),
                      /** Events from other add-ons it wants to hear, each handed to one of its functions. */ val listens: List<Listen> = emptyList(),
                      /** The icon it is shown with in the add-on list: one of the page icon names, blank for the plain one. */ val icon: String = "",
-                     /** How to use it, in the author's words (plain text). */ val howto: String = "") {
+                     /** How to use it, in the author's words (plain text). */ val howto: String = "",
+                     /** What it is about and where it works, as it says itself: see [AddonCategories]. */ val categories: List<String> = emptyList(), val devices: List<String> = emptyList()) {
     fun toMap(): Map<String, Any?> = mapOf("id" to id, "name" to name, "version" to version, "author" to author, "description" to description, "library" to library, "automations" to automations, "assets" to assets, "imported" to imported,
-        "on" to on, "settings" to settings.map { it.toMap() }, "contributes" to contributes.map { it.toMap() }, "pages" to pages.map { it.toMap() }, "access" to access.toList(), "level" to level, "requires" to requires, "listens" to listens.map { it.toMap() }, "icon" to icon, "howto" to howto)
+        "on" to on, "settings" to settings.map { it.toMap() }, "contributes" to contributes.map { it.toMap() }, "pages" to pages.map { it.toMap() }, "access" to access.toList(), "level" to level, "requires" to requires, "listens" to listens.map { it.toMap() }, "icon" to icon, "howto" to howto, "categories" to categories, "devices" to devices)
     companion object {
-        fun from(m: Map<*, *>) = read(m).copy(icon = (m["icon"] as? String).orEmpty().take(24), howto = (m["howto"] as? String).orEmpty().take(2000))
+        fun from(m: Map<*, *>) = read(m).copy(icon = (m["icon"] as? String).orEmpty().take(24), howto = (m["howto"] as? String).orEmpty().take(2000),
+            categories = words(m["categories"]), devices = words(m["devices"]))
+        /** A short list of lowercase words (categories, devices) from a manifest or a saved add-on. */
+        internal fun words(v: Any?): List<String> = ((v as? List<*>) ?: (v as? org.json.JSONArray)?.let { arr -> (0 until arr.length()).map { arr.opt(it) } }).orEmpty()
+            .mapNotNull { (it as? String)?.trim()?.lowercase()?.takeIf { w -> w.matches(Regex("[a-z][a-z ]{1,19}")) } }.distinct().take(6)
         private fun read(m: Map<*, *>) = UserAddon(m["id"].toString(), m["name"].toString(), m["version"]?.toString() ?: "1.0", m["author"]?.toString().orEmpty(), m["description"]?.toString().orEmpty(), m["library"]?.toString().orEmpty(),
             (m["automations"] as? List<*>).orEmpty().map { it.toString() }, (m["assets"] as? List<*>).orEmpty().map { it.toString() }, m["imported"] == true, m["on"] == true,
             (m["settings"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let { s -> AddonSetting.from(s) } },
@@ -410,7 +415,7 @@ object UserAddons {
                 val file = "assets/%02d-%s".format(i + 1, asset.fileName.replace(Regex("[^A-Za-z0-9._-]+"), "_").takeLast(80)); blobs += file to app.assets.bytes(asset)
                 assets.put(JSONObject().put("file", file).put("name", asset.name).put("mime", asset.mime).put("folder", asset.folder).put("description", asset.description))
             }
-            entry("addon.json", JSONObject().put("format", "autom8-addon").put("schema", SCHEMA).put("id", a.id).put("name", a.name).put("version", a.version).put("author", a.author).put("description", a.description).put("icon", a.icon)
+            entry("addon.json", JSONObject().put("format", "autom8-addon").put("schema", SCHEMA).put("id", a.id).put("name", a.name).put("version", a.version).put("author", a.author).put("description", a.description).put("icon", a.icon).apply { if (a.categories.isNotEmpty()) put("categories", JSONArray(a.categories)); if (a.devices.isNotEmpty()) put("devices", JSONArray(a.devices)) }
                 .put("settings", JSONArray(a.settings.map { JSONObject(it.toMap()) })).put("scripts", scripts).put("contributes", JSONArray(a.contributes.map { JSONObject(it.toMap()) })).put("pages", JSONArray(a.pages.map { JSONObject(it.toMap()) })).put("access", JSONArray(a.access.toList())).put("listens", JSONArray(a.listens.map { JSONObject(it.toMap()) })).put("requires", JSONObject().put("api", a.level).put("addons", JSONArray(a.requires))).put("assets", assets)
                 .put("app", appVersion).toString(2).toByteArray())
             entry("main.lua", lib.source.toByteArray())
@@ -529,7 +534,7 @@ object UserAddons {
             requires = m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).takeIf { it.matches(ID) && it != id } } }.orEmpty().distinct(),
             listens = maps("listens").mapNotNull { Listen.from(it) }.distinct().take(40), level = needs,
             access = m.optJSONArray("access")?.let { arr -> (0 until minOf(arr.length(), 40)).map { arr.optString(it) } }.orEmpty().filter { it.matches(Regex("[A-Za-z]{2,40}")) }.toSet(),
-            icon = m.optString("icon").take(24), howto = m.optString("howto").take(2000))
+            icon = m.optString("icon").take(24), howto = m.optString("howto").take(2000), categories = UserAddon.words(m.optJSONArray("categories")), devices = UserAddon.words(m.optJSONArray("devices")))
         save(db, addon); app.refreshRegistry()
         return Installed(addon, existing != null, scripts.size, assets.size, problems)
     }
