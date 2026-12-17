@@ -637,6 +637,105 @@ tap instead. Android shows its microphone dot while anything listens.
 `speaker = true` to use the phone's own speaker even with headphones in, and `wait = true` to wait until it has
 finished. Together with a `tone` detector with `sequence = true`, two phones can pass short messages by sound.
 
+## Reaching anything on the phone
+
+Autom8's own functions cover common things. For everything else there are general ones, so an add-on can use what
+any app, the system or a gadget offers without waiting for a new Autom8. Check what the Autom8 it runs on has with
+`app.has`, and switch features off when they're missing:
+
+```lua
+if app and app.has and app.has("bluetooth.gatt") then ... end
+local about = app.info()   -- version, api (the add-on level), android, model …
+```
+
+### Other apps and Android (the "android" access)
+
+Intents are how Android apps offer things to each other. One table describes one: `action`, `data`, `type`, `package`,
+`component` (`"package/class"`), `categories`, `extras` and `flags` (by name, like `{"clear_top"}`).
+
+| Function | What it does |
+|---|---|
+| `android.open(intent)` | Opens an activity: another app's screen, a system page, a share or view. |
+| `android.request(intent)` | Opens one that gives an answer (a picker, a scanner) and waits: `{code, ok, data}`. |
+| `android.service(intent)` | Starts another app's service (give `package` or `component`; `foreground = true` for a foreground one). |
+| `android.broadcast(intent)` | Sends a broadcast. With `ordered = true` it waits for the receivers' answer: `{code, data, extras}`. |
+| `android.resolve(intent)` | Which apps would take it (`kind`: `activity`, `service` or `receiver`). |
+| `android.packages({package})` | One app's details, or every app with a launcher icon (`all = true` for every app). |
+| `android.permissions({names})` / `android.requestPermissions({names})` | Whether Autom8 holds Android permissions, and asking for them (a dialog, or the settings page for special ones). |
+| `android.query`, `insert`, `update`, `delete`, `call` | Shared data other apps and the system offer (content providers): `{uri, columns, where, args, order, limit}`. |
+| `android.read({uri, as})` | A file another app shares, as `text`, `hex` or `base64`. |
+| `android.setting({name, table})` | Any setting: `table` is `system` (default), `secure` or `global`. |
+
+Extras: text, true/false, whole numbers (an int, or a long when too big), other numbers (a double), lists of text or
+numbers, and tables (a nested bundle). For an exact Android type use a one-key table: `{long = 5}`, `{float = 1.5}`,
+`{uri = "content://…"}`, `{bytes = "0a1b"}`, `{strings = {…}}`, `{stringList = {…}}`, `{intList = {…}}`,
+`{component = "pkg/.Cls"}`, `{intent = {…}}`. What comes back (extras, results, rows) arrives as plain Lua values.
+
+```lua
+-- Open a map at an address, start a navigation app's service, ask a barcode scanner app for a code.
+android.open({action = "android.intent.action.VIEW", data = "geo:0,0?q=Eiffel+Tower"})
+local r = android.request({action = "com.google.zxing.client.android.SCAN"})
+if r.ok then log.info(r.data.extras.SCAN_RESULT) end
+
+-- The ten newest photos.
+local photos = android.query({uri = "content://media/external/images/media", columns = {"_display_name", "date_added"},
+  order = "date_added DESC", limit = 10})
+```
+
+Three triggers go with these (they need the same access):
+
+| Trigger | Options | Event |
+|---|---|---|
+| `android.broadcast` | `action` (several: commas), `data` (contains), `scheme` (some broadcasts need it; package ones get `package` by themselves) | `action`, `data`, `type`, `package`, `extras` |
+| `setting.changed` | `name`, `table`, `value` (only when it becomes this) | `table`, `name`, `value`, `before` |
+| `content.changed` | `uri` | `uri` (what changed), `watching` |
+
+```json
+{"file": "scripts/plane.lua", "triggers": [{"type": "android.broadcast", "options": {"action": "android.intent.action.AIRPLANE_MODE"}}]}
+```
+
+Nothing here reaches Autom8 itself: its own parts go through its own functions, with their own access. Data that has
+its own access in Autom8 still needs it: contacts (`contacts`), calendar (`calendar`), texts (`messagesRead`), calls
+(`phoneCalls`) and settings changes (`settings`). Intents can't hand out access to files.
+
+### Devices: Bluetooth LE, USB and NFC (the "devices" access)
+
+Each gadget's own protocol lives in your add-on; Autom8 only carries the bytes. Bytes are written as hex (`"0a1bff"`).
+
+| Function | What it does |
+|---|---|
+| `bluetooth.scan({seconds, name, services, address})` | What's advertising nearby: `name`, `address`, `rssi`, `connectable`, `services`, `manufacturer` (id → hex), `serviceData`, `txPower`, `paired`. |
+| `bluetooth.gatt({address, steps})` | Connects, runs the steps and disconnects. Returns `services` (with each characteristic's `properties`), one result per step, and `notifications` that arrived. |
+| `usb.devices()` | What's plugged in, with interfaces and endpoints. |
+| `usb.request({device})` | Asks the person to allow it (Android's own dialog). |
+| `usb.exchange({device, interface, steps})` | Steps: `{send = "hex"}`, `{receive = 64}`, `{control = {requestType, request, value, index, hex \| length}}`, `{wait = ms}`. |
+| `nfc.read()` | Waits for a tag: `id`, `tech`, `records` (each with `text`, `uri`, `mime`, `payload`…), `writable`. |
+| `nfc.write({records})` | Writes `{text = …}`, `{uri = …}`, `{app = "package"}` or `{mime = "type", data = …}` records to the next tag. |
+| `bluetooth.exchange` | Classic Bluetooth serial, from level 12. |
+
+`bluetooth.gatt` steps: `{read = {service, characteristic}}`, `{write = {service, characteristic, hex \| text, response}}`,
+`{subscribe = {…}}`, `{unsubscribe = {…}}`, `{readDescriptor = {…, descriptor}}`, `{writeDescriptor = {…, hex}}`,
+`{mtu = 247}`, `{rssi = true}`, `{wait = ms}`. Ids can be short (`"180d"`) or full.
+
+```lua
+-- A heart-rate strap: subscribe, listen for ten seconds.
+local r = bluetooth.gatt({address = strap, steps = {
+  {subscribe = {service = "180d", characteristic = "2a37"}}, {wait = 10000}}})
+for _, n in ipairs(r.notifications) do log.info(n.hex) end
+```
+
+### The network (the "network" access)
+
+| Function | What it does |
+|---|---|
+| `net.tcp({host, port, tls, steps})` | Steps `{send = "hex"}`, `{sendText = "…"}`, `{wait = ms}`; returns what came back as `hex` and `text`. |
+| `net.udp({host, port, send, broadcast, group, wait})` | One packet out (to an address, everyone with `broadcast = true`, or a multicast `group`), and the `replies`. |
+| `net.websocket({url, headers, steps})` | Steps `{send = "text"}`, `{sendHex = "…"}`, `{wait = ms}`; returns the `messages` that arrived. |
+| `net.discover({type, seconds})` | Services on the Wi-Fi, like `"_googlecast._tcp"`: `name`, `host`, `port`, `attributes`. |
+
+On Android 17 and later, reaching devices on the home network needs the Local network permission. Setup asks for it
+when your add-on uses `net`.
+
 ## Access and safety
 
 Autom8 guards anything sensitive behind access the person grants: notifications, the network, screen control and so
@@ -695,7 +794,7 @@ Autom8's own functions and what they return. Things are only added.
 an element kind, a field of an element, an `opens_on` moment. The rest of the add-on works.
 
 **The add-on level.** Everything added for add-ons raises one number, the add-on level. This document describes
-level 5.
+level 13.
 
 | Level | Autom8 | Added |
 |---|---|---|
@@ -710,6 +809,7 @@ level 5.
 | 10 | 0.10.8 | The `card` element; `via` in live tool calls. `automations.get` and `automations.compose` (write a new automation with AI, or change one as asked), with the Create and change automations access (`automations`). A `stop` function that runs when the add-on is switched off. Functions starting with `_` can be called by its own pages but aren't offered to automations. `grab` on `html`. `gestures.list`, `save`, `delete`, `config` and `configure` (changing them needs the `gestures` access). |
 | 11 | 0.10.9 | `media.changed` and `notification.removed` triggers, `media.seek`, and live details on notifications: `category`, `clock`, `progress`, `color`, `subText` (read from the app's own drawing when it draws its own). |
 | 12 | 0.10.10 | `bluetooth.devices`, `audio.output`, `bluetooth.exchange`, the `bluetooth.battery` trigger, and `kind` on Bluetooth connections. |
+| 13 | 0.10.11 | [Reaching anything on the phone](#reaching-anything-on-the-phone): `android.*` (intents, results, services, broadcasts, shared data, settings, apps, permissions) with the `android.broadcast`, `setting.changed` and `content.changed` triggers; `bluetooth.scan` and `bluetooth.gatt`; `usb.*`; `nfc.read` and `nfc.write`; `net.*`; `app.info`, `app.has`, `app.functions`. The Other apps and Android (`android`) and Devices (`devices`) access. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

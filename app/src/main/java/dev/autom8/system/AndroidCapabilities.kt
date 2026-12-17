@@ -201,6 +201,35 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "clipboard.get"->PhoneFeatures.getClipboard(context) ?: runCatching {(ShizukuClient.call(context,"clipboard") as? Map<*,*>)?.get("text") as? String}.getOrNull()
         "media.play","media.pause","media.toggle","media.next","media.previous","media.stop"->PhoneFeatures.media(context,name.substringAfter('.'))
         "media.nowPlaying"->PhoneFeatures.nowPlaying(context)
+        "android.open"->AndroidBridge.open(context,args,automation.grants)
+        "android.request"->AndroidBridge.request(context,args,automation.grants) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "android.service"->AndroidBridge.service(context,args,automation.grants)
+        "android.broadcast"->AndroidBridge.broadcast(context,args,automation.grants) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "android.resolve"->AndroidBridge.resolve(context,args,automation.grants)
+        "android.packages"->AndroidBridge.packages(context,args)
+        "android.permissions"->AndroidBridge.permissions(context,args)
+        "android.requestPermissions"->AndroidBridge.requestPermissions(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "android.query"->AndroidBridge.query(context,args,automation.grants)
+        "android.insert"->AndroidBridge.insert(context,args,automation.grants)
+        "android.update"->AndroidBridge.update(context,args,automation.grants)
+        "android.delete"->AndroidBridge.delete(context,args,automation.grants)
+        "android.call"->AndroidBridge.call(context,args,automation.grants)
+        "android.read"->AndroidBridge.read(context,args,automation.grants)
+        "android.setting"->AndroidBridge.setting(context,args["table"]?.toString(),args["name"].toString())
+        "bluetooth.scan"->BluetoothLe.scan(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "bluetooth.gatt"->BluetoothLe.gatt(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "usb.devices"->UsbBridge.devices(context)
+        "usb.request"->UsbBridge.request(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "usb.exchange"->UsbBridge.exchange(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "nfc.read"->BridgeActivity.run(context,"nfcRead",Intent(),((args["timeout"] as? Number)?.toLong() ?: 30L).coerceIn(3,300)*1000,{dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}).also {r->(r["error"] as? String)?.let {error(it)};check(r["cancelled"]!=true) {"Cancelled"}}
+        "nfc.write"->BridgeActivity.run(context,"nfcWrite",Intent(),((args["timeout"] as? Number)?.toLong() ?: 30L).coerceIn(3,300)*1000,{dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true},args).also {r->(r["error"] as? String)?.let {error(it)};check(r["cancelled"]!=true) {"Cancelled"}}
+        "net.tcp"->NetBridge.tcp(args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "net.udp"->NetBridge.udp(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "net.websocket"->NetBridge.websocket(args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "net.discover"->NetBridge.discover(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "app.info"->mapOf("version" to dev.autom8.BuildConfig.VERSION_NAME,"versionCode" to dev.autom8.BuildConfig.VERSION_CODE,"api" to dev.autom8.data.UserAddons.API,"android" to Build.VERSION.SDK_INT,"release" to Build.VERSION.RELEASE,"manufacturer" to Build.MANUFACTURER,"brand" to Build.BRAND,"model" to Build.MODEL,"device" to Build.DEVICE,"abis" to Build.SUPPORTED_ABIS.toList())
+        "app.has"->args["name"].toString().let {n->registry.capabilities().any {it.addon==null && it.path==n} || dev.autom8.ui.Triggers.any {it.canonical==n} || registry.symbols().any {it.canonical==n || it.path==n}}
+        "app.functions"->registry.capabilities().filter {it.addon==null && it.path.startsWith(args["prefix"]?.toString() ?: "")}.map {it.path}.sorted()
         "bluetooth.devices"->BluetoothDevices.list(context)
         "bluetooth.exchange"->BluetoothDevices.exchange(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
         "audio.output"->BluetoothDevices.output(context)

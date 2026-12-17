@@ -48,6 +48,9 @@ internal fun eventFields(trigger: String): List<Pair<String, String>> = when (tr
     "location.enter", "location.exit" -> listOf("event.place" to "Place name", "event.distance" to "Distance from its centre (m)")
     "wifi.connected", "wifi.disconnected" -> listOf("event.ssid" to "Network name")
     "bluetooth.connected", "bluetooth.disconnected" -> listOf("event.device" to "Device name", "event.kind" to "Kind of device")
+    "android.broadcast" -> listOf("event.action" to "Action", "event.data" to "Data", "event.extras" to "Extras")
+    "setting.changed" -> listOf("event.value" to "New value", "event.before" to "Before", "event.name" to "Setting")
+    "content.changed" -> listOf("event.uri" to "What changed")
     "bluetooth.battery" -> listOf("event.percent" to "Battery percent", "event.device" to "Device name", "event.kind" to "Kind of device")
     "notification.removed" -> listOf("event.app" to "App", "event.title" to "Title", "event.package" to "Package name", "event.key" to "Notification", "event.category" to "Kind")
     "media.changed" -> listOf("event.change" to "What changed", "event.title" to "Title", "event.artist" to "Artist", "event.appName" to "App", "event.playing" to "Playing", "event.position" to "Position (s)", "event.duration" to "Length (s)")
@@ -594,6 +597,6 @@ private fun trimNumber(d: Double) = if (d == Math.floor(d) && !d.isInfinite()) d
 internal val AccessNames = mapOf(
     "messagesRead" to "Read approved conversations", "messagesSend" to "Send to approved conversations", "memory" to "Conversation memory", "ai" to "Run AI models",
     "speech" to "Speech", "network" to "Internet", "notifications" to "Post notifications", "launch" to "Open apps and links", "secrets" to "Read secrets",
-    "notificationEvents" to "Notification contents", "sharedData" to "Shared data", "deviceControl" to "Sound, vibration and flashlight", "settings" to "System settings",
+    "notificationEvents" to "Notification contents", "sharedData" to "Shared data", "deviceControl" to "Sound, vibration and flashlight", "android" to "Other apps and Android", "devices" to "Bluetooth, USB and NFC devices", "settings" to "System settings",
     "uiControl" to "Screen control (accessibility)", "shizuku" to "Shizuku", "media" to "Play sounds", "calendar" to "Calendar", "health" to "Health data", "contacts" to "Contacts", "phoneCalls" to "Make and answer phone calls", "microphone" to "Microphone", "automations" to "Create and change automations", "gestures" to "Record gestures and choose where they're drawn"
 )

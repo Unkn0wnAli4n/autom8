@@ -46,8 +46,9 @@ class EngineMonitors(private val context: Context) {
         toggle(used("call.ringing", "call.answered", "call.ended"), ::startCalls, ::stopCalls, calls != null)
         nudgeLocation()
         syncWebhooks()
+        runCatching { BridgeMonitors.sync(context) }
     }
-    fun stopAll() { stopBluetooth(); stopHeadphones(); stopLocation(); stopSensors(); stopCalls(); webhooks.values.forEach { it.interrupt() }; webhooks.clear() }
+    fun stopAll() { runCatching { BridgeMonitors.stop(context) }; stopBluetooth(); stopHeadphones(); stopLocation(); stopSensors(); stopCalls(); webhooks.values.forEach { it.interrupt() }; webhooks.clear() }
     private fun toggle(want: Boolean, start: () -> Unit, stop: () -> Unit, running: Boolean) { if (want && !running) runCatching(start) else if (!want && running) stop() }
 
     // ------------------------------------------------------------ Bluetooth

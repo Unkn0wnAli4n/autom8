@@ -43,7 +43,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     val calls = registry.capabilities().filter { c -> c.permission != null && uses(source, c.path) }.mapNotNull { it.permission }
     // Add-on functions run with this automation's access, so it needs whatever the add-on's code uses.
     val addons = registry.capabilities().filter { c -> c.needs.isNotEmpty() && uses(source, c.path) }.flatMap { it.needs }.toSet()
-    val fromTrigger = when (trigger) { "notification.received", "notification.words", "notification.removed" -> setOf("notificationEvents"); "messages.received" -> setOf("messagesRead"); else -> emptySet() }
+    val fromTrigger = when (trigger) { "notification.received", "notification.words", "notification.removed" -> setOf("notificationEvents"); "messages.received" -> setOf("messagesRead"); "android.broadcast", "setting.changed", "content.changed" -> setOf("android"); else -> emptySet() }
     val shared = if (Regex("(^|[^\\w.])data\\.(get|set|increment)\\s*\\(").containsMatchIn(source)) setOf("sharedData") else emptySet()
     // Sending to people first: WhatsApp presses Send through UI control; Discord uses the network.
     val extra = buildSet {
@@ -378,7 +378,7 @@ private fun accessIcon(key: String) = when (key) {
     "messagesRead", "messagesSend" -> Icons.Outlined.Forum; "memory" -> Icons.Outlined.Psychology; "ai" -> Icons.Outlined.AutoAwesome; "speech" -> Icons.Outlined.RecordVoiceOver
     "network" -> Icons.Outlined.Public; "notifications" -> Icons.Outlined.Notifications; "launch" -> Icons.Outlined.OpenInNew; "secrets" -> Icons.Outlined.Key
     "notificationEvents" -> Icons.Outlined.NotificationsActive; "sharedData" -> Icons.Outlined.Storage; "deviceControl" -> Icons.Outlined.VolumeUp; "settings" -> Icons.Outlined.Tune
-    "uiControl" -> Icons.Outlined.Accessibility; "phoneCalls" -> Icons.Outlined.Call; "microphone" -> Icons.Outlined.Mic; "automations" -> Icons.Outlined.AutoAwesome; "gestures" -> Icons.Outlined.Gesture; "media" -> Icons.Outlined.MusicNote; else -> Icons.Outlined.AdminPanelSettings
+    "uiControl" -> Icons.Outlined.Accessibility; "phoneCalls" -> Icons.Outlined.Call; "microphone" -> Icons.Outlined.Mic; "automations" -> Icons.Outlined.AutoAwesome; "gestures" -> Icons.Outlined.Gesture; "media" -> Icons.Outlined.MusicNote; "android" -> Icons.Outlined.Apps; "devices" -> Icons.Outlined.DevicesOther; else -> Icons.Outlined.AdminPanelSettings
 }
 
 /** Live output of the run started from the editor. */

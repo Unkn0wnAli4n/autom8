@@ -191,6 +191,19 @@ import dev.autom8.runtime.TriggerOptions
                     OutlinedTextField(str("text"), { o["text"] = it }, Modifier.fillMaxWidth(), label = { Text("Text to watch for") }, placeholder = { Text("e.g. Delivered") }, singleLine = true)
                     OutlinedTextField(str("app"), { o["app"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Only in this app (package, optional)") }, singleLine = true)
                 }
+                "android.broadcast" -> {
+                    OutlinedTextField(str("action"), { o["action"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Broadcast action (several: separate with commas)") }, placeholder = { Text("e.g. android.intent.action.AIRPLANE_MODE") }, singleLine = true)
+                    OutlinedTextField(str("data"), { o["data"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Only when its data contains (optional)") }, singleLine = true)
+                    OutlinedTextField(str("scheme"), { o["scheme"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Data scheme some broadcasts need (optional)") }, placeholder = { Text("e.g. package, file") }, singleLine = true)
+                }
+                "setting.changed" -> {
+                    OutlinedTextField(str("name"), { o["name"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Setting name") }, placeholder = { Text("e.g. screen_brightness") }, singleLine = true)
+                    OutlinedTextField(str("table"), { o["table"] = it.trim().lowercase() }, Modifier.fillMaxWidth(), label = { Text("Where it lives: system, secure or global") }, placeholder = { Text("system") }, singleLine = true)
+                    OutlinedTextField(str("value"), { o["value"] = it }, Modifier.fillMaxWidth(), label = { Text("Only when it becomes (optional)") }, singleLine = true)
+                }
+                "content.changed" -> {
+                    OutlinedTextField(str("uri"), { o["uri"] = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Address to watch") }, placeholder = { Text("e.g. content://media/external/images/media") }, singleLine = true)
+                }
                 "webhook" -> {
                     if (str("topic").isEmpty()) o["topic"] = "autom8-" + java.util.UUID.randomUUID().toString().replace("-", "").take(16)
                     OutlinedTextField(str("topic"), { o["topic"] = it.filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }, Modifier.fillMaxWidth(), label = { Text("Private topic name") }, singleLine = true)

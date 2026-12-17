@@ -119,6 +119,9 @@ internal object RunStory {
             "calendar.before" -> (s("title")?.let { "“$it” was coming up" } ?: "a calendar event was coming up")
             "custom" -> s("name")?.let { "“$it” was fired" } ?: "its trigger was fired"
             "webhook" -> "a webhook message arrived"
+            "android.broadcast" -> (s("action")?.substringAfterLast('.') ?: "a broadcast") + " was broadcast"
+            "setting.changed" -> (s("name") ?: "a setting") + " changed to " + (s("value") ?: "nothing")
+            "content.changed" -> "shared data changed"
             "voice.command" -> s("text")?.let { "you said “$it”" } ?: "you gave a voice command"
             "automation.finished" -> (s("name") ?: "another automation") + when (e["succeeded"]) { true -> " finished"; false -> " failed"; else -> " finished" }
             "email.received" -> "an email arrived" + (s("from")?.let { " from $it" } ?: "")
