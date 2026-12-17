@@ -55,7 +55,7 @@ internal object Setup {
     class Step(val id: String, val title: String, val why: String, val icon: ImageVector, val done: () -> Boolean, val how: String? = null,
         val ask: List<String> = emptyList(), val open: List<Pair<String, Intent>> = emptyList(), val run: Pair<String, () -> Unit>? = null, val optional: Boolean = false)
 
-    private fun calls(source: String, name: String) = Regex("(^|[^\\w.])" + Regex.escape(name) + "\\.\\w+\\s*\\(").containsMatchIn(source)
+    private fun calls(source: String, name: String) = Regex("(^|[^\\w.])" + Regex.escape(name) + "\\.\\w+(?![\\w.])(?!\\s*=[^=])").containsMatchIn(source)
 
     /** The code plus the code of every add-on it leans on, so what those need is counted too. */
     fun whole(app: Autom8App, source: String, requires: List<String> = emptyList()): String = buildString {
@@ -96,7 +96,7 @@ internal object Setup {
             { Settings.canDrawOverlays(app) || ScreenAdapter.current != null }, "Switch on “Allow display over other apps” for Autom8.", open = listOf("Open the setting" to page(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)))
         if (triggers.any { it.startsWith("location.") || it == "car.parked" } || calls(source, "location")) {
             out += Step("location", "Location", "Lets it know where the phone is.", Icons.Outlined.Place, { has(Manifest.permission.ACCESS_FINE_LOCATION) }, "Choose “While using the app” and keep “Precise” on.", ask = listOf(Manifest.permission.ACCESS_FINE_LOCATION), open = listOf(info))
-            if (Build.VERSION.SDK_INT >= 29 && triggers.any { it.startsWith("location.") || it == "car.parked" }) out += Step("locationAlways", "Location all the time", "Lets it notice places while the app is closed.", Icons.Outlined.MyLocation,
+            if (Build.VERSION.SDK_INT >= 29 && (triggers.any { it.startsWith("location.") || it == "car.parked" } || background)) out += Step("locationAlways", "Location all the time", "Lets it notice places, and where things happened, while the app is closed.", Icons.Outlined.MyLocation,
                 { has(Manifest.permission.ACCESS_BACKGROUND_LOCATION) }, "Choose “Allow all the time”.", ask = listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION), open = listOf(info))
         }
         if (triggers.any { it.startsWith("call.") }) out += Step("phoneState", "Phone", "Lets it notice incoming and finished calls.", Icons.Outlined.PhoneInTalk, { has(Manifest.permission.READ_PHONE_STATE) }, ask = listOf(Manifest.permission.READ_PHONE_STATE), open = listOf(info))

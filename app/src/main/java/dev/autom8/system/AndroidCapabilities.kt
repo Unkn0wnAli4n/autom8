@@ -201,6 +201,9 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "clipboard.get"->PhoneFeatures.getClipboard(context) ?: runCatching {(ShizukuClient.call(context,"clipboard") as? Map<*,*>)?.get("text") as? String}.getOrNull()
         "media.play","media.pause","media.toggle","media.next","media.previous","media.stop"->PhoneFeatures.media(context,name.substringAfter('.'))
         "media.nowPlaying"->PhoneFeatures.nowPlaying(context)
+        "bluetooth.devices"->BluetoothDevices.list(context)
+        "bluetooth.exchange"->BluetoothDevices.exchange(context,args) {dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()==true}
+        "audio.output"->BluetoothDevices.output(context)
         "media.seek"->PhoneFeatures.seek(context,(args["seconds"] as? Number)?.toDouble(),(args["by"] as? Number)?.toDouble())
         "media.open"->PhoneFeatures.openPlayer(context)
         "media.art"->PhoneFeatures.art(context,(args["size"] as? Number)?.toInt() ?: 160)

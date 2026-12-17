@@ -46,6 +46,7 @@ object TriggerOptions {
         "sun.rise", "sun.set" -> num(o, "offset", 0.0).toInt().let { if (it == 0) null else (if (it > 0) "$it min after" else "${-it} min before") }
         "location.enter", "location.exit" -> text(o, "place").ifEmpty { if (o["lat"] != null) "a place" else "No place set" } + " · ${num(o, "radius", 150.0).toInt()} m"
         "bluetooth.connected", "bluetooth.disconnected" -> text(o, "device").ifEmpty { "Any device" }
+        "bluetooth.battery" -> text(o, "device").ifEmpty { "Any device" } + (text(o, "below").ifEmpty { null }?.let { " · below $it%" } ?: "")
         "wifi.connected", "wifi.disconnected" -> text(o, "ssid").ifEmpty { "Any Wi-Fi" }
         "screen.text" -> text(o, "text").ifEmpty { null }?.let { "“$it”" } ?: "No text set"
         "nfc.tag" -> text(o, "tag").ifEmpty { "Any Autom8 tag" }
@@ -87,6 +88,9 @@ object TriggerOptions {
         fun contains(field: String, key: String) = text(o, key).isEmpty() || payload[field]?.toString()?.contains(text(o, key), true) == true
         return when (type) {
             "bluetooth.connected", "bluetooth.disconnected" -> contains("device", "device")
+            // With "below": once when it drops to that level or under (not again on every report while it stays there).
+            "bluetooth.battery" -> contains("device", "device") && text(o, "below").toIntOrNull().let { below ->
+                below == null || ((payload["percent"] as? Number)?.toInt() ?: 101) <= below && ((payload["before"] as? Number)?.toInt() ?: 101) > below }
             "wifi.connected", "wifi.disconnected" -> contains("ssid", "ssid")
             "nfc.tag" -> text(o, "tag").isEmpty() || payload["tag"]?.toString().equals(text(o, "tag"), true)
             "app.closed", "app.foreground" -> text(o, "app").isEmpty() || payload["package"] == text(o, "app")

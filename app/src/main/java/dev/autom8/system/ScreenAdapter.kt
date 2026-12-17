@@ -21,6 +21,7 @@ class ScreenAdapter: AccessibilityService() {
     }
     override fun onServiceConnected() {
         current=this;AccessibilityKeeper.markWanted(this)
+        runCatching {Overlay.promote(this)}
         runCatching {dev.autom8.runtime.Gestures.sync(applicationContext)}
         // Swipes on the fingerprint sensor (only phones whose sensor reports them: most rear and side sensors, not in-display ones).
         runCatching {

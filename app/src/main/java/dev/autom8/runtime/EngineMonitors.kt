@@ -1,5 +1,6 @@
 package dev.autom8.runtime
 
+import dev.autom8.system.BluetoothDevices
 import android.Manifest
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
@@ -57,7 +58,7 @@ class EngineMonitors(private val context: Context) {
             override fun onReceive(c: Context, i: Intent) {
                 val dev = if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) else @Suppress("DEPRECATION") i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                 val name = runCatching { @Suppress("MissingPermission") (dev?.alias ?: dev?.name) }.getOrNull() ?: dev?.address
-                Scheduler.dispatch(c, if (i.action == BluetoothDevice.ACTION_ACL_CONNECTED) "bluetooth.connected" else "bluetooth.disconnected", mapOf("device" to name, "address" to dev?.address))
+                Scheduler.dispatch(c, if (i.action == BluetoothDevice.ACTION_ACL_CONNECTED) "bluetooth.connected" else "bluetooth.disconnected", mapOf("device" to name, "address" to dev?.address, "kind" to BluetoothDevices.kind(dev)))
                 if (i.action == BluetoothDevice.ACTION_ACL_DISCONNECTED) runCatching { PhoneWatch.onBluetoothGone(c.applicationContext, name) }
                 // The car's Bluetooth: Driving mode while it's connected (when modes are set to switch by themselves).
             }

@@ -424,6 +424,19 @@ Keeping track of things that are going on (level 11):
 | `notification.removed` trigger | A notification went away (swiped, or taken down by its app: a timer that finished, a download that completed). `key`, `package`, `appName`, `title`, `ongoing`. |
 | On notifications | Events and `notifications.list()` also give `category` (`alarm`, `call`, `navigation`, `progress`, `transport`…), `subText`, `color`, a running clock as `clock` (`{ends}` counting down or `{start}` counting up, in ms; `{paused, left}` when it is stopped) and a bar as `progress` (`{value, max, indeterminate}`). These come from the app's own drawing too, so Clock timers and stopwatches have them. |
 
+Bluetooth devices and where the sound goes (level 12):
+
+| | |
+|---|---|
+| `bluetooth.devices()` | The connected Bluetooth devices: `name`, `address`, `kind` (`headphones`, `speaker`, `car`, `watch`, `tv`, `phone`, `computer`, `input`, `health` or `other`), `battery` (percent, or nil when it doesn't report one), `audio` (it can play sound), `playing` (the sound goes to it now) and `services` (the ids of the services it offers). Earbuds count as `headphones`. |
+| `audio.output()` | Where media sound is going now: `type` (`speaker`, `bluetooth`, `wired`, `usb`, `hdmi`, `hearing aid`, `other`), `name`, and for Bluetooth its `address`, `kind` and `battery`. |
+| `bluetooth.battery` trigger | A device reported its battery: `device`, `address`, `kind`, `percent` and `before` (the last report, or nil). With the option `below`, only when it drops to that level or under. |
+| `bluetooth.exchange({address, uuid, steps})` | Talks to a paired device over one of its Bluetooth serial (RFCOMM) services, the way makers' own apps talk to their earbuds, watches and speakers. Connects to the service `uuid`, runs `steps` in order (`{send = "fd0a00…"}` sends bytes written as hex, `{wait = 500}` waits that many ms), keeps everything the device sends meanwhile and disconnects. Returns `received` (hex) and `ended` (true when another exchange with the same device took over, which is how a stop can follow a long start). The waits can add up to a minute. `services` in `bluetooth.devices()` lists the service ids a device offers. |
+| `bluetooth.connected` / `disconnected` | Now also give `kind`. |
+
+Most earbuds report one battery number (usually the lower of the two buds) a few seconds after they connect. Left, right and
+the case separately, and whether they're in someone's ears, are only shared with the maker's own app.
+
 To hear about ongoing notifications as well, give the trigger `{"type": "notification.received", "options": {"ongoing": true}}`
 in `scripts`. A notification that only updates its clock or bar counts again only when the clock starts or stops, or the bar
 moves on by a tenth.
@@ -696,6 +709,7 @@ level 5.
 | 9 | 0.10.8 | Live pages on the watch (`opens_on` `watch`, `live.watch`, `live.watchInstructions`), `live.awake`. `direction` and `closest` on the `echo` detector (an `angle` for each target, from two microphones), and its `hearing`, `profile`, `peak`, `needs` readings. Echoes are measured more reliably. |
 | 10 | 0.10.8 | The `card` element; `via` in live tool calls. `automations.get` and `automations.compose` (write a new automation with AI, or change one as asked), with the Create and change automations access (`automations`). A `stop` function that runs when the add-on is switched off. Functions starting with `_` can be called by its own pages but aren't offered to automations. `grab` on `html`. `gestures.list`, `save`, `delete`, `config` and `configure` (changing them needs the `gestures` access). |
 | 11 | 0.10.9 | `media.changed` and `notification.removed` triggers, `media.seek`, and live details on notifications: `category`, `clock`, `progress`, `color`, `subText` (read from the app's own drawing when it draws its own). |
+| 12 | 0.10.10 | `bluetooth.devices`, `audio.output`, `bluetooth.exchange`, the `bluetooth.battery` trigger, and `kind` on Bluetooth connections. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

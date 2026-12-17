@@ -35,7 +35,7 @@ import dev.autom8.runtime.TriggerOptions
     val needs: List<String> = when (trigger) {
         "location.enter", "location.exit" -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         "sun.rise", "sun.set", "wifi.connected", "wifi.disconnected" -> listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-        "bluetooth.connected", "bluetooth.disconnected" -> if (android.os.Build.VERSION.SDK_INT >= 31) listOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyList()
+        "bluetooth.connected", "bluetooth.disconnected", "bluetooth.battery" -> if (android.os.Build.VERSION.SDK_INT >= 31) listOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyList()
         "calendar.before", "calendar.start" -> listOf(Manifest.permission.READ_CALENDAR)
         else -> emptyList()
     }
@@ -118,7 +118,8 @@ import dev.autom8.runtime.TriggerOptions
                         if (ssid != null) o["ssid"] = ssid else message = "Couldn't read the current network (needs location permission and Wi-Fi on)"
                     }) { Icon(Icons.Outlined.Wifi, null); Spacer(Modifier.width(8.dp)); Text("Use current Wi-Fi") }
                 }
-                "bluetooth.connected", "bluetooth.disconnected" -> {
+                "bluetooth.connected", "bluetooth.disconnected", "bluetooth.battery" -> {
+                    if (trigger == "bluetooth.battery") OutlinedTextField(str("below"), { o["below"] = it.filter { c -> c.isDigit() }.take(3) }, Modifier.fillMaxWidth(), label = { Text("Only when it drops below (percent, optional)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     OutlinedTextField(str("device"), { o["device"] = it }, Modifier.fillMaxWidth(), label = { Text("Device name contains (optional)") }, singleLine = true)
                     val paired = remember(permTick) { runCatching { @Suppress("MissingPermission") app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter?.bondedDevices?.mapNotNull { it.alias ?: it.name }.orEmpty() }.getOrDefault(emptyList()) }
                     if (paired.isNotEmpty()) FlowRowChips(paired) { o["device"] = it }

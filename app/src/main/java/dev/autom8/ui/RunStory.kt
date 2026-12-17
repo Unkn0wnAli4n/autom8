@@ -104,6 +104,7 @@ internal object RunStory {
             "wifi.disconnected" -> "the phone left " + (s("ssid") ?: "Wi-Fi")
             "bluetooth.connected" -> (s("device") ?: "a Bluetooth device") + " connected"
             "bluetooth.disconnected" -> (s("device") ?: "a Bluetooth device") + " disconnected"
+            "bluetooth.battery" -> (s("device") ?: "a Bluetooth device") + " reported " + (s("percent") ?: "?") + "% battery"
             "location.enter" -> "you arrived at " + (s("place") ?: "a place")
             "location.exit" -> "you left " + (s("place") ?: "a place")
             "notification.received", "notification.words" -> "a notification arrived" + (s("appName")?.let { " from $it" } ?: "")

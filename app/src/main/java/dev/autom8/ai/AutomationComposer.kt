@@ -22,7 +22,7 @@ object AutomationComposer {
         "manual" to "input (what the caller passed, may be nil)",
         "notification.received" to "app (apps.X or nil), package, title, text, key (for notifications.reply / press / dismiss), actions (button labels), canReply",
         "messages.received" to "text, sender, conversation, app, isGroup, canReply, messageId",
-        "battery.changed" to "percent", "wifi.connected" to "ssid", "wifi.disconnected" to "ssid", "bluetooth.connected" to "device, address", "bluetooth.disconnected" to "device, address",
+        "battery.changed" to "percent", "wifi.connected" to "ssid", "wifi.disconnected" to "ssid", "bluetooth.connected" to "device, address, kind", "bluetooth.disconnected" to "device, address, kind", "bluetooth.battery" to "device, address, kind, percent, before",
         "headphones.connected" to "device", "headphones.disconnected" to "device", "location.enter" to "place, distance, lat, lon", "location.exit" to "place, distance, lat, lon",
         "call.ended" to "missed (boolean)", "app.foreground" to "app, package", "app.closed" to "app, package", "app.used" to "app, package, minutes", "voice.command" to "text, source",
         "webhook" to "text, title, topic", "custom" to "name, data", "nfc.tag" to "tag", "screen.text" to "text, package", "calendar.before" to "title, start (ms), event", "calendar.start" to "title, start (ms), event",
@@ -36,7 +36,7 @@ object AutomationComposer {
 - time.daily {time: "07:00", days: [1,2,3,4,5]}  (1 = Monday; leave days out for every day)
 - interval {every: 30, unit: "minutes" | "hours" | "days"}
 - location.enter / location.exit {place: "<one of the saved places>"}
-- wifi.connected / wifi.disconnected {ssid: "name"}    - bluetooth.connected / bluetooth.disconnected {device: "name contains"}
+- wifi.connected / wifi.disconnected {ssid: "name"}    - bluetooth.connected / bluetooth.disconnected {device: "name contains"}    - bluetooth.battery {device, below: 20}
 - calendar.before {minutes: 30, match: "words in the title"}    - calendar.start {match}
 - sun.rise / sun.set {offset: minutes after (negative = before)}
 - app.closed {app: "package"}    - app.used {app: "package", minutes: 20}

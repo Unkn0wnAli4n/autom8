@@ -30,7 +30,7 @@ class RuntimeService: Service() {
                 val c=applicationContext
                 runCatching {PhoneWatch.tick(c)}
                 val n=++ticks
-                runCatching {Gestures.sync(c)};runCatching {dev.autom8.watch.Watch.tick(c)};runCatching {dev.autom8.messaging.Mail.tick(c)};runCatching {Gestures.syncAnywhere(c)}
+                runCatching {Gestures.sync(c)};runCatching {dev.autom8.system.BluetoothDevices.start(c)};runCatching {dev.autom8.watch.Watch.tick(c)};runCatching {dev.autom8.messaging.Mail.tick(c)};runCatching {Gestures.syncAnywhere(c)}
                 // Every couple of minutes is plenty for these (they read the calendar and the notification list).
                 if(n%4==0 && screenOn()) runCatching {dev.autom8.system.RunWidget.refresh(c)}
                 if(n%2==0 && screenOn()) runCatching {dev.autom8.system.ValuesWidget.refresh(c)}      // nobody sees the widget with the screen off

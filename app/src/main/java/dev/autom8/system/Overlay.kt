@@ -23,8 +23,11 @@ import java.util.concurrent.TimeUnit
  * Overlays a run opened close when the run ends (unless keep = true).
  */
 object Overlay {
-    class Shown(val id: String, val run: String?, val view: WebView, val wm: WindowManager, val events: LinkedBlockingQueue<Map<String, Any?>>, val keep: Boolean, val owner: String? = null) {
+    class Shown(val id: String, val run: String?, val view: WebView, val wm: WindowManager, val events: LinkedBlockingQueue<Map<String, Any?>>, val keep: Boolean, val owner: String? = null,
+                val args: Map<*, *>? = null, val trusted: Boolean = false) {
         @Volatile var closed = false
+        /** The last thing sent to the page, to bring it back as it was if it has to be drawn again. */
+        @Volatile var last: Any? = null
         var display: android.hardware.display.DisplayManager.DisplayListener? = null
         var sensors: android.hardware.SensorEventListener? = null
     }
@@ -207,7 +210,7 @@ object Overlay {
                 }
                 wm.addView(view, lp)
                 view.loadUrl(Renderer.ORIGIN + "/render/overlay.html")
-                entry = Shown(id, run, view, wm, events, args["keep"] == true || seconds != null, owner)
+                entry = Shown(id, run, view, wm, events, args["keep"] == true || seconds != null, owner, args, type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
                 shown[id] = entry
                 if (area != null) {
                     // The hole moves when the phone turns: follow it.
@@ -244,8 +247,31 @@ object Overlay {
 
     fun send(id: String, data: Any?) {
         val s = shown[id] ?: error("No overlay called $id (it was closed)")
+        s.last = data
         val js = "autom8._deliver(${JSONObject.quote(Json.encode(data))})"
         main.post { s.view.evaluateJavascript(js, null) }
+    }
+
+    /**
+     * Autom8's accessibility service has just connected. Overlays that stay up and were drawn before it (after the phone
+     * restarts, or the app is updated) are ordinary windows: under the status bar and not fully solid. Draw them again on
+     * top, as they were, with the last thing their page was sent.
+     */
+    fun promote(context: Context) {
+        val app = context.applicationContext
+        main.postDelayed({
+            for (s in shown.values.toList()) {
+                if (s.trusted || !s.keep || s.closed || s.args == null) continue
+                Thread {
+                    runCatching {
+                        show(app, s.args, s.run, s.owner)
+                        val last = s.last ?: return@runCatching
+                        Thread.sleep(1500)                       // once the new page has loaded
+                        shown[s.id]?.takeIf { it.last == null }?.let { send(it.id, last) }
+                    }
+                }.start()
+            }
+        }, 400)
     }
 
     fun close(id: String) {

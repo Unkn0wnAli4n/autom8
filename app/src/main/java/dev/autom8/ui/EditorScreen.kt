@@ -36,10 +36,13 @@ import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import kotlinx.coroutines.*
 
 /** Access an automation needs, from its trigger and the SDK functions its source calls. */
+/** Whether the code uses a function: calls it, or hands it on to be called (pcall(location.current)); setting it doesn't count. */
+internal fun uses(source: String, path: String): Boolean = Regex("(^|[^\\w.])" + Regex.escape(path) + "(?![\\w.])(?!\\s*=[^=])").containsMatchIn(source)
+
 internal fun requiredGrants(registry: Registry, source: String, trigger: String): Set<String> {
-    val calls = registry.capabilities().filter { c -> c.permission != null && Regex("(^|[^\\w.])" + Regex.escape(c.path) + "\\s*\\(").containsMatchIn(source) }.mapNotNull { it.permission }
+    val calls = registry.capabilities().filter { c -> c.permission != null && uses(source, c.path) }.mapNotNull { it.permission }
     // Add-on functions run with this automation's access, so it needs whatever the add-on's code uses.
-    val addons = registry.capabilities().filter { c -> c.needs.isNotEmpty() && Regex("(^|[^\\w.])" + Regex.escape(c.path) + "\\s*\\(").containsMatchIn(source) }.flatMap { it.needs }.toSet()
+    val addons = registry.capabilities().filter { c -> c.needs.isNotEmpty() && uses(source, c.path) }.flatMap { it.needs }.toSet()
     val fromTrigger = when (trigger) { "notification.received", "notification.words", "notification.removed" -> setOf("notificationEvents"); "messages.received" -> setOf("messagesRead"); else -> emptySet() }
     val shared = if (Regex("(^|[^\\w.])data\\.(get|set|increment)\\s*\\(").containsMatchIn(source)) setOf("sharedData") else emptySet()
     // Sending to people first: WhatsApp presses Send through UI control; Discord uses the network.
