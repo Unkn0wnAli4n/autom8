@@ -35,7 +35,7 @@ import kotlinx.coroutines.*
 internal val SettingsKeywords = mapOf(
     "safety" to "security privacy backup restore export password links", "places" to "location home work geofence",
     "messaging" to "whatsapp discord telegram sms contacts people conversations", "ai" to "models gemini openai key api local gguf download nano needle spend cost", "speech" to "tts voices elevenlabs clone audio8",
-    "agent" to "screen automation background hidden skills recordings animations", "developer" to "secrets http endpoints lua modules aliases", "permissions" to "accessibility shizuku notification access usage location microphone battery")
+    "agent" to "screen automation background hidden skills recordings animations", "developer" to "secrets http endpoints lua modules aliases", "battery" to "power drain energy usage warning", "home" to "launcher home screen apps grid wallpaper", "permissions" to "accessibility shizuku notification access usage location microphone battery optimisation optimization background reliable reliability sleeping apps standby alarms reminders engine closed stopped killed")
 
 @Composable internal fun SettingsScreen(
     app: Autom8App, initialPage: String?, theme: String, setTheme: (String) -> Unit, dynamic: Boolean, setDynamic: (Boolean) -> Unit,
@@ -45,7 +45,8 @@ internal val SettingsKeywords = mapOf(
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(initialPage) }
     fun up() { val p = page; if (p != null && '/' in p) page = p.substringBeforeLast('/') else if (p != null && initialPage == null) page = null else onBack() }
     androidx.activity.compose.BackHandler { up() }
-    page?.let { id ->
+    page?.let { full ->
+        val id = full.substringAfterLast('/').let { if (it == "reliability") "permissions" else it }
         val info = settingsPage(id)
         Scaffold(topBar = {
             TopAppBar(title = { Text(info.title) }, navigationIcon = { IconButton(onClick = { up() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
@@ -57,7 +58,7 @@ internal val SettingsKeywords = mapOf(
         return
     }
     var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
+    Polling(1500) { tick++ }
     fun open(action: String, uri: Uri? = null) { try { app.startActivity(Intent(action, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { onMessage(e.message ?: "Could not open settings") } }
     Scaffold(topBar = {
         TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
@@ -71,7 +72,7 @@ internal val SettingsKeywords = mapOf(
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }, shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp))
             if (query.isNotBlank()) {
                 val words = query.trim().lowercase().split(Regex("\\s+"))
-                val found = (FeaturePages + ConnectionPages + SettingsPage("permissions", "Permissions", "What Autom8 is allowed to do, accessibility, Shizuku", Icons.Outlined.Shield, Accent.Device))
+                val found = (FeaturePages + ConnectionPages + BatteryPageInfo + SettingsPage("permissions", "Permissions", "What Autom8 is allowed to do, and what keeps it running", Icons.Outlined.Shield, Accent.Device))
                     .filter { pg -> val hay = (pg.title + " " + pg.subtitle + " " + (SettingsKeywords[pg.id] ?: "")).lowercase(); words.all { it in hay } }
                 if (found.isEmpty()) Text("Nothing called that. Try a simpler word, like “voice”, “backup” or “models”.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else { SectionHeader("${found.size} found"); RowGroup { found.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { page = c.id }) } } }
@@ -82,31 +83,45 @@ internal val SettingsKeywords = mapOf(
                     if (RuntimeService.running) "Watching device triggers with a small ongoing notification" else RuntimeService.lastError ?: "Turn on to react to charging, screen, network and app events",
                     if (RuntimeService.running) Icons.Outlined.CheckCircle else Icons.Outlined.PauseCircle, if (RuntimeService.running) runColor("succeeded") else MaterialTheme.colorScheme.onSurfaceVariant,
                     trailing = { Switch(RuntimeService.running, { on -> if (on) { if (!RuntimeService.start(app)) onMessage(RuntimeService.lastError ?: "Could not start engine") } else RuntimeService.stop(app); tick++ }) })
-                if (!(app.getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(app.packageName) ?: false)) { RowDivider()
-                ListRow("Battery optimisation", "Choose “Unrestricted” so Android doesn't pause automations", Icons.Outlined.BatterySaver, Accent.Device, onClick = { open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")) }) }
             }
 
-            SectionHeader("Automation tools")
-            RowGroup { ToolPages.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { page = c.id }) } }
+            // Essentials first; extras only once they're set up or used, the rest under More features.
+            val inUse by produceState<Set<String>?>(null, tick / 20) { value = withContext(Dispatchers.IO) { extrasInUse(app) } }
+            val todayPct by produceState<Double?>(null) { value = withContext(Dispatchers.IO) { dev.autom8.runtime.Energy.breakdown(app, System.currentTimeMillis() - 86_400_000L).sumOf { it.mah }.let { dev.autom8.runtime.Energy.percent(app, it) } } }
+            RowGroup {
+                ListRow(BatteryPageInfo.title, todayPct?.let { p -> "Automations and add-ons used " + (if (p < 0.1) "under 0.1%" else "%.1f%%".format(p)) + " in the last day" } ?: BatteryPageInfo.subtitle,
+                    BatteryPageInfo.icon, BatteryPageInfo.color, onClick = { page = "battery" })
+            }
 
-            SectionHeader("Connections")
-            // Each says how it stands right now where it can; the ones you've set up come first.
-            val standing = remember(tick) { buildMap<String, String> {
-                runCatching { put("email", dev.autom8.messaging.Mail.account(app)?.address.orEmpty()) }
-            } }
-            RowGroup { ConnectionPages.sortedBy { if (standing[it.id].isNullOrEmpty() && it.id in standing) 1 else 0 }.forEachIndexed { i, c -> if (i > 0) RowDivider()
-                ListRow(c.title, standing[c.id]?.ifEmpty { "Not set up · ${c.subtitle}" } ?: c.subtitle, c.icon, c.color, onClick = { page = c.id }) } }
-
-            SectionHeader("Access")
+            SectionHeader("Access and data")
             val perms = remember(tick) { permissionList(app) }
             val shizuku = ShizukuClient.status()
             RowGroup {
+                val held by produceState<List<dev.autom8.runtime.Reliability.Check>?>(null, tick / 20) { value = withContext(Dispatchers.IO) { runCatching { dev.autom8.runtime.Reliability.problems(dev.autom8.runtime.Reliability.checks(app)) }.getOrNull() } }
+                val h = held.orEmpty()
+                ListRow("Permissions", if (h.isNotEmpty()) "Automations may be held back: " + h.joinToString { it.title.lowercase() }.replaceFirstChar { it.uppercase() }
+                    else "${perms.count { it.allowed }} of ${perms.size} allowed" + (perms.firstOrNull { !it.allowed && it.important }?.let { " · ${it.title} isn't" } ?: ""),
+                    if (h.isNotEmpty()) Icons.Outlined.Warning else Icons.Outlined.Shield, if (h.isNotEmpty()) MaterialTheme.colorScheme.error else Accent.Device, onClick = { page = "permissions" })
+                RowDivider()
                 ListRow(SafetyPage.title, SafetyPage.subtitle, SafetyPage.icon, SafetyPage.color, onClick = { page = SafetyPage.id })
                 RowDivider()
-                ListRow("Permissions", "${perms.count { it.allowed }} of ${perms.size} allowed" + (perms.firstOrNull { !it.allowed && it.important }?.let { " · ${it.title} isn't" } ?: ""), Icons.Outlined.Shield, Accent.Device, onClick = { page = "permissions" })
-                RowDivider()
-                ListRow("Shizuku", when { shizuku["authorized"] == true -> "Connected"; shizuku["running"] == true -> "Running · needs authorising"; else -> "Not running (background screen, Wi-Fi and Bluetooth switches need it)" },
-                    Icons.Outlined.AdminPanelSettings, if (shizuku["authorized"] == true) runColor("succeeded") else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { page = "permissions" })
+                settingsPage("history").let { c -> ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { page = c.id }) }
+                if (shizuku["running"] == true) { RowDivider()
+                    ListRow("Shizuku", if (shizuku["authorized"] == true) "Connected" else "Running · needs authorising", Icons.Outlined.AdminPanelSettings,
+                        if (shizuku["authorized"] == true) runColor("succeeded") else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { page = "permissions" }) }
+            }
+
+            val used = inUse.orEmpty()
+            val standing = remember(tick / 20) { buildMap<String, String> { runCatching { dev.autom8.messaging.Mail.account(app)?.address?.let { put("email", it) } } } }
+            val shownExtras = ExtraPages.filter { it.id in used }
+            if (shownExtras.isNotEmpty()) {
+                SectionHeader("Your features")
+                RowGroup { shownExtras.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, standing[c.id] ?: c.subtitle, c.icon, c.color, onClick = { page = c.id }) } }
+            }
+            if (inUse != null) {
+                val rest = ExtraPages.filter { it.id !in used }
+                Spacer(Modifier.height(if (shownExtras.isEmpty()) 24.dp else 10.dp))
+                RowGroup { ListRow(MorePage.title, if (rest.isEmpty()) "Everything is set up" else rest.take(4).joinToString { it.title } + if (rest.size > 4) " and more" else "", MorePage.icon, MorePage.color, onClick = { page = "more" }) }
             }
 
             SectionHeader("Appearance")
@@ -146,7 +161,7 @@ private fun permissionList(app: Autom8App): List<Permission> {
     val images = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
     return listOf(
         Permission("Post notifications", "Show notifications and engine status", Icons.Outlined.Notifications, nm.areNotificationsEnabled(), "Notifications", if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList(), Settings.ACTION_APP_NOTIFICATION_SETTINGS to null, important = true),
-        Permission("Notification access", "Notification and message triggers, focus mode, the digest, spending", Icons.Outlined.NotificationsActive, androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName), "Notifications", open = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS to null, important = true),
+        Permission("Notification access", "Automations that start from notifications or messages, and replies to them", Icons.Outlined.NotificationsActive, androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName), "Notifications", open = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS to null, important = true),
         Permission("Do Not Disturb access", "Ringer changes that affect DND", Icons.Outlined.DoNotDisturbOn, nm.isNotificationPolicyAccessGranted, "Notifications", open = Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS to null),
         Permission("Location", "Places, Wi-Fi names, sunrise and sunset, “where am I”", Icons.Outlined.Place, has(Manifest.permission.ACCESS_FINE_LOCATION), "Location", listOf(Manifest.permission.ACCESS_FINE_LOCATION), important = true),
         Permission("Location all the time", "Places work with Autom8 closed", Icons.Outlined.MyLocation, Build.VERSION.SDK_INT < 29 || has(Manifest.permission.ACCESS_BACKGROUND_LOCATION), "Location", if (Build.VERSION.SDK_INT >= 29) listOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION) else emptyList()),
@@ -167,32 +182,109 @@ private fun permissionList(app: Autom8App): List<Permission> {
 @Composable private fun PermissionsPage(modifier: Modifier, app: Autom8App, onMessage: (String) -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     var a11yGuide by remember { mutableStateOf(false) }
+    var revoking by remember { mutableStateOf<Permission?>(null) }
+    var a11yOff by remember { mutableStateOf(false) }
+    val gate = rememberDisclosure(app)
+    val disclosed = mapOf("Notification access" to "listener", "Location all the time" to "locationAlways", "Usage access" to "usage")
     val scope = rememberCoroutineScope()
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r -> tick++; if (r.values.any { !it }) onMessage("Not granted. If Android no longer asks, allow it in App info → Permissions.") }
-    LaunchedEffect(Unit) { while (true) { delay(1200); tick++ } }
+    Polling(1200) { tick++ }
     fun open(action: String, uri: Uri? = null) { try { app.startActivity(Intent(action, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { onMessage(e.message ?: "Could not open settings") } }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 32.dp)) {
-        Text("Only grant what you use. Each automation also has its own access switches in the editor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
         val perms = remember(tick) { permissionList(app) }
+        // What the phone does to apps in the background: checked every few seconds and on return from a settings page.
+        val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+        var resumed by remember { mutableIntStateOf(0) }
+        DisposableEffect(owner) { val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) resumed++ }; owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) } }
+        val checks by produceState<List<dev.autom8.runtime.Reliability.Check>?>(null, tick / 4, resumed) { value = withContext(Dispatchers.IO) { runCatching { dev.autom8.runtime.Reliability.checks(app) }.getOrDefault(emptyList()) } }
+        val problems = checks?.let { dev.autom8.runtime.Reliability.problems(it) }.orEmpty()
+        if (problems.isNotEmpty()) Callout("Android can stop Autom8 while you're not using it, so automations may run late or not at all. Fix the ${if (problems.size == 1) "item" else "items"} marked under Running in the background.",
+            Modifier.padding(top = 8.dp), icon = Icons.Outlined.Warning, color = MaterialTheme.colorScheme.error)
+        Text("Only grant what you use. Each automation also has its own access switches in the editor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+        checks?.let { list ->
+            SectionHeader("Running in the background")
+            RowGroup { list.forEachIndexed { i, ch -> if (i > 0) RowDivider(); BackgroundRow(app, ch, onMessage) { tick += 4 } } }
+        }
         SectionHeader("Screen control")
         RowGroup {
             val a11yConnected = ScreenAdapter.current != null
             val a11yListed = ScreenAdapter.enabledInSettings(app)
             ListRow("Accessibility (UI control)", when { a11yConnected -> "Connected: automations can tap and read the screen"; a11yListed -> "Switched on but blocked: tap to fix"; else -> "Tap, read screen text and navigate; also the gesture handle and focus mode" },
-                Icons.Outlined.Accessibility, if (a11yConnected) runColor("succeeded") else Accent.Device, onClick = { a11yGuide = true }, trailing = {
+                Icons.Outlined.Accessibility, if (a11yConnected) runColor("succeeded") else Accent.Device, onClick = { if (a11yConnected) a11yOff = true else gate("screen") { a11yGuide = true } }, trailing = {
                     if (a11yConnected) StatusPill("Allowed", runColor("succeeded")) else Text(if (a11yListed) "Fix" else "Set up", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 })
         }
         perms.groupBy { it.group }.forEach { (group, list) ->
             SectionHeader(group)
             RowGroup { list.forEachIndexed { i, p -> if (i > 0) RowDivider()
-                PermissionRow(p.title, p.subtitle, p.icon, p.allowed) { if (p.ask.isNotEmpty() && !p.allowed) request.launch(p.ask.toTypedArray()) else p.open?.let { open(it.first, it.second) } ?: open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")) } } }
+                PermissionRow(p.title, p.subtitle, p.icon, p.allowed) { if (p.allowed) revoking = p else gate(disclosed[p.title] ?: "") { if (p.ask.isNotEmpty()) request.launch(p.ask.toTypedArray()) else p.open?.let { open(it.first, it.second) } ?: open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")) } } } }
         }
         SectionHeader("Shizuku (advanced)")
         ShizukuCard(app, scope, onMessage) { open(Intent.ACTION_VIEW, it) }
         RecentUse(app, null) { onMessage("Recent use cleared") }
+        revoking?.let { p -> TurnOffDialog(p.title, "Automations that use it stop working: ${p.subtitle.replaceFirstChar { it.lowercase() }}.",
+            if (p.ask.isNotEmpty() && Build.VERSION.SDK_INT >= 33) "Turn off" else "Open Android settings", onDismiss = { revoking = null }) {
+            revoking = null
+            if (p.ask.isNotEmpty() && Build.VERSION.SDK_INT >= 33) {
+                // Android takes a permission back only once the app has closed, so close now and let it start again without it.
+                app.revokeSelfPermissionsOnKill(p.ask); onMessage("Turned off. Autom8 is closing to finish; open it again.")
+                dev.autom8.runtime.Reliability.closeSelf(app)
+            } else if (p.ask.isNotEmpty()) open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+            else p.open?.let { open(it.first, it.second) } ?: open(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+        } }
+        if (a11yOff) TurnOffDialog("screen control", "Automations can't tap, type or read the screen, and the gesture handle and focus mode stop. Autom8 won't switch it back on by itself.",
+            if (dev.autom8.system.AccessibilityKeeper.canWrite(app)) "Turn off" else "Open Android settings", onDismiss = { a11yOff = false }) {
+            a11yOff = false
+            if (dev.autom8.system.AccessibilityKeeper.turnOff(app)) { onMessage("Screen control is off"); tick++ } else open(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        }
         if (a11yGuide) AccessibilityGuide(app, onDismiss = { a11yGuide = false; tick++ }, openUri = { action, uri -> open(action, uri) })
     }
+}
+
+/** One thing the phone does to apps in the background: its state, and a tap that opens the page that changes it. */
+@Composable private fun BackgroundRow(app: Autom8App, ch: dev.autom8.runtime.Reliability.Check, onMessage: (String) -> Unit, changed: () -> Unit) {
+    var undoing by remember { mutableStateOf(false) }
+    fun fix() {
+        if (ch.ok) { if (ch.id != "closures") undoing = true; return }
+        val intent = runCatching { ch.open(app) }.getOrNull()
+        if (intent == null) { if (ch.id == "engine") { if (!RuntimeService.start(app)) onMessage(RuntimeService.lastError ?: "Could not start the engine"); changed() }; return }
+        runCatching { app.startActivity(intent) }.onFailure { runCatching { app.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    }
+    val good = when (ch.id) { "battery" -> "Off"; "sleeping" -> "Awake"; "engine" -> "On"; "closures" -> "None"; else -> "Allowed" }
+    val icon = when (ch.id) { "battery" -> Icons.Outlined.BatteryAlert; "background" -> Icons.Outlined.Layers; "sleeping" -> Icons.Outlined.Bedtime; "alarms" -> Icons.Outlined.Alarm
+        "engine" -> Icons.Outlined.Memory; else -> Icons.Outlined.History }
+    val bad = !ch.ok && ch.serious
+    ListRow(ch.title, ch.detail, icon, when { ch.ok -> runColor("succeeded"); bad -> MaterialTheme.colorScheme.error; else -> Accent.Trigger },
+        onClick = if (ch.ok && ch.id != "closures" || !ch.ok && ch.fix != null) ({ fix() }) else null, trailing = {
+            if (ch.ok) StatusPill(good, runColor("succeeded"))
+            else if (ch.fix != null) Text(ch.fix, style = MaterialTheme.typography.labelLarge, color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        })
+    if (undoing) {
+        val (what, label) = when (ch.id) {
+            "battery" -> "Android may pause Autom8 to save battery, and automations can run late or not at all. Pick Autom8 in the list and set it to Optimise." to "Open Android settings"
+            "background" -> "Autom8 won't run while you're not using it. Restrict it under Battery in App info." to "Open Android settings"
+            "alarms" -> "Timed automations may run a few minutes late." to "Open Android settings"
+            "engine" -> "Automations that wait for something, like charging or a message, won't start until it's on again." to "Turn off"
+            else -> "Android may hold back Autom8's work." to "Open Android settings"
+        }
+        TurnOffDialog(ch.title, what, label, onDismiss = { undoing = false }) {
+            undoing = false
+            val intent = when (ch.id) {
+                "battery" -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                "engine" -> { RuntimeService.stop(app); changed(); null }
+                else -> runCatching { ch.open(app) }.getOrNull()
+            }
+            intent?.let { i -> runCatching { app.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { onMessage("Could not open Android settings") } }
+        }
+    }
+}
+
+/** Asks before taking something away, saying what stops working. */
+@Composable private fun TurnOffDialog(title: String, what: String, action: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (action == "Turn off") "Turn off $title?" else title) },
+        text = { Text(what) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(action) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 }
 
 @Composable private fun PermissionRow(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, allowed: Boolean, onClick: () -> Unit) {
@@ -320,4 +412,42 @@ private fun permissionList(app: Autom8App): List<Permission> {
             trailing = { Switch(auto, { auto = it; U.setAuto(app, it) }) })
         watch?.let { RowDivider(); WatchAppRow(app, it, onMessage); RowDivider(); WatchAutoRow(app) }
     }
+}
+
+/** How long the Activity tab keeps runs and their logs; older ones are removed by themselves. */
+@Composable internal fun HistorySettings(app: Autom8App, onMessage: (String) -> Unit) {
+    var runs by remember { mutableIntStateOf(app.db.keepRunsDays()) }
+    var logs by remember { mutableIntStateOf(app.db.keepLogsDays()) }
+    var clearing by remember { mutableStateOf<String?>(null) }
+    val spans = listOf(1 to "1 day", 3 to "3 days", 7 to "1 week", 14 to "2 weeks", 30 to "1 month", 90 to "3 months", 0 to "Keep everything")
+    var undo by remember { mutableStateOf(dev.autom8.runtime.Undo.on(app)) }
+    var muted by remember { mutableIntStateOf((app.db.get("settings", "undo.muted") as? List<*>)?.size ?: 0) }
+    RowGroup {
+        ListRow("Offer Undo", if (undo) "After an automation changes the volume, sound mode, Do not disturb, the torch or a system setting, a quiet notification lets you put it back for two minutes." else "Off",
+            Icons.Outlined.Undo, Accent.Trigger, trailing = { Switch(undo, { undo = it; app.db.set("settings", "undo.offer", it) }) })
+        if (undo && muted > 0) { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f))
+            ListRow("Not offered for $muted automation${if (muted == 1) "" else "s"}", "Tap to offer it for every automation again", Icons.Outlined.NotificationsOff, Accent.Trigger,
+                onClick = { app.db.removeValue("settings", "undo.muted"); muted = 0 }) }
+    }
+    Spacer(Modifier.height(14.dp))
+    RowGroup {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Choice("Keep runs for", runs.toString(), spans.map { it.first.toString() to it.second }) { v ->
+                runs = v.toInt(); app.db.set("settings", "history.runsDays", runs)
+                if (runs in 1 until logs || logs == 0 && runs > 0) { logs = runs; app.db.set("settings", "history.logsDays", logs) }
+                app.db.prune(force = true) }
+            Choice("Keep logs for", logs.toString(), spans.filter { runs == 0 || it.first in 1..runs }.map { it.first.toString() to it.second }) { v ->
+                logs = v.toInt(); app.db.set("settings", "history.logsDays", logs); app.db.prune(force = true) }
+            Text("Older runs and logs are removed automatically. Logs are the detailed lines inside each run.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        RowDivider()
+        ListRow("Clear logs now", "Keeps the list of runs, removes the lines inside them", Icons.Outlined.Notes, MaterialTheme.colorScheme.error, onClick = { clearing = "logs" })
+        RowDivider()
+        ListRow("Clear history now", "Removes every finished run and its logs", Icons.Outlined.DeleteSweep, MaterialTheme.colorScheme.error, onClick = { clearing = "history" })
+    }
+    clearing?.let { kind -> if (kind == "logs") ConfirmDialog("Clear all logs?", "The list of runs stays. Running automations may write new lines.", "Clear",
+        onDismiss = { clearing = null }) { app.db.clearLogs(); clearing = null; onMessage("Logs cleared") }
+    else ConfirmDialog("Clear all history?", "Every finished run and its logs are removed. Running automations aren't affected.", "Clear",
+        onDismiss = { clearing = null }) { app.db.clearHistory(); clearing = null; onMessage("History cleared") } }
 }

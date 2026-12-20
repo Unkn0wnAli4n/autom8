@@ -60,13 +60,14 @@ data class Listen(val event: String, val function: String) {
 }
 /** A page of the add-on's own: Autom8 calls [function] and draws the elements it returns. [opensOn] names moments the page opens by itself ("assist": the phone's assistant gesture). */
 data class AddonPage(val id: String, val title: String, val function: String, val opensOn: Set<String> = emptySet(),
-                     /** Opens as a panel floating over other apps (and a bubble when shrunk) instead of a screen in Autom8. */ val float: Boolean = false) {
-    fun toMap(): Map<String, Any?> = mapOf("id" to id, "title" to title, "function" to function, "opens_on" to opensOn.toList(), "float" to float)
+                     /** Opens as a panel floating over other apps (and a bubble when shrunk) instead of a screen in Autom8. */ val float: Boolean = false,
+                     /** Can be the phone's home screen when Autom8 is the home app (see [dev.autom8.system.Home]). */ val home: Boolean = false) {
+    fun toMap(): Map<String, Any?> = mapOf("id" to id, "title" to title, "function" to function, "opens_on" to opensOn.toList(), "float" to float, "home" to home)
     companion object {
         private val NAME = Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")
         fun from(m: Map<*, *>): AddonPage? {
             val id = m["id"]?.toString() ?: return null; val function = m["function"]?.toString() ?: return null
-            return if (id.matches(NAME) && function.matches(NAME)) AddonPage(id, m["title"]?.toString()?.take(60).orEmpty(), function, (m["opens_on"] as? List<*>).orEmpty().map { it.toString() }.toSet(), m["float"] == true) else null
+            return if (id.matches(NAME) && function.matches(NAME)) AddonPage(id, m["title"]?.toString()?.take(60).orEmpty(), function, (m["opens_on"] as? List<*>).orEmpty().map { it.toString() }.toSet(), m["float"] == true, m["home"] == true) else null
         }
     }
 }
@@ -97,10 +98,21 @@ data class AddonSetting(val key: String, val label: String, val type: String = "
                         /** A number with both [min] and [max] is set with a slider; [step] is how far one notch moves, [unit] is shown after the value. */
                         val min: Double? = null, val max: Double? = null, val step: Double? = null, val unit: String = "",
                         /** For a choice: value to label. */ val options: List<Pair<String, String>> = emptyList(),
-                        /** Settings with the same group sit together under that heading. */ val group: String = "", val help: String = "") {
+                        /** Settings with the same group sit together under that heading. */ val group: String = "", val help: String = "",
+                        /** Shown only when another setting is on ("key"), has a value ("key=value") or hasn't ("key!=value"); "a|b" for either. */ val showIf: String = "",
+                        /** Tucked under "More options" in its group. */ val advanced: Boolean = false) {
+    /** Whether [showIf] holds for these values. */
+    fun shown(values: Map<String, Any?>): Boolean = showIf.isBlank() || showIf.split('|').any { holds(it.trim(), values) }
+    private fun holds(cond: String, values: Map<String, Any?>): Boolean {
+        val not = cond.contains("!="); val parts = cond.split(if (not) "!=" else "=", limit = 2)
+        val v = values[parts[0].trim()]
+        if (parts.size == 1) return v == true || (v is String && v.isNotEmpty() && v != "false")
+        val hit = v?.toString() == parts[1].trim()
+        return if (not) !hit else hit
+    }
     fun toMap(): Map<String, Any?> = mapOf("key" to key, "label" to label, "type" to type, "default" to default) +
         listOfNotNull(min?.let { "min" to it }, max?.let { "max" to it }, step?.let { "step" to it }, unit.takeIf { it.isNotEmpty() }?.let { "unit" to it },
-            options.takeIf { it.isNotEmpty() }?.let { o -> "options" to o.map { mapOf("value" to it.first, "label" to it.second) } }, group.takeIf { it.isNotEmpty() }?.let { "group" to it }, help.takeIf { it.isNotEmpty() }?.let { "help" to it })
+            options.takeIf { it.isNotEmpty() }?.let { o -> "options" to o.map { mapOf("value" to it.first, "label" to it.second) } }, group.takeIf { it.isNotEmpty() }?.let { "group" to it }, showIf.takeIf { it.isNotEmpty() }?.let { "showIf" to it }, advanced.takeIf { it }?.let { "advanced" to true }, help.takeIf { it.isNotEmpty() }?.let { "help" to it })
     /** [raw] as this setting's type, or its default when it doesn't fit. */
     fun coerce(raw: Any?): Any? = when (type) {
         "number" -> ((raw as? Number)?.toDouble() ?: raw?.toString()?.trim()?.toDoubleOrNull() ?: (default as? Number)?.toDouble() ?: 0.0).let { v -> if (min != null && max != null && min <= max) v.coerceIn(min, max) else v }
@@ -119,7 +131,8 @@ data class AddonSetting(val key: String, val label: String, val type: String = "
             fun num(k: String) = (m[k] as? Number)?.toDouble()
             val options = (m["options"] as? List<*>).orEmpty().mapNotNull { o -> when (o) { is Map<*, *> -> o["value"]?.toString()?.let { v -> v to (o["label"]?.toString() ?: v) }; null -> null; else -> o.toString().let { it to it } } }.take(12)
             return AddonSetting(key, m["label"]?.toString()?.take(60).orEmpty().ifBlank { key }, if (type == "choice" && options.isEmpty()) "text" else type, m["default"], num("min"), num("max"), num("step")?.takeIf { it > 0 },
-                m["unit"]?.toString()?.take(8).orEmpty(), options, m["group"]?.toString()?.take(40).orEmpty(), m["help"]?.toString()?.take(200).orEmpty()).let { it.copy(default = it.coerce(m["default"])) }
+                m["unit"]?.toString()?.take(8).orEmpty(), options, m["group"]?.toString()?.take(40).orEmpty(), m["help"]?.toString()?.take(200).orEmpty(),
+                m["showIf"]?.toString()?.take(80).orEmpty(), m["advanced"] == true).let { it.copy(default = it.coerce(m["default"])) }
         }
     }
 }
@@ -131,7 +144,7 @@ object UserAddons {
      * level N runs on every later level. An add-on says the lowest level it needs ("requires": {"api": N}) and can read
      * the level it is running on as id.api, to use newer things only where they exist.
      */
-    const val API = 13
+    const val API = 14
     const val NS = "addons.user"
     const val MAX_ASSET = 20_000_000
     const val MAX_TOTAL = 60_000_000L
@@ -239,6 +252,9 @@ object UserAddons {
     /** The add-on whose own code [automationId] is (its library, what it does by itself, its runners): only that code may use its storage and send its events. */
     fun owner(db: Database, automationId: String): String? = all(db).firstOrNull { it.library == automationId || automationId in it.automations || automationId in runners(db, it).values }?.id
 
+    /** [owner] for every add-on script at once: script id → add-on id, read in one pass (for lists of many runs). */
+    fun owners(db: Database): Map<String, String> = buildMap { all(db).forEach { a -> (listOf(a.library) + a.automations + runners(db, a).values).forEach { putIfAbsent(it, a.id) } } }
+
     /** Installed add-ons that need [id] to work (its requires.addons names it). */
     fun dependents(db: Database, id: String): List<UserAddon> = all(db).filter { id in it.requires }
 
@@ -308,6 +324,7 @@ object UserAddons {
     fun setOn(context: Context, a: UserAddon, on: Boolean, grantsFor: (Automation) -> Set<String>): UserAddon {
         val app = context.autom8; val db = app.db
         if (on) missing(db, a).let { check(it.isEmpty()) { "${a.name} needs ${it.joinToString(" and ")}. Install ${if (it.size == 1) "it" else "them"} and switch ${if (it.size == 1) "it" else "them"} on first." } }
+        if (on && !a.on) dev.autom8.billing.Plan.claim(context, db, a) { old -> setOn(context, old, false, grantsFor) }
         val next = a.copy(on = on); save(db, next)
         // The watch shows what it can talk to (a live page), so it hears about the change.
         if (a.pages.any { "watch" in it.opensOn || "assist" in it.opensOn }) Thread { runCatching { dev.autom8.watch.Watch.sync(context) } }.start()
@@ -425,8 +442,13 @@ object UserAddons {
     }
 
     /** What a file someone opened is, read without changing anything: for the "add this?" question. */
-    data class Peek(val addon: Boolean, val title: String, val detail: String)
-    fun peek(db: Database? = null, open: () -> InputStream): Peek {
+    data class Peek(val addon: Boolean, val title: String, val detail: String, val replaces: Replace? = null)
+    /**
+     * The file has the id of an add-on already here. [same]: it comes from the Library item that one came from (an ordinary
+     * update). Otherwise it is a different copy taking that add-on's place, and the add-ons built on it ([users]) would run its code.
+     */
+    data class Replace(val name: String, val from: String, val to: String, val same: Boolean, val users: List<String>)
+    fun peek(db: Database? = null, fromItem: String? = null, origin: (String) -> String? = { null }, open: () -> InputStream): Peek {
         val head = open().use { it.readBounded(1) }
         if (head.size >= 2 && head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte()) {
             var manifest: JSONObject? = null; var packed = 0
@@ -436,9 +458,14 @@ object UserAddons {
                 require(m.optString("format") == "autom8-addon") { "That file isn't an Autom8 add-on" }
                 val name = m.optString("name", m.optString("id")).take(100)
                 val places = m.optJSONArray("contributes")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("place") } }.orEmpty().distinct().mapNotNull { when (it) { Places.INSIGHTS -> "Insights"; Places.HOME -> "the Automations screen"; else -> null } }
+                val existing = db?.let { d -> m.optString("id").takeIf { it.isNotBlank() }?.let { get(d, it) } }
+                val replace = existing?.let { e -> val was = origin(e.id)
+                    val users = dependents(db, e.id).map { it.name }
+                    // Same source: the same Library item, or a file over a file nothing else is built on (your own add-on, updated).
+                    Replace(e.name, e.version, m.optString("version", "1.0").take(20), was == fromItem && (was != null || users.isEmpty()), users) }
                 return Peek(true, name, listOfNotNull("Version ${m.optString("version", "1.0").take(20)}" + m.optString("author").take(80).let { if (it.isBlank()) "" else ", by $it" }, m.optString("description").take(400).ifBlank { null },
                     if (places.isNotEmpty()) "Adds to: ${places.joinToString()}." else null,
-                    m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).ifBlank { null } } }?.takeIf { it.isNotEmpty() }?.let { ids -> "Needs: ${ids.joinToString { id -> db?.let { get(it, id) }?.name ?: "$id (not installed)" }}." }).joinToString("\n\n"))
+                    m.optJSONObject("requires")?.optJSONArray("addons")?.let { arr -> (0 until minOf(arr.length(), 20)).mapNotNull { i -> (arr.optJSONObject(i)?.optString("id") ?: arr.optString(i)).ifBlank { null } } }?.takeIf { it.isNotEmpty() }?.let { ids -> "Needs: ${ids.joinToString { id -> db?.let { get(it, id) }?.name ?: "$id (not installed)" }}." }).joinToString("\n\n"), replaces = replace)
             }
             require(packed > 0) { "That zip has no automations or add-on in it" }
             return Peek(false, "$packed automation${if (packed == 1) "" else "s"}", "")
@@ -500,7 +527,9 @@ object UserAddons {
         // with it, and comes back when the new one is switched on).
         if (existing?.on == true) runCatching { setOn(context, existing, false) { emptySet() } }
         // What the old version did by itself goes; the code is replaced in place so automations that call it keep working.
-        existing?.let { old -> (old.automations + runners(db, old).values).forEach { x -> if (db.automation(x) != null) dev.autom8.runtime.Scheduler.delete(context, x) }; db.removeValue("settings", "addon.runners.${old.id}") }
+        existing?.let { old -> (old.automations + runners(db, old).values).forEach { x -> if (db.automation(x) != null) dev.autom8.runtime.Scheduler.delete(context, x) }; db.removeValue("settings", "addon.runners.${old.id}")
+            // Their past runs stay the add-on's: filed under its code, which is kept, so history still says whose they were.
+            db.moveRuns(old.automations + runners(db, old).values, old.library) }
         val library = (existing?.let { library(db, it) } ?: Automation(name = name, trigger = "module", source = code)).copy(name = name, source = code, grants = emptySet())
         db.save(library); db.set("settings", "editorMode.${library.id}", "lua")
         val scripts = m.optJSONArray("scripts")?.let { arr -> (0 until minOf(arr.length(), 40)).mapNotNull { arr.optJSONObject(it) } }.orEmpty().mapNotNull { o ->
@@ -527,7 +556,8 @@ object UserAddons {
                 app.assets.save(created.copy(folder = o.optString("folder").take(40), description = o.optString("description").take(300))).id
             } catch (e: Exception) { problems += "$assetName: ${(e.message ?: "couldn't be saved").take(60)}"; null }
         }
-        fun maps(key: String) = m.optJSONArray(key)?.let { arr -> (0 until minOf(arr.length(), 40)).mapNotNull { i -> Json.decode(arr.optJSONObject(i)?.toString() ?: "null") as? Map<*, *> } }.orEmpty()
+        // Settings may run to 120 (they fold into groups); other lists stop at 40.
+        fun maps(key: String) = m.optJSONArray(key)?.let { arr -> (0 until minOf(arr.length(), if (key == "settings") 120 else 40)).mapNotNull { i -> Json.decode(arr.optJSONObject(i)?.toString() ?: "null") as? Map<*, *> } }.orEmpty()
         val addon = UserAddon(id, name, m.optString("version", "1.0").take(20), m.optString("author").take(80), m.optString("description").take(400), library.id, scripts,
             (existing?.assets.orEmpty() + assets).distinct(), imported = true, on = false, settings = maps("settings").mapNotNull { AddonSetting.from(it) }.distinctBy { it.key },
             contributes = maps("contributes").mapNotNull { Contribution.from(it) }.distinct(), pages = maps("pages").mapNotNull { AddonPage.from(it) }.distinctBy { it.id },

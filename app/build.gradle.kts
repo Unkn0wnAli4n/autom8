@@ -15,18 +15,32 @@ android {
         applicationId = "dev.autom8"
         minSdk = 26
         targetSdk = 37
-        versionCode = 29
-        versionName = "0.10.12"
+        versionCode = 30
+        versionName = "0.10.13"
         buildConfigField("String","LITERT_VERSION","\"2.3.2\"")
-        // Where the app looks for newer versions of itself: a GitHub "owner/name" with releases (autom8.updateRepo in gradle.properties). Empty: it never looks.
-        buildConfigField("String","UPDATE_REPO","\"${(project.findProperty("autom8.updateRepo") as String?).orEmpty()}\"")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+    }
+    // Two editions from the same code. github: everything, updates itself from the GitHub releases. play: what Google Play
+    // allows (no self-update, no watch installer, no SMS), updated by Play. See Edition.kt.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"; isDefault = true
+            buildConfigField("String", "STORE", "\"github\"")
+            // Where the app looks for newer versions of itself: a GitHub "owner/name" with releases (autom8.updateRepo in gradle.properties). Empty: it never looks.
+            buildConfigField("String", "UPDATE_REPO", "\"${(project.findProperty("autom8.updateRepo") as String?).orEmpty()}\"")
+        }
+        create("play") {
+            dimension = "store"
+            buildConfigField("String", "STORE", "\"play\"")
+            buildConfigField("String", "UPDATE_REPO", "\"\"")
+        }
     }
     // Release builds are signed with your own key: copy keystore.properties.example to keystore.properties and fill it in.
     // Without it, release builds come out unsigned and debug builds work as usual.
     val keys = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
     signingConfigs { if (keys != null) create("release") { storeFile = file(keys.getProperty("storeFile")); storePassword = keys.getProperty("storePassword"); keyAlias = keys.getProperty("keyAlias"); keyPassword = keys.getProperty("keyPassword") } }
-    buildTypes { release { isMinifyEnabled = false; if (keys != null) signingConfig = signingConfigs.getByName("release") } }
+    buildTypes { release { isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"); if (keys != null) signingConfig = signingConfigs.getByName("release") } }
     testOptions { unitTests.isReturnDefaultValues = true }
     externalNativeBuild {cmake {path=file("src/main/cpp/CMakeLists.txt");version="3.31.6"}}
     androidResources {noCompress += listOf("cact", "apk")}
@@ -63,9 +77,11 @@ dependencies {
     // The link to Autom8 on a Wear OS watch.
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // Putting Autom8 on a watch that doesn't have it yet: an adb client for the watch's wireless debugging, and the TLS it pairs with.
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
-    implementation("org.conscrypt:conscrypt-android:2.5.3")
-    implementation("org.bouncycastle:bcprov-jdk15to18:1.81")
+    // Google Play Billing: the one-time add-on unlock, in the Play build only.
+    "playImplementation"("com.android.billingclient:billing:8.0.0")
+    "githubImplementation"("com.github.MuntashirAkon:libadb-android:3.1.1")
+    "githubImplementation"("org.conscrypt:conscrypt-android:2.5.3")
+    "githubImplementation"("org.bouncycastle:bcprov-jdk15to18:1.81")
     // Email over IMAP and SMTP (the user's own account, straight from the phone).
     implementation("com.sun.mail:android-mail:1.6.7")
     implementation("com.sun.mail:android-activation:1.6.7")
@@ -83,9 +99,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 }
 
-// The watch app travels inside the release build of the phone app (assets/watch/autom8-watch.apk), so the phone can update
+// The watch app travels inside the GitHub release build of the phone app (assets/watch/autom8-watch.apk), so the phone can update
 // the watch by itself: see watch/WatchUpdate.kt. Debug builds carry none.
-androidComponents { onVariants(selector().withBuildType("release")) { v -> v.sources.assets?.addGeneratedSourceDirectory(tasks.register<WatchAppAssets>("watchAppAssets${v.name.replaceFirstChar { it.uppercase() }}") { apk.set(project(":wear").layout.buildDirectory.file("outputs/apk/release/wear-release.apk")); dependsOn(":wear:assembleRelease") }, WatchAppAssets::out) } }
+androidComponents { onVariants(selector().withBuildType("release").withFlavor("store" to "github")) { v -> v.sources.assets?.addGeneratedSourceDirectory(tasks.register<WatchAppAssets>("watchAppAssets${v.name.replaceFirstChar { it.uppercase() }}") { apk.set(project(":wear").layout.buildDirectory.file("outputs/apk/release/wear-release.apk")); dependsOn(":wear:assembleRelease") }, WatchAppAssets::out) } }
 abstract class WatchAppAssets : DefaultTask() {
     @get:InputFile abstract val apk: RegularFileProperty
     @get:OutputDirectory abstract val out: DirectoryProperty

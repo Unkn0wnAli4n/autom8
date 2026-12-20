@@ -82,15 +82,14 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
     // Folders first (A–Z), then whatever isn't in one.
     val sections = shown.groupBy { it.folder }.toSortedMap(compareBy<String> { it.isEmpty() }.thenBy { it.lowercase() })
     val unfiled = assets.filter { it.folder.isEmpty() }
-    LazyVerticalGrid(GridCells.Adaptive(150.dp), modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 32.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Box(modifier.fillMaxSize()) {
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 112.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "head", span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (assets.size < 4) Callout("Imported files stay where they are in phone storage. Automations use them as assets.Name.")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton(onClick = { import.launch(arrayOf("*/*")) }, enabled = !busy) { if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) else Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(6.dp)); Text("Import files") }
-                    OutlinedButton(onClick = { cloning = Asset("", "", "audio", "", 0, "", 0) }) { Icon(Icons.Outlined.RecordVoiceOver, null); Spacer(Modifier.width(6.dp)); Text("Clone a voice") }
+                if (assets.size in 1..3) Callout("Files you add here can be used by your automations, such as a sound to play or a picture to show.")
+                if (assets.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
-                    if (assets.size > 1) AssetSort(sort) { sort = it; app.db.set("settings", "assets.sort", it) }
+                    AssetSort(sort) { sort = it; app.db.set("settings", "assets.sort", it) }
                 }
                 if (assets.size >= 6) OutlinedTextField(query, { query = it }, placeholder = { Text("Search assets") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(3.dp), modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } })
@@ -101,7 +100,7 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
                 }
             }
         }
-        if (assets.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyState(Icons.Outlined.PermMedia, "No assets yet", "Import a sound to play when your charger connects, a picture for notifications, or a text file with an AI persona.") }
+        if (assets.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyState(Icons.Outlined.PermMedia, "No files yet", "Import a sound to play when your charger connects, a picture for notifications, or a text file with an AI persona.") }
         else if (shown.isEmpty()) item(key = "nomatch", span = { GridItemSpan(maxLineSpan) }) { EmptyState(Icons.Outlined.SearchOff, "Nothing matches", "Try another name or type.") }
         sections.forEach { (folder, members) ->
             val hidden = folder in collapsed && query.isBlank()
@@ -112,6 +111,8 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
             }
             if (!hidden) items(members, key = { it.id }) { a -> AssetTile(app, a, Modifier.animateItem(), onOpen = { open = a }, onClone = { cloning = a }, onMove = { moving = a }, onDeleted = { app.assets.delete(a.id); app.refreshRegistry(); tick++ }, onMessage = onMessage) }
         }
+    }
+    CornerButton("Import", Icons.Outlined.FileUpload, Modifier.align(Alignment.BottomEnd), busy) { import.launch(arrayOf("*/*")) }
     }
     open?.let { a -> AssetSheet(app, a, onDismiss = { open = null; tick++ }, onClone = { open = null; cloning = a }, onMessage = onMessage) }
     cloning?.let { a -> VoiceCloneSheet(app, a.takeIf { it.id.isNotEmpty() }, onDismiss = { cloning = null; tick++ }, onMessage = onMessage) }
@@ -258,7 +259,7 @@ private fun kindFolder(kind: String) = when (kind) { "image" -> "Images"; "audio
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch { runCatching { withContext(Dispatchers.IO) { app.assets.import(uri) } }.onSuccess { clip = it; name = it.name.take(40); app.refreshRegistry(); tick++ }.onFailure { onMessage(it.message ?: "Import failed") } }
     }
-    LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
+    Polling(1500) { tick++ }
     val modelReady = remember(tick) { ModelFiles.ready(app, "audio8") }
     val cloneReady = remember(tick) { VoiceClone.encoderReady(app) }
     EditorDialog("Clone a voice", onDismiss, applyLabel = if (working != null) "Working…" else "Clone voice", icon = Icons.Outlined.RecordVoiceOver, color = Accent.Speech, subtitle = "Audio8 voice", onApply = {

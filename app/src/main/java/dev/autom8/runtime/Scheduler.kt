@@ -32,6 +32,16 @@ object Scheduler {
         WorkManager.getInstance(context).enqueueUniqueWork("recheck.${a.id}",ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<AutomationWorker>().setInputData(input).addTag("automation.${a.id}").setInitialDelay(minutes.toLong(),TimeUnit.MINUTES).build())
     }
+    /**
+     * Runs [a] once at [at] (ms since 1970) with [input] as event.input. A later call with the same [key] replaces the one
+     * waiting. It counts as an automatic run: it doesn't happen while the automation is off.
+     */
+    fun later(context: Context,a: Automation,at: Long,input: Any?,key: String) {
+        val ev=Json.encode(event(context,"manual",mapOf("input" to input,"later" to true)))
+        val input2=workDataOf("automation" to a.id,"event" to ev,"delivery" to UUID.randomUUID().toString())
+        WorkManager.getInstance(context).enqueueUniqueWork("later.${a.id}.${key.take(40)}",ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<AutomationWorker>().setInputData(input2).addTag("automation.${a.id}").setInitialDelay((at-System.currentTimeMillis()).coerceAtLeast(0),TimeUnit.MILLISECONDS).build())
+    }
     /** A failed run tried again after [delayMs] with the same event (attempt counts up). */
     fun retry(context: Context,a: Automation,eventJson: String,attempt: Int,delayMs: Long) {
         val input=workDataOf("automation" to a.id,"event" to eventJson,"delivery" to UUID.randomUUID().toString(),"attempt" to attempt)
@@ -61,6 +71,8 @@ object Scheduler {
             val request=PeriodicWorkRequestBuilder<AutomationWorker>(15,TimeUnit.MINUTES).setInputData(workDataOf("automation" to a.id,"scheduled" to true)).addTag("automation.${a.id}").build()
             wm.enqueueUniquePeriodicWork("schedule.${a.id}",ExistingPeriodicWorkPolicy.KEEP,request)
         } else wm.cancelUniqueWork("schedule.${a.id}")
+        // Its time triggers may now be due sooner (or not at all): the clock's one wake-up is set again, off the caller's thread.
+        Thread { runCatching { Clock.schedule(context) } }.start()
     }
     fun cancel(context: Context,id: String) {Runner.clear(id);dev.autom8.system.Overlay.closeOwned(id);dev.autom8.system.Sound.stopOwned(context,id);RuntimeControl.active[id]?.set(true);WorkManager.getInstance(context).cancelUniqueWork("run.$id");WorkManager.getInstance(context).cancelUniqueWork("messages.$id");WorkManager.getInstance(context).cancelUniqueWork("recheck.$id")}
     fun delete(context: Context,id: String) {cancel(context,id);WorkManager.getInstance(context).cancelAllWorkByTag("automation.$id");context.autom8.db.delete(id);context.autom8.integrations.deleteAutomation(id)}
@@ -88,7 +100,7 @@ object Runner {
     fun clear(id: String) {synchronized(lanes) {lanes[id]?.waiting?.clear()}}
 
     fun submit(context: Context,id: String,type: String,eventJson: String,delivery: String,attempt: Int,scheduled: Boolean) {
-        val job={execute(context,id,type,eventJson,delivery,attempt,scheduled) {false}}
+        val job={Crashes.working(id) {execute(context,id,type,eventJson,delivery,attempt,scheduled) {false}}}
         synchronized(lanes) {
             val lane=lanes.getOrPut(id) {Lane()}
             if(lane.busy) {
@@ -120,7 +132,7 @@ object Runner {
         }
         val isTest=event["test"]==true
         val a=if(isTest)saved.copy(source=override ?: saved.source,name=saved.name+" · test") else saved
-        val manual=(event["type"] as? Map<*,*>)?.get("__symbol")=="events.types.Manual"
+        val manual=(event["type"] as? Map<*,*>)?.get("__symbol")=="events.types.Manual" && event["later"]!=true
         if(!isTest && (scheduled || !manual) && (!a.enabled || !RuntimeService.enabled(context))) return
         val seen=app.db.readableDatabase.rawQuery("SELECT id FROM runs WHERE id=?", arrayOf(run)).use {it.moveToFirst()}
         if(seen) return // interrupted deliveries are never replayed blindly
@@ -137,12 +149,23 @@ object Runner {
                 Conditions.Decision.Run -> {}
             }
         }
+        // Battery saver: a heavy automation waits while the battery is low. A scheduled one is noted and runs once on charge; an event-started one quietly doesn't run.
+        if(!isTest && automatic && BatterySaver.holds(context,a,dev.autom8.data.UserAddons.owner(app.db,a.id))) {
+            BatterySaver.told(context)
+            if(scheduled || type in BatterySaver.CLOCK) {BatterySaver.missed(context,a.id);app.db.start(a,run);app.db.log(run,"INFO","Paused by the battery saver: still on, runs when you plug in");app.db.finish(run,"skipped","Waiting for the charger (battery saver). It is still on.")}
+            return
+        }
         if(!isTest && automatic) RunPolicy.blocked(context,a)?.let {why->
             app.db.start(a,run);app.db.log(run,"INFO","Skipped: $why");app.db.finish(run,"skipped","Skipped: $why");return
         }
         // The CPU must stay up for the whole run, screen on or off.
         val wake=runCatching {context.getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK,"autom8:run").apply {setReferenceCounted(false);acquire(a.timeoutSeconds*1000L+15_000)}}.getOrNull()
         RuntimeControl.active[a.id]=cancelled
+        // What this run costs in battery (Energy): CPU on this thread, time it kept a dark phone awake, fixes it waited for, data.
+        val cpu0=android.os.SystemClock.currentThreadTimeMillis();val wall0=android.os.SystemClock.elapsedRealtime()
+        val dark=runCatching {!context.getSystemService(android.os.PowerManager::class.java).isInteractive}.getOrDefault(false)
+        val sample=Energy.begin()
+        val bytes0=android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid())+android.net.TrafficStats.getUidTxBytes(android.os.Process.myUid())
         try {
             app.db.start(a,run)
             if(attempt>0)app.db.log(run,"INFO","Retry ${attempt}")
@@ -154,6 +177,7 @@ object Runner {
             // Reading notifications (the trigger hands their contents over) counts as using notification access.
             val trigger=(event["type"] as? Map<*,*>)?.get("__symbol")?.toString()?.let {p->runCatching {registry.symbol(p).canonical}.getOrNull()} ?: if(scheduled)"scheduled" else type
             if(!isTest && (trigger.startsWith("notification.") || trigger=="messages.received")) PermissionUse.count(context,PermissionUse.ownerOf(a.id,dev.autom8.data.UserAddons.owner(app.db,a.id)),"notificationEvents")
+            Undo.begin()
             try {
                 engine.execute(a,run,event,{stopped() || cancelled.get()},a.timeoutSeconds*1000L)
                 app.db.log(run,"INFO","Completed in ${(System.nanoTime()-started)/1_000_000} ms")
@@ -178,7 +202,16 @@ object Runner {
                     }
                 }
             }
-        } finally {RuntimeControl.active.remove(a.id,cancelled);runCatching {wake?.release()}}
+        } finally {
+            RuntimeControl.active.remove(a.id,cancelled);runCatching {wake?.release()}
+            // Undo for what it changed: offered after automatic runs of your own automations (not tests, not add-ons' scripts).
+            runCatching {Undo.finish(context,a,!isTest && automatic && dev.autom8.data.UserAddons.owner(app.db,a.id)==null)}
+            Energy.end()
+            if(!isTest) {val uid=android.os.Process.myUid()
+                Energy.record(context,a.id,1,android.os.SystemClock.currentThreadTimeMillis()-cpu0,if(dark)android.os.SystemClock.elapsedRealtime()-wall0 else 0L,sample.gpsMs,0L,
+                    (android.net.TrafficStats.getUidRxBytes(uid)+android.net.TrafficStats.getUidTxBytes(uid)-bytes0).coerceAtLeast(0))
+                runCatching {Energy.check(context)}}
+        }
     }
 }
 

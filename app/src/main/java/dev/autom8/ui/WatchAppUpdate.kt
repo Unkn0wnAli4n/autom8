@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 
 /** Where the watch app stands, looked at again every few seconds while a screen shows it. Null until the first look. */
 @Composable internal fun rememberWatchApp(app: Autom8App): State<WatchUpdate.Overview?> = produceState<WatchUpdate.Overview?>(null) {
+    if (!dev.autom8.Edition.watchInstall) return@produceState   // the Play edition gets its watch app from Play
     while (true) { value = withContext(Dispatchers.IO) { runCatching { WatchUpdate.overview(app) }.getOrNull() } ?: value; delay(5000) }
 }
 

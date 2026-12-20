@@ -235,7 +235,7 @@ object PhoneFeatures {
     fun nowPlaying(context: Context): Map<String, Any?>? {
         val s = pick(sessions(context)) ?: return null
         val md = s.metadata
-        return mapOf("app" to s.packageName, "appName" to appLabel(context, s.packageName), "title" to md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE), "artist" to md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST),
+        return mapOf("remote" to (s.playbackInfo?.playbackType == android.media.session.MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE), "app" to s.packageName, "appName" to appLabel(context, s.packageName), "title" to md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE), "artist" to md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST),
             "album" to md?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM), "playing" to (s.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING),
             "position" to s.playbackState?.let { positionMs(it) / 1000.0 }, "canSeek" to ((s.playbackState?.actions ?: 0L) and android.media.session.PlaybackState.ACTION_SEEK_TO != 0L), "duration" to md?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 }?.div(1000.0))
     }

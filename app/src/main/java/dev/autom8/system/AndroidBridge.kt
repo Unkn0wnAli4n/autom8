@@ -191,9 +191,20 @@ object AndroidBridge {
 
     // ------------------------------------------------------------ Starting things
 
+    /**
+     * Where an activity intent lands. One that would come back into Autom8 itself (an autom8:// link, an add-on file) is
+     * refused: inside Autom8 it would count as Autom8's own doing, which is more than the add-on was given.
+     */
+    private fun landing(context: Context, i: Intent): android.content.pm.ResolveInfo {
+        require(i.data?.scheme?.lowercase() != "autom8") { "Autom8's own links are reached through its own functions" }
+        val target = context.packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY) ?: error("No app on this phone opens that")
+        require(!ours(context, target.activityInfo?.packageName)) { "That would open Autom8 itself; its own parts are reached through its own functions" }
+        return target
+    }
+
     fun open(context: Context, m: Map<*, *>, grants: Set<String>): Map<String, Any?> {
         val i = intent(context, m, grants).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val target = context.packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY) ?: error("No app on this phone opens that")
+        val target = landing(context, i)
         context.startActivity(i)
         return mapOf("opened" to true, "package" to target.activityInfo?.packageName)
     }
@@ -225,7 +236,7 @@ object AndroidBridge {
     /** Opens an activity that gives an answer (pickers, scanners, other apps' "choose" screens): {code, ok, data}. */
     fun request(context: Context, m: Map<*, *>, grants: Set<String>, cancelled: () -> Boolean): Map<String, Any?> {
         val i = intent(context, m, grants)
-        context.packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY) ?: error("No app on this phone opens that")
+        landing(context, i)
         val seconds = ((m["timeout"] as? Number)?.toLong() ?: 300L).coerceIn(5, 1800)
         return BridgeActivity.run(context, "result", i, seconds * 1000, cancelled)
     }

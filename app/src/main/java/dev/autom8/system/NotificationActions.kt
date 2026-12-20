@@ -72,13 +72,23 @@ object NotificationActions {
         val max = e.getInt(Notification.EXTRA_PROGRESS_MAX, 0); val indeterminate = e.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
         if (max > 0 || indeterminate) out["progress"] = mapOf("value" to e.getInt(Notification.EXTRA_PROGRESS, 0), "max" to max, "indeterminate" to indeterminate)
         if (n.color != 0 && n.color != Notification.COLOR_DEFAULT) out["color"] = String.format("#%06x", n.color and 0xffffff)
+        // Longer words and Android 16 live-update details: the short status chip ("5 min"), whether it asks to be shown as live, the bar's marks.
+        e.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let { out["bigText"] = it.take(600) }
+        e.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()?.takeIf { it.isNotBlank() }?.let { out["bigTitle"] = it.take(200) }
+        e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.mapNotNull { it?.toString()?.takeIf { s -> s.isNotBlank() } }?.take(8)?.takeIf { it.isNotEmpty() }?.let { out["lines"] = it }
+        e.getCharSequence("android.shortCriticalText")?.toString()?.takeIf { it.isNotBlank() }?.let { out["shortText"] = it.take(40) }
+        if (n.flags and 0x00040000 != 0 || e.getBoolean("android.requestPromotedOngoing", false)) out["live"] = true
+        e.getString(Notification.EXTRA_TEMPLATE)?.substringAfterLast('$')?.let { out["style"] = it }
+        if (n.`when` > 0) out["when"] = n.`when`
+        runCatching { @Suppress("DEPRECATION") (e.getParcelableArrayList<android.os.Bundle>("android.progressPoints"))?.mapNotNull { b -> b.getInt("position", -1).takeIf { it >= 0 } }?.takeIf { it.isNotEmpty() }?.let { out["marks"] = it } }
         // Apps that draw their own notification (Clock timers and stopwatches, some recorders) keep the clock and words in that drawing, not in the extras.
         if (context != null && (n.contentView != null || n.bigContentView != null)) runCatching { drawn(context, sbn) }.getOrNull()?.let { d ->
             if (out["clock"] == null) d["clock"]?.let { out["clock"] = it }
             if (out["progress"] == null) d["progress"]?.let { out["progress"] = it }
             val texts = (d["texts"] as? List<*>).orEmpty().map { it.toString() }
             if (e.getCharSequence(Notification.EXTRA_TITLE).isNullOrBlank()) texts.getOrNull(0)?.let { out["title"] = it }
-            if (e.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank()) texts.drop(1).joinToString(" · ").takeIf { it.isNotBlank() }?.let { out["text"] = it.take(300) }
+            if (e.getCharSequence(Notification.EXTRA_TEXT).isNullOrBlank()) texts.drop(1).take(3).joinToString(" · ").takeIf { it.isNotBlank() }?.let { out["text"] = it.take(300) }
+            if (texts.isNotEmpty()) out["texts"] = texts
         }
         return out.filterValues { it != null }
     }
@@ -107,7 +117,7 @@ object NotificationActions {
                             else -> mapOf("start" to wall + shift)
                         }
                     }
-                    is android.widget.TextView -> v.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && texts.size < 4 }?.let { texts += it }
+                    is android.widget.TextView -> v.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && texts.size < 10 }?.let { texts += it }
                     is android.widget.ProgressBar -> if (progress == null && v.javaClass == android.widget.ProgressBar::class.java) progress = mapOf("value" to v.progress, "max" to v.max, "indeterminate" to v.isIndeterminate)
                 }
                 if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))

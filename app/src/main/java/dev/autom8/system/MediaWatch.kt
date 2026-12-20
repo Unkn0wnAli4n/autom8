@@ -91,7 +91,7 @@ object MediaWatch {
             else -> "jumped"
         }
         dev.autom8.runtime.Scheduler.dispatch(c, TRIGGER, mapOf(
-            "change" to what, "app" to s?.packageName, "appName" to s?.packageName?.let { PhoneFeatures.appLabel(c, it) },
+            "change" to what, "remote" to (s?.playbackInfo?.playbackType == android.media.session.MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE), "app" to s?.packageName, "appName" to s?.packageName?.let { PhoneFeatures.appLabel(c, it) },
             "title" to snap.title, "artist" to snap.artist, "album" to md?.getString(MediaMetadata.METADATA_KEY_ALBUM),
             "playing" to playing, "position" to position / 1000.0, "duration" to if (duration > 0) duration / 1000.0 else null,
             "at" to System.currentTimeMillis(), "canSeek" to ((ps?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L)))

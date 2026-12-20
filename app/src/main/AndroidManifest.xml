@@ -126,6 +126,7 @@
             <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="text/plain" /></intent-filter>
             <intent-filter><action android:name="android.intent.action.SEND" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="image/*" /></intent-filter>
         </activity>
+        <receiver android:name=".runtime.UndoReceiver" android:exported="false" />
         <receiver android:name=".system.ValuesWidget" android:exported="true" android:label="Values">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_values" />
@@ -173,6 +174,12 @@
         <!-- Opened from the phone's health settings to show why Autom8 reads health data. -->
         <activity-alias android:name=".HealthWhy" android:exported="true" android:targetActivity=".MainActivity" android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
             <intent-filter><action android:name="android.intent.action.VIEW_PERMISSION_USAGE" /><category android:name="android.intent.category.HEALTH_PERMISSIONS" /></intent-filter>
+        </activity-alias>
+        <!-- Autom8 as the home screen: the entry Android offers as a home app is switched off until the person turns it on in Settings, Home screen. -->
+        <activity android:name=".HomeActivity" android:exported="false" android:launchMode="singleTask" android:stateNotNeeded="true" android:excludeFromRecents="true" android:clearTaskOnLaunch="true"
+            android:taskAffinity="dev.autom8.home" android:theme="@style/HomeTheme" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|density|uiMode" />
+        <activity-alias android:name="dev.autom8.Home" android:targetActivity=".HomeActivity" android:enabled="false" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /><category android:name="android.intent.category.DEFAULT" /></intent-filter>
         </activity-alias>
         <!-- Lets Autom8 be picked as the phone's digital assistant app, so add-ons and automations can answer the assistant gesture. -->
         <activity android:name=".AssistActivity" android:exported="true" android:theme="@android:style/Theme.Translucent.NoTitleBar" android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" android:launchMode="singleInstance">

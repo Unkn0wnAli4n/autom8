@@ -53,6 +53,13 @@ internal sealed interface Overlay {
     var dynamic by remember { mutableStateOf(app.db.get("settings", "dynamicColor") as? Boolean ?: false) }
     Autom8Theme(theme, dynamic) {
         var page by rememberSaveable { mutableIntStateOf(0) }
+        // The tabs you came through, so back returns to the one before (like a browser), then to Automations, then leaves.
+        val trail = remember { mutableStateListOf<Int>() }
+        var shown by remember { mutableIntStateOf(page) }
+        var goingBack by remember { mutableStateOf(false) }
+        LaunchedEffect(page) {
+            if (page != shown) { if (!goingBack) { trail.remove(page); trail.add(shown); while (trail.size > 8) trail.removeAt(0) }; shown = page; goingBack = false }
+        }
         var editing by rememberSaveable { mutableStateOf<String?>(null) }
         var docs by rememberSaveable { mutableStateOf<String?>(null) }
         var settings by rememberSaveable { mutableStateOf<String?>(null) }
@@ -60,16 +67,31 @@ internal sealed interface Overlay {
         var aiBuilder by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         var revision by remember { mutableIntStateOf(0) }
+        var inboxOpen by remember { mutableStateOf(false) }
+        if (inboxOpen) InboxSheet(app, { inboxOpen = false }) { t -> inboxOpen = false
+            when (t) {
+                is InboxTarget.Tab -> { settings = null; docs = null; editing = null; page = t.tab }
+                is InboxTarget.Settings -> { docs = null; editing = null; settings = t.page }
+                is InboxTarget.Automation -> { settings = null; docs = null; editing = t.id }
+                is InboxTarget.LibraryItem -> { settings = null; docs = null; editing = null; page = LIBRARY_TAB; dev.autom8.system.Library.open.value = t.id }
+            } }
         val scope = rememberCoroutineScope()
         val snack = remember { SnackbarHostState() }
         // "" asks for the Library tab, from a link or after something was removed.
+        dev.autom8.MainActivity.settingsPage.value?.let { s -> LaunchedEffect(s) { docs = null; editing = null; settings = s; dev.autom8.MainActivity.settingsPage.value = null } }
         dev.autom8.MainActivity.tab.value?.let { t -> LaunchedEffect(t) { settings = null; docs = null; editing = null; page = t; dev.autom8.MainActivity.tab.value = null } }
         if (dev.autom8.system.Library.open.value == "") LaunchedEffect(Unit) { settings = null; docs = null; editing = null; page = LIBRARY_TAB; dev.autom8.system.Library.open.value = null }
         LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.system.Library.check(app) }; runCatching { dev.autom8.system.Library.checkInbox(app) } } }
         LaunchedEffect(message) { message?.let { snack.showSnackbar(it); message = null } }
-        LaunchedEffect(Unit) { while (true) { delay(1000); revision++ } }
-        val flows = remember(revision) { app.db.automations() }
-        val runs = remember(revision) { app.db.runs() }
+        // Reloaded when the database says something changed (or a screen asks), off the main thread; never on a timer.
+        val dbVersion by rememberDbVersion(app)
+        var flows by remember { mutableStateOf(app.db.automations()) }
+        var runs by remember { mutableStateOf(app.db.runs()) }
+        LaunchedEffect(dbVersion, revision) {
+            delay(150)   // a burst of changes loads once
+            val (f, r) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.db.automations() to app.db.runs() }
+            flows = f; runs = r
+        }
         // What belongs to an add-on (its code and its own scripts) lives on the add-on's page, not in this list.
         val listed = remember(flows) { val inside = UserAddons.hidden(app.db); flows.filter { it.id !in inside } }
         val openDocs: (String?) -> Unit = { docs = it ?: "" }
@@ -92,13 +114,14 @@ internal sealed interface Overlay {
                     SettingsScreen(app, settings.orEmpty().ifBlank { null }, theme, { theme = it; app.db.set("settings", "theme", it) }, dynamic, { dynamic = it; app.db.set("settings", "dynamicColor", it) },
                         onBack = { settings = null }, onDocs = openDocs, onMessage = { message = it }, onOpen = { settings = null; editing = it.id })
                 }
-                else -> { BackHandler(page != AUTOMATIONS_TAB) { page = AUTOMATIONS_TAB }; Scaffold(
+                else -> { BackHandler(trail.isNotEmpty() || page != AUTOMATIONS_TAB) { goingBack = true; page = if (trail.isNotEmpty()) trail.removeAt(trail.lastIndex) else AUTOMATIONS_TAB }; Scaffold(
                     topBar = {
                         Column { TopAppBar(
                             title = { Text(destinations[page].label, style = MaterialTheme.typography.titleLarge) },
                             actions = {
                                 IconButton(onClick = { openDocs(null) }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Docs") }
                                 IconButton(onClick = { settings = "" }) { Icon(Icons.Outlined.Settings, "Settings") }
+                                InboxButton(app) { inboxOpen = true }
                                 ProfileButton(app)
                             },
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -108,7 +131,7 @@ internal sealed interface Overlay {
                         Column { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                             destinations.forEachIndexed { i, d ->
-                                NavigationBarItem(page == i, { page = i }, icon = { BadgedBox(badge = { if (i == LIBRARY_TAB && (dev.autom8.system.Library.updates.value.isNotEmpty() || dev.autom8.system.Library.inbox.value.isNotEmpty())) Badge { Text("${dev.autom8.system.Library.updates.value.size + dev.autom8.system.Library.inbox.value.size}") } }) { Icon(if (page == i) d.selectedIcon else d.icon, d.label) } },
+                                NavigationBarItem(page == i, { page = i }, icon = { BadgedBox(badge = { if (i == LIBRARY_TAB && dev.autom8.system.Library.inbox.value.isNotEmpty()) Badge { Text("${dev.autom8.system.Library.inbox.value.size}") } }) { Icon(if (page == i) d.selectedIcon else d.icon, d.label) } },
                                     label = { Text(d.label, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified), fontWeight = if (page == i) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false) },
                                     colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
                             }
@@ -133,12 +156,13 @@ internal sealed interface Overlay {
                         AUTOMATIONS_TAB -> AutomationsScreen(m, app, listed, runs, onOpen = { editing = it.id }, onCreate = { creating = true }, onChanged = { revision++ }, onMessage = { message = it }, onSettings = { settings = "" })
                         ACTIVITY_TAB -> Column(m) {
                             var insights by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                            BackHandler(insights) { insights = false }
                             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
                                 SegmentedButton(!insights, { insights = false }, segShape(0, 2), icon = { Icon(Icons.Outlined.History, null, Modifier.size(18.dp)) }) { Text("Runs") }
                                 SegmentedButton(insights, { insights = true }, segShape(1, 2), icon = { Icon(Icons.Outlined.Insights, null, Modifier.size(18.dp)) }) { Text("Insights") }
                             }
                             if (insights) InsightsScreen(Modifier, app, flows, revision, onOpenAutomation = { editing = it.id })
-                            else ActivityScreen(Modifier, app, runs, flows, onChanged = { revision++ }, onOpenAutomation = { editing = it })
+                            else ActivityScreen(Modifier, app, runs, flows, onChanged = { revision++ }, onOpenAutomation = { editing = it }, onSettings = { settings = "history" })
                         }
                         LIBRARY_TAB -> LibraryTab(m, app)
                         DATA_TAB -> DataScreen(m, app, onChanged = { revision++ }, onMessage = { message = it })

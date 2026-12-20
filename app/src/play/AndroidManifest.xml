@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Play edition: permissions and parts Google Play doesn't allow are taken out of the merged manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <!-- Updates come from Play, and the watch app is installed from Play. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
+    <!-- Only default SMS and phone apps may use these. -->
+    <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.SEND_SMS" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" tools:node="remove" />
+    <!-- System-only permissions, or another app's. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:node="remove" />
+    <uses-permission android:name="com.wireguard.android.permission.CONTROL_TUNNELS" tools:node="remove" />
+    <!-- Only for alarm clock and calendar apps; SCHEDULE_EXACT_ALARM covers timed automations. -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" tools:node="remove" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" tools:node="replace" />
+    <application>
+        <receiver android:name=".messaging.SmsReceiver" tools:node="remove" />
+        <receiver android:name=".system.UpdateReceiver" tools:node="remove" />
+    </application>
+</manifest>

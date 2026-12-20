@@ -53,13 +53,25 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
     val addons = remember(tick, addonChanges.intValue) { UserAddons.all(app.db) }
     var open by remember { mutableStateOf<String?>(null) }
     var turningOn by remember { mutableStateOf<UserAddon?>(null) }
+    var limited by remember { mutableStateOf<Pair<UserAddon, String>?>(null) }
     // The picked file goes through the same "add this?" question as a file opened from another app.
     val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) dev.autom8.MainActivity.opened.value = uri }
-    fun switch(a: UserAddon, on: Boolean) {
+    fun switch(a: UserAddon, on: Boolean, swap: Boolean = false) {
         if (on) UserAddons.missing(app.db, a).let { if (it.isNotEmpty()) { onMessage("${a.name} needs ${it.joinToString(" and ")}. Install and switch on ${if (it.size == 1) "that add-on" else "those add-ons"} first."); return } }
+        // The free pick moves when it actually turns on (in setOn), so backing out of set-up changes nothing.
+        if (on && !a.on && !swap) dev.autom8.billing.Plan.blocked(app, app.db, a)?.let { limited = a to it; return }
         if (on && Setup.offer(app, a)) return
-        app.refreshRegistry(); UserAddons.setOn(app, a, on) { grantsFor(app, it) }; tick++; addonChanges.intValue++
+        app.refreshRegistry()
+        runCatching { UserAddons.setOn(app, a, on) { grantsFor(app, it) } }.onFailure { onMessage(it.message ?: "That didn't work") }
+        tick++; addonChanges.intValue++
     }
+    limited?.let { (a, why) ->
+        val swap = dev.autom8.billing.Plan.daysLeft(app.db) == 0
+        PlanDialog(app, why, onDismiss = { limited = null }, other = if (swap) "Use ${a.name} instead" else null,
+            onOther = { limited = null; switch(a, true, swap = true) },
+            onUnlocked = { limited = null; switch(a, true) }, onMessage = onMessage)
+    }
+    if (addons.isNotEmpty()) PlanCard(app, onMessage, Modifier.padding(top = 8.dp))
     SectionHeader("Installed")
     var removing by remember { mutableStateOf<Any?>(null) }
     // Add-ons that build on another installed one are listed under it, folded away until its count is tapped.
@@ -125,9 +137,12 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
 @Composable private fun AddonRow(app: Autom8App, a: UserAddon, onOpen: () -> Unit, onSwitch: (Boolean) -> Unit, onRemove: () -> Unit,
                                  folded: Pair<Int, Boolean>? = null, onFold: () -> Unit = {}) {
     val tags = remember(a) { runCatching { dev.autom8.data.AddonCategories.of(app.db, a) }.getOrDefault(emptyList()) }
-    ListRow(a.name, (if (UserAddons.library(app.db, a) == null) "Its code was deleted" else if (a.on) a.description.ifBlank { "On" } else "Off" + if (a.description.isBlank()) "" else " · ${a.description}").let { d -> if (d.length > 90) d.take(88).trimEnd() + "…" else d },
+    val waiting by produceState(false, a.id, a.on) { value = a.on && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.runtime.BatterySaver.waitingNow(app, a.id, true) }.getOrDefault(false) } }
+    // Two add-ons with the same name: tell them apart by who made them (or their id).
+    val shownName = remember(a) { if (UserAddons.all(app.db).count { it.name.trim().equals(a.name.trim(), true) } > 1) "${a.name} (${a.author.ifBlank { a.id }})" else a.name }
+    ListRow(shownName, (if (UserAddons.library(app.db, a) == null) "Its code was deleted" else if (a.on && waiting) "Waiting for the charger: on, paused by the battery saver" else if (a.on) a.description.ifBlank { "On" } else "Off" + if (a.description.isBlank()) "" else " · ${a.description}").let { d -> if (d.length > 90) d.take(88).trimEnd() + "…" else d },
         if (hasIcon(a.icon)) icon(a.icon) else categoryIcon(tags.firstOrNull()), if (a.on) Accent.Lua else MaterialTheme.colorScheme.onSurfaceVariant, onClick = onOpen, onLongClick = onRemove,
-        below = if (tags.isEmpty()) null else ({ Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { tags.forEach { c -> Tag(dev.autom8.data.AddonCategories.label(c)) } } }), trailing = {
+        below = if (tags.isEmpty()) null else ({ FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { tags.forEach { c -> Tag(dev.autom8.data.AddonCategories.label(c)) } } }), trailing = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 folded?.let { (count, shown) ->
                     TextButton(onFold, contentPadding = PaddingValues(horizontal = 8.dp), modifier = Modifier.semantics { contentDescription = if (shown) "Hide the $count add-ons that build on ${a.name}" else "Show the $count add-ons that build on ${a.name}" }) {
@@ -205,19 +220,7 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
 
             // What the person using it can change.
             if (a.settings.isNotEmpty()) SectionHeader("Settings")
-            val values = remember(a) { UserAddons.values(app.db, a) }
-            // Grouped under their headings, each group on its own card.
-            a.settings.groupBy { it.group }.forEach { (group, list) ->
-                if (group.isNotBlank()) Text(group, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp, start = 4.dp))
-                Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(top = if (group.isBlank()) 6.dp else 0.dp)) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        list.forEachIndexed { i, s -> key(a.id, s.key) {
-                            if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            AddonSettingRow(app, a, s, values[s.key]) { applied() }
-                        } }
-                    }
-                }
-            }
+            AddonSettingsGroups(app, a) { applied() }
 
             // What it does without being asked.
             if (scripts.isNotEmpty()) {
@@ -260,26 +263,50 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
 @Composable internal fun OpenedFileDialog(app: Autom8App, uri: android.net.Uri, onDone: (message: String?, addon: Boolean, opened: String?) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember(uri) { mutableStateOf(false) }
-    val peek by produceState<Result<UserAddons.Peek>?>(null, uri) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.peek(app.db) { app.contentResolver.openInputStream(uri) ?: error("That file couldn't be opened") } } } }
+    val peek by produceState<Result<UserAddons.Peek>?>(null, uri) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.peek(app.db, dev.autom8.system.Library.arrivingItem(uri), { dev.autom8.system.Library.origin(app, it) }) { app.contentResolver.openInputStream(uri) ?: error("That file couldn't be opened") } } } }
     val p = peek ?: return
     val info = p.getOrNull()
     if (info == null) { LaunchedEffect(uri) { onDone(p.exceptionOrNull()?.message ?: "That file isn't an Autom8 automation or add-on", false, null) }; return }
+    // Automations with the same name already here: replace one of them (keeps on/off, access, history and values) or add a copy.
+    val matches = remember(info) { if (info.addon) emptyList() else dev.autom8.data.AutomationRefs.named(app.db, info.title) }
+    var pick by remember(uri, matches) { mutableStateOf(matches.singleOrNull()?.id) }
+    val same = matches.firstOrNull { it.id == pick }
+    val replacing = same != null
     AppDialog(onDismissRequest = { if (!busy) onDone(null, false, null) }, icon = { Icon(if (info.addon) Icons.Outlined.Extension else Icons.Outlined.FileOpen, null) },
-        title = { Text(if (info.addon) "Add the ${info.title} add-on?" else "Import ${info.title}?") },
+        title = { Text(when { !info.addon && same != null && replacing -> "Replace ${same.name}?"; !info.addon -> "Import ${info.title}?"; info.replaces?.same == true -> "Update ${info.title}?"; info.replaces != null -> "Replace ${info.replaces.name}?"; else -> "Add the ${info.title} add-on?" }) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (info.detail.isNotBlank()) Text(info.detail)
+            if (matches.isNotEmpty()) Column {
+                Text(if (matches.size == 1) "You already have “${matches[0].name}”." else "You already have ${matches.size} called “${matches[0].name}”. Pick the one to replace:",
+                    style = MaterialTheme.typography.titleSmall)
+                val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                fun day(t: Long) = java.text.SimpleDateFormat(if (java.util.Calendar.getInstance().apply { timeInMillis = t }.get(java.util.Calendar.YEAR) == thisYear) "d MMM" else "d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(t))
+                val options = matches.map { m -> m.id as String? to (if (matches.size == 1) "Replace it: it stays ${if (m.enabled) "on" else "off"} and keeps its access, history and saved values"
+                    else "Replace the one that's ${if (m.enabled) "on" else "off"}" + (if (m.group.isNotBlank()) ", in ${m.group}" else "") + ", changed ${day(m.updated)}") } +
+                    (null to "Add it as a copy, called “${dev.autom8.data.AutomationRefs.free(app.db, info.title)}”")
+                options.forEach { (v, label) ->
+                    Row(Modifier.fillMaxWidth().clickable { pick = v }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(pick == v, { pick = v }); Text(label, style = MaterialTheme.typography.bodyMedium) } }
+                if (matches.size > 1) Text("The one you replace keeps its access, history and saved values.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            info.replaces?.let { r ->
+                if (r.same) Text("From version ${r.from} to ${r.to}.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Callout("This isn't an update from where your ${r.name} came from: it's a different file using the same name, and it would take its place." +
+                    (if (r.users.isNotEmpty()) " ${r.users.joinToString()} ${if (r.users.size == 1) "uses" else "use"} ${r.name}, so ${if (r.users.size == 1) "it" else "they"} would run this file's code with ${if (r.users.size == 1) "its" else "their"} access." else "") +
+                    " Only continue if you trust where this file came from.", icon = Icons.Outlined.Warning, color = MaterialTheme.colorScheme.error)
+            }
             Callout((if (info.addon) "An add-on is code someone else wrote." else "An automation is code someone else may have written.") + " Once you switch it on and allow access it can act on your phone: read notifications, send messages, control the screen. Only add files from people you trust.",
                 icon = Icons.Outlined.Shield, color = MaterialTheme.colorScheme.error)
-            Text("It arrives switched off. You choose whether to turn it on next.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!replacing) Text("It arrives switched off. You choose whether to turn it on next.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } },
         confirmButton = { Button(enabled = !busy, onClick = { busy = true; scope.launch {
             val result = withContext(Dispatchers.IO) { runCatching {
                 if (info.addon) app.contentResolver.openInputStream(uri)!!.use { UserAddons.install(app, it) }.also { Setup.arrived(app, it.addon) }.summary to null
-                else app.contentResolver.openInputStream(uri)!!.use { dev.autom8.data.AutomationPack.read(app.db, it) }.also { r -> Setup.arrived(app, r.added) }.let { r -> r.summary to r.added.singleOrNull()?.takeIf { _ -> r.failed.isEmpty() }?.id }
+                else app.contentResolver.openInputStream(uri)!!.use { dev.autom8.data.AutomationPack.read(app.db, it, if (replacing) same else null) }.also { r -> r.added.forEach { a -> if (a.id == same?.id) dev.autom8.runtime.Scheduler.configure(app, a) } }.also { r -> Setup.arrived(app, r.added) }.let { r -> r.summary to r.added.singleOrNull()?.takeIf { _ -> r.failed.isEmpty() }?.id }
             } }
             if (info.addon && result.isSuccess) addonChanges.intValue++
             onDone(result.getOrNull()?.first ?: result.exceptionOrNull()?.message ?: "That file couldn't be read", info.addon && result.isSuccess, result.getOrNull()?.second)
-        } }) { Text(if (info.addon) "Add" else "Import") } },
+        } }) { Text(when { !info.addon && same != null && replacing -> "Replace"; !info.addon -> "Import"; info.replaces?.same == true -> "Update"; info.replaces != null -> "Replace"; else -> "Add" }) } },
         dismissButton = { OutlinedButton(enabled = !busy, onClick = { onDone(null, false, null) }) { Text("Cancel") } })
 }
 
@@ -287,6 +314,57 @@ private val Swatches = listOf("#ff2d2d", "#ff8a3d", "#f2bf6c", "#22e05a", "#5fd4
 private fun colourOf(hex: String?): androidx.compose.ui.graphics.Color = runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(androidx.compose.ui.graphics.Color.Gray)
 
 /** One setting of an add-on, drawn for what it is: a switch, a slider, colour swatches, a choice of chips, a secret or a text box. */
+/**
+ * An add-on's settings, grouped: each group folds into one row saying how many are changed (the first starts open),
+ * "More options" holds the advanced ones, settings that don't apply right now are hidden, and with many there's a search.
+ */
+@Composable private fun AddonSettingsGroups(app: Autom8App, a: UserAddon, applied: () -> Unit) {
+    var version by remember(a.id) { mutableIntStateOf(0) }
+    val values = remember(a, version) { UserAddons.values(app.db, a) }
+    val groups = remember(a) { a.settings.groupBy { it.group } }
+    var open by androidx.compose.runtime.saveable.rememberSaveable(a.id) { mutableStateOf(setOfNotNull(groups.keys.firstOrNull())) }
+    var more by androidx.compose.runtime.saveable.rememberSaveable(a.id) { mutableStateOf(setOf<String>()) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable(a.id) { mutableStateOf("") }
+    var reset by remember(a.id) { mutableIntStateOf(0) }
+    fun changed(s: dev.autom8.data.AddonSetting) = s.type != "secret" && values[s.key] != s.default
+    if (a.settings.size > 12) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 6.dp), singleLine = true, placeholder = { Text("Search these settings") },
+        leadingIcon = { Icon(Icons.Outlined.Search, null) }, trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }) else null)
+    val q = query.trim()
+    groups.forEach { (group, all) ->
+        val list = all.filter { it.shown(values) && (q.isEmpty() || it.label.contains(q, true) || it.help.contains(q, true) || group.contains(q, true)) }
+        if (list.isEmpty()) return@forEach
+        val isOpen = q.isNotEmpty() || group.isBlank() || group in open
+        val edited = all.count { changed(it) }
+        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            Column {
+                if (group.isNotBlank()) Row(Modifier.fillMaxWidth().clickable { open = if (group in open) open - group else open + group }.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(group, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(if (edited == 0) "${all.size} setting${if (all.size == 1) "" else "s"}" else "$edited of ${all.size} changed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (isOpen && edited > 0) TextButton(onClick = { all.forEach { UserAddons.setValue(app.db, a, it.key, it.default) }; reset++; version++; applied() }) { Text("Reset") }
+                    Icon(if (isOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (isOpen) "Fold" else "Show")
+                }
+                if (isOpen) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+                    val basic = list.filter { !it.advanced || q.isNotEmpty() }; val extra = if (q.isNotEmpty()) emptyList() else list.filter { it.advanced }
+                    val showExtra = group in more
+                    (basic + if (showExtra) extra else emptyList()).forEachIndexed { i, s -> key(a.id, s.key, reset) {
+                        if (i > 0 || group.isNotBlank()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        AddonSettingRow(app, a, s, values[s.key]) { version++; applied() }
+                    } }
+                    if (extra.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        TextButton(onClick = { more = if (showExtra) more - group else more + group }) {
+                            Icon(if (showExtra) Icons.Outlined.ExpandLess else Icons.Outlined.Tune, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                            Text(if (showExtra) "Fewer options" else "More options (${extra.size})")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable private fun AddonSettingRow(app: Autom8App, a: UserAddon, s: dev.autom8.data.AddonSetting, value: Any?, applied: () -> Unit) {
     fun set(v: Any?) { UserAddons.setValue(app.db, a, s.key, v); applied() }
     @Composable fun Help() { if (s.help.isNotBlank()) Text(s.help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }

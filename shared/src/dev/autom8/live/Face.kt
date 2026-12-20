@@ -48,9 +48,9 @@ private data class Look(
     val teeth: Float = 0f,       // toothy grin (needs gape)
     val sparkle: Float = 0f,     // big shiny pupils (awe, wonder, smitten)
     val bounce: Float = 0f,      // the whole bubble bobs (giddy, excited)
-    val sway: Float = 0f,        // rocks side to side (dreamy, flirty, drunk-on-love)
+    val sway: Float = 0f,        // rocks side to side
     val jitter: Float = 0f,      // shakes (nervous, chaotic, overwhelmed)
-    val pulse: Float = 0f,       // heartbeat glow (smitten, lustful)
+    val pulse: Float = 0f,       // pulsing glow
     val tint: Long = 0,          // a colour wash over the bubble (0 = none)
 )
 
@@ -92,7 +92,7 @@ private fun look(emotion: String, state: State): Look = when {
         "cool" -> Look(shape = 4, smile = 0.5f, width = 0.38f, skew = 0.4f)
         "hopeful" -> Look(sparkle = 0.8f, eye = 1.15f, lookY = -0.15f, smile = 0.45f, width = 0.35f, brow = 0.8f, browTilt = -0.4f, browY = 0.2f)
         "wink" -> Look(wink = 1f, smile = 0.8f, width = 0.48f, blush = 0.3f)
-        // Romantic & grown-up (suggestive, never explicit)
+        // Affection
         "flirty" -> Look(wink = 1f, open = 0.8f, lids = 0.35f, lookX = -0.08f, smile = 0.65f, width = 0.38f, skew = 0.45f, blush = 0.6f, brow = 0.9f, browOne = 0.7f, sway = 0.5f)
         "sultry" -> Look(open = 0.55f, lids = 0.75f, lookX = -0.12f, lookY = 0.05f, smile = 0.4f, width = 0.32f, skew = 0.35f, blush = 0.55f, brow = 0.8f, browOne = 0.5f, browY = -0.05f, sway = 0.35f, wobble = 0.8f, tint = 0x66B0205A)
         "lustful" -> Look(open = 0.5f, lids = 0.85f, lookY = 0.08f, smile = 0.3f, width = 0.26f, gape = 0.12f, blush = 0.95f, brow = 0.9f, browTilt = -0.15f, browOne = 0.3f, pulse = 1f, sway = 0.3f, wobble = 1.1f, tint = 0x88C2185B)

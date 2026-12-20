@@ -119,7 +119,7 @@ object Backup {
         files["secrets.json"]?.let { s -> val o = JSONObject(String(s)); o.keys().forEach { n -> runCatching { app.secrets.put(n, o.getString(n)) } } }
         val about = files["about.json"]?.let { runCatching { JSONObject(String(it)) }.getOrNull() }
         // The app has the old data open everywhere: start clean.
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ android.os.Process.killProcess(android.os.Process.myPid()) }, 1500)
+        dev.autom8.runtime.Reliability.closeSelf(context)
         return "Restored${about?.optInt("automations")?.let { " $it automations and everything else" } ?: ""}. Autom8 is closing; open it again."
     }
 }

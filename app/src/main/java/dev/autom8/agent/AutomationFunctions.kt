@@ -29,7 +29,7 @@ data class AutomationInfo(
 class AutomationFunctions {
     private fun find(context: android.content.Context, name: String): Automation {
         val all = context.autom8.db.automations()
-        return all.firstOrNull { it.name.equals(name.trim(), true) } ?: all.firstOrNull { it.name.contains(name.trim(), true) || name.contains(it.name, true) }
+        return dev.autom8.data.AutomationRefs.named(context.autom8.db, name).firstOrNull() ?: all.firstOrNull { it.name.contains(name.trim(), true) || name.contains(it.name, true) }
             ?: throw IllegalArgumentException("No automation called “$name”. Automations: ${all.joinToString { it.name }}")
     }
 

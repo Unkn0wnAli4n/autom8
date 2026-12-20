@@ -66,8 +66,10 @@ local capsByPath={}
 for _,c in ipairs(config.capabilities) do capsByPath[c.path]=c end
 -- __sdk("phone.call", {to = …}): call any SDK function by name with named arguments (used by agent tools).
 -- Access rules are the same as calling it directly: the host checks this automation's grants.
-env.__sdk=function(path,args)
+env.__sdk=function(path,args,ctx)
   local c=capsByPath[path];assert(c and path~='events.on','Unknown function: '..tostring(path))
+  -- Chosen by the AI: the host checks it against the task (see safety/Guard.kt).
+  if type(ctx)=='table' and ctx.ai then invoke('__ai',{task=tostring(ctx.task or '')}) end
   local f=env;for part in path:gmatch('[^.]+') do f=f[part] end
   args=args or {}
   if c.positional then local list={};for i,p in ipairs(c.parameters) do list[i]=args[p.name] end;return f(table.unpack(list,1,#c.parameters)) end

@@ -90,7 +90,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     }
     fun current() = original.copy(name = name.ifBlank { "Untitled automation" }, source = source, trigger = trigger, enabled = enabled, grants = grants, timeoutSeconds = timeout, group = group)
     val latest by rememberUpdatedState(current())
-    fun save(): Boolean = try { if (!deleted) { app.db.save(current()); Scheduler.configure(app, current()); Versions.record(app, original.id, current().source) }; status = "Saved"; true } catch (e: Exception) { error = e.message; false }
+    fun save(): Boolean = try { if (!deleted) { val saved = app.db.save(current()); if (saved.name != name) name = saved.name; Scheduler.configure(app, saved); Versions.record(app, original.id, current().source) }; status = "Saved"; true } catch (e: Exception) { error = e.message; false }
     fun setTrigger(next: String) {
         // Keep any events.on wrappers for the old trigger in sync, so the flow still runs.
         val old = registry.symbols().find { it.path.startsWith("events.types.") && it.canonical == trigger }?.path
@@ -166,6 +166,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                             AppMenuItem("Version history", Icons.Outlined.History, onClick = { menu = false; save(); history = true })
                             AppMenuItem("Debug (step through)", Icons.Outlined.BugReport, onClick = { menu = false; if (save()) debug = true })
                             AppMenuItem("Run history", Icons.Outlined.ReceiptLong, onClick = { menu = false; if (save()) onActivity() })
+                            if (remember { app.db.liveKeys(current().id).isNotEmpty() }) AppMenuItem("Saved values", Icons.Outlined.DataObject, onClick = { menu = false; if (save()) { DataFocus.value = current().id; dev.autom8.MainActivity.tab.value = DATA_TAB } })
                             AppMenuItem("Help", Icons.AutoMirrored.Outlined.HelpOutline, onClick = { menu = false; onDocs(if (codeMode) "lua" else "blocks") })
                             HorizontalDivider()
                             AppMenuItem("Delete automation", Icons.Outlined.Delete, onClick = { menu = false; deleting = true })
@@ -187,6 +188,13 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                 val lastBad = remember(original.id) { runCatching { app.db.runs().firstOrNull { it.automationId == original.id && it.state != "running" }?.takeIf { it.state in setOf("failed", "interrupted") && System.currentTimeMillis() - it.started < 7 * 86_400_000L } }.getOrNull() }
                 if (lastBad != null) Callout("Last run (${java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(lastBad.started))}) didn't finish: ${lastBad.error.lineSequence().firstOrNull().orEmpty().take(140).ifBlank { "no reason was recorded" }}", Modifier.padding(top = 6.dp), icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error, action = "See runs", onAction = onActivity)
                 if (codeMode) ChainLinks(app, original.id, trigger)
+                val held by produceState(false, enabled) { value = enabled && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.runtime.BatterySaver.waitingNow(app, original.id, false) }.getOrDefault(false) } }
+                if (held) Callout("Waiting for the charger: the battery saver is holding it back while the battery is low. It is still on and runs when you plug in.", Modifier.padding(top = 6.dp))
+                val namesake = remember(name) { app.db.automations().any { it.id != original.id && it.name.trim().equals(name.trim(), true) } }
+                if (namesake) Callout("Another automation is also called “$name”. Anything that asks for it by name (a script, an add-on button, the assistant) can get the wrong one.", Modifier.padding(top = 6.dp), action = "Rename", onAction = { rename = true })
+                // What it's likely to cost, before it's switched on (and measured once it has run).
+                val cost by produceState<String?>(null, trigger, source.length / 200) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.runtime.Energy.estimate(app, current()) }.getOrNull() } }
+                cost?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp)) }
                 androidx.compose.animation.AnimatedVisibility(enabled && trigger in EngineTriggers && !RuntimeService.running, enter = AppearEnter, exit = AppearExit) { Callout("The background engine is off, so this trigger won't fire.", icon = Icons.Outlined.PauseCircle, color = Accent.Trigger, action = "Turn on") { RuntimeService.start(app) } }
             }
         }
@@ -226,7 +234,11 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
 
     if (rename) {
         var text by remember { mutableStateOf(name) }
-        AppDialog(onDismissRequest = { rename = false }, title = { Text("Name") }, text = { OutlinedTextField(text, { text = it.take(120) }, singleLine = true, label = { Text("Automation name") }) },
+        AppDialog(onDismissRequest = { rename = false }, title = { Text("Name") }, text = {
+            // A name another automation has would make references and "run Name" ambiguous, so it gets a number.
+            val taken = remember(text) { text.isNotBlank() && !text.trim().equals(name.trim(), true) && app.db.automations().any { it.id != original.id && it.name.trim().equals(text.trim(), true) } }
+            OutlinedTextField(text, { text = it.take(120) }, singleLine = true, label = { Text("Automation name") }, isError = taken,
+                supportingText = if (taken) {{ Text("Another automation is called that, so this one will be saved as “${dev.autom8.data.AutomationRefs.free(app.db, text, original.id)}”.") }} else null) },
             confirmButton = { TextButton(onClick = { if (text.isNotBlank()) { name = text; rename = false } }) { Text("Save") } }, dismissButton = { TextButton(onClick = { rename = false }) { Text("Cancel") } })
     }
     if (deleting) ConfirmDialog("Delete $name?", "The automation and its private data will be removed. Shared data and history stay.", "Delete", onDismiss = { deleting = false }) { deleted = true; Scheduler.delete(app, original.id); deleting = false; onBack() }

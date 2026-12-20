@@ -167,6 +167,49 @@ object TriggerOptions {
         }
     }
 
+    /**
+     * When the next time-based trigger is due (epoch millis), so the clock can sleep until then; null when none is set up.
+     * Calendar triggers look a day ahead and otherwise ask to be checked again in 30 minutes (events can be added).
+     */
+    fun nextDue(context: Context): Long? {
+        val db = context.autom8.db
+        val now = System.currentTimeMillis(); val zone = ZoneId.systemDefault()
+        var best: Long? = null
+        fun at(t: Long) { if (best == null || t < best!!) best = t }
+        for (a in TriggerSlots.all(context).filter { it.enabled }) {
+            val o = get(context, a.optionsId)
+            val last = (db.get("trigger_state", "trigger.${a.optionsId}") as? Number)?.toLong() ?: 0L
+            when (a.trigger) {
+                "interval" -> at(if (last == 0L) now else last + intervalMs(o) - 20_000)
+                "time.daily" -> {
+                    val t = text(o, "time").ifEmpty { "08:00" }.split(":").let { (it.getOrNull(0)?.toIntOrNull() ?: 8) to (it.getOrNull(1)?.toIntOrNull() ?: 0) }
+                    val days = days(o)
+                    for (d in 0..7) {
+                        val date = LocalDate.now().plusDays(d.toLong())
+                        if (days.isNotEmpty() && date.dayOfWeek.value !in days) continue
+                        val due = date.atTime(t.first, t.second).atZone(zone).toInstant().toEpochMilli()
+                        if (last < due && (due > now || now - due < 3 * 3_600_000L)) { at(due); break }
+                    }
+                }
+                "sun.rise", "sun.set" -> {
+                    val loc = lastLocation(context) ?: continue
+                    for (d in 0..1) {
+                        val sun = Sun.times(LocalDate.now().plusDays(d.toLong()), loc.first, loc.second) ?: continue
+                        val due = (if (a.trigger == "sun.rise") sun.first else sun.second) + (num(o, "offset", 0.0) * 60_000).toLong()
+                        if (last < due && (due > now || now - due < 3 * 3_600_000L)) { at(due); break }
+                    }
+                }
+                "calendar.before", "calendar.start" -> {
+                    val lead = if (a.trigger == "calendar.before") (num(o, "minutes", 30.0) * 60_000).toLong() else 0L
+                    val soonest = runCatching { dev.autom8.system.CalendarAccess.events(context, now + lead, now + lead + 86_400_000L, text(o, "match").ifEmpty { null }) }.getOrDefault(emptyList())
+                        .mapNotNull { (it["start"] as? Number)?.toLong()?.minus(lead) }.filter { it >= now }.minOrNull()
+                    at(minOf(soonest ?: Long.MAX_VALUE, now + 30 * 60_000L))
+                }
+            }
+        }
+        return best
+    }
+
     fun fire(context: Context, a: Automation, type: String, payload: Map<String, Any?>) = Scheduler.dispatch(context, type, payload + mapOf("automation" to a.id, "slot" to a.optionsId))
 
     data class Fix(val lat: Double, val lon: Double, val accuracy: Float, val time: Long) { val ageMs: Long get() = (System.currentTimeMillis() - time).coerceAtLeast(0) }
@@ -210,6 +253,7 @@ object TriggerOptions {
             if (System.currentTimeMillis() > end - waitMs + 5000) break
         }
         runCatching { cancel.cancel() }
+        Energy.gps(waitMs - (end - System.currentTimeMillis()).coerceAtLeast(0))
         best?.let { l ->
             context.autom8.db.set("engine", "location", mapOf("lat" to l.latitude, "lon" to l.longitude, "accuracy" to l.accuracy.toDouble(), "time" to l.time))
             return Fix(l.latitude, l.longitude, l.accuracy, l.time)
@@ -268,7 +312,10 @@ object Clock {
     fun schedule(context: Context) {
         val am = context.getSystemService(android.app.AlarmManager::class.java)
         val pi = android.app.PendingIntent.getBroadcast(context, 77, android.content.Intent(context, TickReceiver::class.java), android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
-        if (TriggerOptions.using(context, "interval", "time.daily", "sun.rise", "sun.set", "calendar.before", "calendar.start").isEmpty()) { am.cancel(pi); return }
-        am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + 60_000, pi)
+        // One wake-up, for the next trigger that is due (at most once a minute), instead of checking every minute.
+        val due = runCatching { TriggerOptions.nextDue(context) }.getOrElse { System.currentTimeMillis() + 60_000 } ?: run { am.cancel(pi); return }
+        val at = maxOf(due, System.currentTimeMillis() + 60_000)
+        if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi)
+        else am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi)
     }
 }

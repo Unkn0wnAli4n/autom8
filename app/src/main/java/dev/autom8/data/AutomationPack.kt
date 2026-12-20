@@ -56,16 +56,23 @@ object AutomationPack {
 
 
     /** Adds one exported automation. Returns null when the very same automation is already here. */
-    fun add(db: Database, source: String): Automation? {
+    /** Adds the automation in [source]; with [replace] (one of the same name), its code and settings go into that one instead, which keeps its id, on/off, access, history and values. */
+    fun add(db: Database, source: String, replace: Automation? = null): Automation? {
         require(source.length <= MAX_FILE) { "File exceeds ${MAX_FILE / 1000} KB" }
         val o = JSONObject(source); require(o.getInt("schema") == 1) { "Unsupported automation schema" }
         val trigger = o.optString("trigger", "manual"); require(trigger.matches(TRIGGER)) { "Unknown trigger" }
         val name = o.getString("name").take(120); val code = o.getString("source")
         val existing = db.automations()
         if (existing.any { it.name == name && it.source == code && it.trigger == trigger }) return null
-        // A module is loaded by its name, so it keeps it; anything else gets a number when the name is taken.
-        var unique = name; var n = 2
-        if (trigger != "module") while (existing.any { it.name.equals(unique, true) }) unique = "$name ${n++}"
+        if (replace != null && replace.name.equals(name, true) && (trigger == "module") == (replace.trigger == "module")) {
+            val a = replace.copy(source = code, trigger = trigger, timeoutSeconds = o.optInt("timeoutSeconds", replace.timeoutSeconds).coerceIn(1, 86_400), updated = System.currentTimeMillis())
+            db.save(a)
+            o.optJSONObject("triggerOptions")?.let { db.set("settings", "trigger.${a.id}", Json.decode(it.toString()) as Map<*, *>) }
+            o.optString("editorMode").takeIf { it == "lua" || it == "blocks" }?.let { db.set("settings", "editorMode.${a.id}", it) }
+            return a
+        }
+        // A taken name gets a number ("Name 2"), modules too: require("Name") keeps loading the one already here.
+        val unique = AutomationRefs.free(db, name)
         val a = Automation(name = unique, source = code, trigger = trigger, timeoutSeconds = o.optInt("timeoutSeconds", 120).coerceIn(1, 86_400), group = o.optString("group", "").take(60))
         db.save(a) // switched off, no grants
         fun options(v: JSONObject?) = v?.let { Json.decode(it.toString()) as? Map<*, *> }
@@ -84,7 +91,7 @@ object AutomationPack {
     private val TRIGGER = Regex("[a-z][A-Za-z.]{0,40}")
 
     /** Reads a .autom8.json file or a zip of them; which one is told from the first bytes. */
-    fun read(db: Database, input: InputStream): Result {
+    fun read(db: Database, input: InputStream, replace: Automation? = null): Result {
         val buffered = input.buffered(); buffered.mark(4)
         val head = ByteArray(2); val got = buffered.read(head); buffered.reset()
         val added = mutableListOf<Automation>(); var skipped = 0; val failed = mutableListOf<String>()
@@ -106,7 +113,7 @@ object AutomationPack {
             }
         } else {
             val bytes = buffered.readBounded(MAX_FILE); require(bytes.size <= MAX_FILE) { "File exceeds ${MAX_FILE / 1000} KB" }
-            add(db, String(bytes))?.let { added += it } ?: skipped++
+            add(db, String(bytes), replace)?.let { added += it } ?: skipped++
         }
         return Result(added, skipped, failed)
     }

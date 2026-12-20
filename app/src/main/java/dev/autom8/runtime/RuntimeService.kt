@@ -36,6 +36,7 @@ class RuntimeService: Service() {
                 if(n%2==0 && screenOn()) runCatching {dev.autom8.system.ValuesWidget.refresh(c)}      // nobody sees the widget with the screen off
                 if(n%4==0) runCatching {dev.autom8.health.Health.tick(c)}
                 if(n%40==0) {runCatching {dev.autom8.safety.Backup.tick(c)}}
+                if(n%60==0) runCatching {Energy.check(c)}   // about once an hour: warn about anything using a lot of battery
             }.start()
             lastTick=System.currentTimeMillis()
             // With the screen off nothing here is urgent to the half minute (timed triggers have their own alarm), so it looks half as often.

@@ -79,6 +79,7 @@ object AddonNav {
         when {
             a["open"] != null -> on.stack += Request(addon, a["open"].toString(), args)
             a["back"] == true -> on.back()
+            a["launch"] != null -> withContext(Dispatchers.Main) { if (!dev.autom8.system.Home.launch(context, a["launch"].toString())) on.message.value = "That app isn't installed" }
             a["call"] != null -> {
                 val target = UserAddons.get(context.autom8.db, addon) ?: return
                 on.busy.value = true
@@ -225,6 +226,9 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
                 }
             }
         }
+        "apps" -> AppsElement(e, act)
+        "clock" -> ClockElement(e)
+        "place" -> PlaceElement(e)
         "divider" -> HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         "space" -> Spacer(Modifier.height(8.dp))
         "html" -> androidx.compose.runtime.key(e.text("html", 200_000).hashCode() * 31 + e.text("script", 200_000).hashCode()) { HtmlView(e) }
@@ -292,7 +296,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
         var tick by remember { mutableIntStateOf(0) }
         val loaded by produceState<Result<UserAddons.Page>?>(null, AddonNav.changes.intValue, tick) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.page(app, request.addon, request.page, request.args) } } }
         val page = loaded?.getOrNull()
-        LaunchedEffect(page?.refreshSeconds) { val every = page?.refreshSeconds ?: 0; if (every > 0) while (true) { delay(every * 1000L); tick++ } }
+        (page?.refreshSeconds ?: 0).takeIf { it > 0 }?.let { every -> Polling(every * 1000L) { tick++ } }
         val act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit = { e, action, extra -> scope.launch { AddonNav.act(app, e.addon, action, extra) } }
         Scaffold(
             topBar = { Column {

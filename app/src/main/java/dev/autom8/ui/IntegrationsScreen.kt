@@ -44,14 +44,35 @@ internal val ConnectionPages = listOf(
 )
 /** What automations themselves can use: part of the app, not extras. */
 internal val ToolPages = listOf(
+    SettingsPage("home", "Home screen", "Your own home screen, made with a launcher add-on", Icons.Outlined.Home, Accent.Device),
     SettingsPage("watch", "Watch", "Autom8 on your Wear OS watch", Icons.Outlined.Watch, Accent.Device),
     SettingsPage("agent", "Screen agent", "Recordings, learned skills, notes and background runs", Icons.Outlined.SmartToy, Accent.Ai),
     SettingsPage("places", "Places", "Named places for location triggers and conditions", Icons.Outlined.Place, Accent.Trigger),
+    SettingsPage("history", "Runs and logs", "How long Activity keeps them, and clearing them", Icons.Outlined.History, Accent.Trigger),
     SettingsPage("developer", "Developer tools", "Secrets, HTTP endpoints, Lua modules, aliases", Icons.Outlined.Code, Accent.Lua),
 )
 internal val SafetyPage = SettingsPage("safety", "Backup & privacy", "Encrypted backups, links from other apps, where your data goes", Icons.Outlined.Shield, Accent.Device)
 internal val FeaturePages = ToolPages + SafetyPage
-internal val OtherPages = listOf(SettingsPage("permissions", "Permissions", "What Autom8 is allowed to use", Icons.Outlined.Shield, Accent.Device))
+internal val BatteryPageInfo = SettingsPage("battery", "Battery", "What uses the most, and warnings", Icons.Outlined.BatteryChargingFull, Accent.Device)
+internal val MorePage = SettingsPage("more", "More features", "Watch, email, AI, speech and other extras", Icons.Outlined.Extension, Accent.Logic)
+internal val OtherPages = listOf(SettingsPage("permissions", "Permissions", "What Autom8 is allowed to use", Icons.Outlined.Shield, Accent.Device), BatteryPageInfo, MorePage)
+/** Extras: shown on the main Settings page once they're set up or used, otherwise under More features. */
+internal val ExtraIds = listOf("home", "watch", "email", "ai", "messaging", "speech", "places", "agent", "developer")
+internal val ExtraPages get() = ExtraIds.map { settingsPage(it) }
+/** Which extras are set up or used by an automation; reads storage, call off the main thread. */
+internal fun extrasInUse(app: Autom8App): Set<String> = buildSet {
+    runCatching { if (dev.autom8.system.Home.on(app)) add("home") }
+    runCatching { if (dev.autom8.messaging.Mail.account(app) != null) add("email") }
+    runCatching { if (app.integrations.profiles().any { it.enabled }) add("ai") }
+    runCatching { if (androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName) && app.integrations.captureApps().isNotEmpty()) add("messaging") }
+    runCatching { if (dev.autom8.runtime.Places.all(app).isNotEmpty()) add("places") }
+    runCatching { if (dev.autom8.speech.VoiceClone.voices(app).isNotEmpty()) add("speech") }
+    runCatching { if (app.db.get("engine", "watch.status") != null || dev.autom8.watch.WatchInstall.pairedBefore(app)) add("watch") }
+    // Used by an automation that's switched on.
+    val uses = mapOf("watch" to Regex("""\bwatch\."""), "email" to Regex("""\b(mail|email)\."""), "ai" to Regex("""\bai\."""), "speech" to Regex("""\b(speech|tts)\.|\bsay\("""),
+        "messaging" to Regex("""\b(messages|whatsapp|telegram|discord|sms)\."""), "places" to Regex("""\b(location|places)\."""), "agent" to Regex("""\bagent\."""))
+    runCatching { app.db.automations().filter { it.enabled }.forEach { a -> uses.forEach { (id, r) -> if (id !in this && (r.containsMatchIn(a.source) || r.containsMatchIn(a.trigger))) add(id) } } }
+}
 internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherPages).first { it.id == id }
 
 @Composable internal fun ConnectionPage(id: String, modifier: Modifier, app: Autom8App, onOpen: (Automation) -> Unit, onMessage: (String) -> Unit, onDocs: (String?) -> Unit, go: (String) -> Unit = {}) {
@@ -64,7 +85,25 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
         id == "developer" -> DeveloperTools(modifier, app, onMessage)
         id == "watch" -> WatchSettings(modifier, app, onMessage)
         id == "places" -> Page(modifier) { PlacesSettings(app) }
+        id == "history" -> Page(modifier) { HistorySettings(app, onMessage) }
         id == "safety" -> SafetySettings(modifier, app, onMessage)
+        id == "battery" -> BatteryPage(modifier, app, onOpen)
+        id == "home" -> HomeSettings(modifier, app, onMessage)
+        id == "more" -> MoreFeatures(modifier, app, go)
+    }
+}
+
+/** Settings → More features: the extras that aren't set up yet. */
+@Composable private fun MoreFeatures(modifier: Modifier, app: Autom8App, go: (String) -> Unit) {
+    val inUse by produceState<Set<String>?>(null) { value = withContext(Dispatchers.IO) { extrasInUse(app) } }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 32.dp)) {
+        val used = inUse ?: return@Column
+        val rest = ExtraPages.filter { it.id !in used }
+        Text("Optional. Each one appears on the main Settings page once you set it up or an automation uses it.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
+        if (rest.isNotEmpty()) { SectionHeader("Not set up"); RowGroup { rest.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { go("more/${c.id}") }) } } }
+        val on = ExtraPages.filter { it.id in used }
+        if (on.isNotEmpty()) { SectionHeader("In use"); RowGroup { on.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { go("more/${c.id}") }) } } }
     }
 }
 
@@ -91,16 +130,17 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
             } catch (e: Exception) { onMessage(e.message.orEmpty()) }
         }
     }
-    LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
+    Polling(1500) { tick++ }
     val chats = remember(tick) { app.integrations.chats() }
     val access = remember(tick) { androidx.core.app.NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName) }
     val captured = remember(tick) { app.integrations.captureApps() }
+    val gate = rememberDisclosure(app)
     Page(modifier) {
         Text("Read and reply to messages from WhatsApp, Discord, Telegram, Messages and more, through their notifications.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Setup checklist: each step only shows as done when it really is.
         RowGroup {
             ListRow("1 · Allow notification access", if (access) "Allowed" else "Required to see incoming messages", if (access) Icons.Outlined.CheckCircle else Icons.Outlined.NotificationsActive, if (access) runColor("succeeded") else Accent.Trigger,
-                onClick = { app.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) })
+                onClick = { gate("listener") { app.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } })
             RowDivider()
             ListRow("2 · Choose apps to capture", if (captured.isEmpty()) "None selected" else "${captured.size} app${if (captured.size == 1) "" else "s"} selected", Icons.Outlined.Apps, if (captured.isEmpty()) Accent.Trigger else runColor("succeeded"), onClick = { apps = true })
             RowDivider()
@@ -116,12 +156,13 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
             }
         }
         PeopleSection(app, onMessage)
-        SectionHeader("Carrier SMS")
+        if (dev.autom8.Edition.sms) { SectionHeader("Carrier SMS")
         RowGroup {
             ListRow("Enable SMS", "Read SMS history and send texts. May incur carrier charges.", Icons.Outlined.Sms, Accent.Messages, trailing = {
                 Switch("sms" in captured, { app.integrations.setCapture("sms", it); tick++; if (it) permission.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)) })
             })
             if ("sms" in captured) { RowDivider(); ListRow("Add SMS contact", "Pick a contact to approve for SMS", Icons.Outlined.PersonAdd, Accent.Messages, onClick = { try { phone.launch(Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) } catch (e: Exception) { onMessage("No phone contact picker is installed") } }) }
+        }
         }
         app.db.get("integration_errors", "messages")?.let { Callout(it.toString(), icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error) }
         TextButton(onClick = { onDocs("messaging") }) { Text("How messaging works and its limits") }
@@ -304,7 +345,7 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
     var tick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }
+    Polling(1500) { tick++ }
     // Checked off the main thread: this reads files, and several cards refresh at once while something downloads.
     var ready by remember { mutableStateOf(false) }
     var onDisk by remember { mutableLongStateOf(0L) }
@@ -385,7 +426,7 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
     var tick by remember { mutableIntStateOf(0) }
     var browse by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (true) { delay(3000); tick++ } }
+    Polling(3000) { tick++ }
     val models = remember(tick) { dev.autom8.ai.LocalModels.all(app) }
     val busy = remember(tick) { models.filter { m -> runCatching { androidx.work.WorkManager.getInstance(app).getWorkInfosForUniqueWork("models.${m.bundle}").get().any { !it.state.isFinished } }.getOrDefault(false) }.map { it.bundle }.toSet() }
     val (mine, rest) = models.partition { ModelFiles.ready(app, it.bundle) || it.bundle in busy || it.custom || ModelFiles.diskBytes(app, it.bundle) > 0 }
@@ -722,7 +763,7 @@ internal fun lineDiff(old: String, new: String): List<Pair<Char, String>> {
     var tick by remember { mutableIntStateOf(0) }
     var cloning by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
+    Polling(2000) { tick++ }
     val voices = remember(tick) { dev.autom8.speech.VoiceClone.voices(app) }
     Page(modifier) {
         Text("Speak text or save it as audio from any automation, even with the app closed.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -833,12 +874,12 @@ internal fun lineDiff(old: String, new: String): List<Pair<Char, String>> {
             }
         }
         SectionHeader("Learned paths")
-        Text("After a successful run the agent remembers the path that worked for that app and task, and follows it next time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("After a successful run the agent remembers the path that worked for that app and task. Once a task has gone the same way twice, it's replayed from those steps without the AI or screenshots, and the AI only steps in when something unexpected is in the way.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (skills.isNotEmpty()) RowGroup {
             skills.forEachIndexed { i, (key, v) ->
                 if (i > 0) RowDivider()
                 val m = v as? Map<*, *>
-                ListRow(m?.get("task")?.toString()?.take(60) ?: key, "${m?.get("app")} · ${(m?.get("steps") as? List<*>)?.size ?: 0} steps · used ${(m?.get("uses") as? Number)?.toInt() ?: 1}×", Icons.Outlined.Route, Accent.Ai,
+                ListRow(m?.get("task")?.toString()?.take(60) ?: key, (if (m?.get("settled") == true) "Replays by itself · " else "Learning · ") + "${m?.get("app")} · ${(m?.get("steps") as? List<*>)?.size ?: 0} steps · used ${(m?.get("uses") as? Number)?.toInt() ?: 1}×", Icons.Outlined.Route, Accent.Ai,
                     trailing = { IconButton(onClick = { app.db.removeValue("agentdata.skills", key); tick++ }) { Icon(Icons.Outlined.Delete, "Forget") } })
             }
         }

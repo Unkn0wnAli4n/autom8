@@ -64,22 +64,22 @@ import kotlinx.coroutines.launch
     LazyVerticalGrid(if (view == "tiles") GridCells.Adaptive(158.dp) else GridCells.Fixed(1), modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 104.dp),
         verticalArrangement = Arrangement.spacedBy(if (view == "compact") 6.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // Only what needs saying right now: the engine when it's off (its switch lives in Settings), what's running, what just ran.
-        if (!RuntimeService.running) wide("engine") { EngineBanner(app, flows, onMessage, onSettings) }
-        if (query.isEmpty()) wide("now") { NowStrip(app, flows, runs, onOpen, onMessage) }
-        if (query.isEmpty()) wide("btw") { BtwCard(app, flows, runs.firstOrNull()?.id, onOpen, onSettings) }
-        // What add-ons put at the top of this screen (Places.HOME).
-        if (query.isEmpty() && fromAddons.isNotEmpty()) wide("addons") { AddonElements(app, fromAddons) }
-        wide("ai-problem") { AiProblemBanner(app) }
-        wide("checkup") { CheckupBanner(app, flows, runs, onOpen, onSettings) }
-        if (flows.isNotEmpty()) wide("search") {
-            Column {
+        // Banners and search in one column: one with nothing to say takes no room, so search sits right under the title.
+        wide("top") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!RuntimeService.running) EngineBanner(app, flows, onMessage, onSettings)
+            if (query.isEmpty()) NowStrip(app, flows, runs, onOpen, onMessage)
+            if (query.isEmpty()) BtwCard(app, flows, runs.firstOrNull()?.id, onOpen, onSettings)
+            if (query.isEmpty() && fromAddons.isNotEmpty()) AddonElements(app, fromAddons)
+            AiProblemBanner(app)
+            CheckupBanner(app, flows, runs, onOpen, onSettings)
+            if (flows.isNotEmpty()) Column {
                 OutlinedTextField(query, { query = it }, placeholder = { Text("Search automations") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } },
                     singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     val enabled = flows.count { it.enabled }
                     Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("All · ${flows.size}", "On · $enabled", "Paused · ${flows.size - enabled}").forEachIndexed { i, label -> FilterChip(filter == i, { filter = i }, label = { Text(label) }) }
+                        DropFilter(listOf("0" to "All · ${flows.size}", "1" to "On · $enabled", "2" to "Off · ${flows.size - enabled}"), filter.toString(), { filter = it.toInt() }, title = "Show")
                     }
                     ViewSwitcher(view, grouping, sorting,
                         onView = { view = it; app.db.set("settings", "automations.view", it) },
@@ -89,9 +89,10 @@ import kotlinx.coroutines.launch
                         onExport = { export(shown, if (shown.size == flows.size) "automations" else query.ifBlank { "automations" }) })
                 }
             }
-        }
+        } }
         if (flows.isEmpty()) wide("empty") {
-            EmptyState(Icons.Outlined.AccountTree, "No automations yet", "An automation waits for a trigger, such as plugging in the charger or a message arriving, and then runs its steps.", action = "Create your first automation", onAction = onCreate)
+            EmptyState(Icons.Outlined.AccountTree, "No automations yet", "An automation waits for a trigger, such as plugging in the charger or a message arriving, and then runs its steps.", action = "Create your first automation", onAction = onCreate,
+                second = "Add a few examples", onSecond = { val n = Templates.addStarters(app); onChanged(); onMessage("Added $n examples. Switch one on to use it.") })
         } else if (shown.isEmpty()) wide("nomatch") {
             EmptyState(Icons.Outlined.SearchOff, "Nothing matches", "Try another name or filter.")
         }
@@ -167,6 +168,8 @@ import kotlinx.coroutines.launch
     tested?.let { since -> RunSheet(app, a.id, since, "test", "sample event", onDismiss = { tested = null; onChanged() }, onHistory = { tested = null; onChanged() }) }
     if (trying) TrySheet(app, a.name, onDismiss = { trying = false }) { listOf(dev.autom8.runtime.TryMode.run(app, a, a.trigger, samplePayload(app, a.id, a.trigger))) }
     val isModule = dev.autom8.runtime.Modules.isModule(a)
+    // Held back by the battery saver: still on, waiting for the charger.
+    val waiting by produceState(false, a.id, a.enabled, last?.started) { value = a.enabled && !isModule && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.runtime.BatterySaver.waitingNow(app, a.id, false) }.getOrDefault(false) } }
     val tint = if (a.enabled) look.color ?: Accent.Trigger else MaterialTheme.colorScheme.onSurfaceVariant
     val icon = look.icon?.let { AutomationLooks.Icons[it] } ?: info.icon
     val toggle = { v: Boolean -> val next = a.copy(enabled = v && !Setup.offer(app, a)); app.db.save(next); Scheduler.configure(app, next); if (!v) Scheduler.cancel(app, a.id); onChanged()
@@ -186,7 +189,7 @@ import kotlinx.coroutines.launch
                     Text(if (isModule) "Module" else if (a.trigger == "manual") "Run by hand" else info.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (last != null) Box(Modifier.size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(runColor(last.state)))
-                        Text(if (last != null) " " + relativeTime(last.started) else "Not run yet", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f))
+                        Text(if (waiting) " Waiting for the charger" else if (last != null) " " + relativeTime(last.started) else "Not run yet", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.weight(1f))
                         if (!isModule) FilledTonalIconButton(onClick = { Scheduler.enqueue(app, a); onMessage("Running ${a.name}") }, modifier = Modifier.size(34.dp)) { Icon(Icons.Outlined.PlayArrow, "Run ${a.name}", Modifier.size(18.dp)) }
                         Box { ActionMenu(menu, { menu = false }, actions, title = a.name) }
                     }
@@ -201,7 +204,8 @@ import kotlinx.coroutines.launch
             Row(Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(icon, tint, 30)
                 Text(a.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                if (last != null) Box(Modifier.padding(end = 6.dp).size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(runColor(last.state)))
+                if (waiting) Icon(Icons.Outlined.HourglassTop, "Waiting for the charger", Modifier.padding(end = 6.dp).size(16.dp), tint = Accent.Trigger)
+                else if (last != null) Box(Modifier.padding(end = 6.dp).size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(runColor(last.state)))
                 if (!isModule) Switch(a.enabled, toggle, Modifier.graphicsLayer { scaleX = .8f; scaleY = .8f })
                 Box { IconButton(onClick = { menu = true }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.MoreVert, "Options for ${a.name}", Modifier.size(20.dp)) }; ActionMenu(menu, { menu = false }, actions, title = a.name) }
             }
@@ -224,7 +228,8 @@ import kotlinx.coroutines.launch
                 })
             }
             Row(Modifier.fillMaxWidth().padding(start = 52.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (last != null) StatusPill("${runLabel(last.state)} · ${relativeTime(last.started)}", runColor(last.state))
+                if (waiting) StatusPill("Waiting for the charger", Accent.Trigger)
+                else if (last != null) StatusPill("${runLabel(last.state)} · ${relativeTime(last.started)}", runColor(last.state))
                 else Text("Not run yet", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.weight(1f))
                 if (!dev.autom8.runtime.Modules.isModule(a)) TextButton(onClick = { Scheduler.enqueue(app, a); onMessage("Running ${a.name}") }) { Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Run") }
@@ -261,9 +266,9 @@ import kotlinx.coroutines.launch
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         running.forEach { (a, _) -> AssistChip(onClick = { onOpen(a) }, label = { Text("${a.name} · running") }, leadingIcon = { CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) }) }
         usual.forEach { a -> AssistChip(onClick = { Scheduler.enqueue(app, a); onMessage("Running ${a.name}") }, label = { Text("Run ${a.name}") }, leadingIcon = { Icon(Icons.Outlined.PlayArrow, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }) }
-        recent.forEach { (a, r) -> val failed = r.state != "succeeded"
-            AssistChip(onClick = { onOpen(a) }, label = { Text("${a.name} · ${if (failed) "failed " else ""}${ago(r.started)}") },
-                leadingIcon = { Icon(if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle, null, Modifier.size(16.dp), tint = runColor(if (failed) "failed" else "succeeded")) }) }
+        recent.forEach { (a, r) -> val skipped = r.state == "skipped"; val failed = !skipped && r.state != "succeeded"
+            AssistChip(onClick = { onOpen(a) }, label = { Text("${a.name} · ${if (failed) "failed " else if (skipped) "waited " else ""}${ago(r.started)}") },
+                leadingIcon = { Icon(if (skipped) Icons.Outlined.HourglassTop else if (failed) Icons.Outlined.ErrorOutline else Icons.Outlined.CheckCircle, null, Modifier.size(16.dp), tint = if (skipped) Accent.Trigger else runColor(if (failed) "failed" else "succeeded")) }) }
     }
 }
 

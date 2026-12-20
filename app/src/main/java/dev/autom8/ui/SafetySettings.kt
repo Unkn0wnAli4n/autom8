@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
     var tick by remember { mutableIntStateOf(0) }
     Page(modifier) {
         var links by remember { mutableStateOf(app.db.get("settings", "safety.linksFromApps") == true) }
-        ToggleRow("Let other apps run my automations", "Off: only your home-screen icons and Autom8's own tiles can. On: any app that knows an automation's link can run it.", links, Icons.Outlined.Link, Accent.Trigger) { links = it; app.db.set("settings", "safety.linksFromApps", it) }
+        ToggleRow("Let other apps run my automations", "Off: only your home screen, NFC tags, the phone's own apps and Autom8's tiles can run automations or send voice commands. On: any app or web link can.", links, Icons.Outlined.Link, Accent.Trigger) { links = it; app.db.set("settings", "safety.linksFromApps", it) }
 
         SectionHeader("Google backup")
         Text("When backup is on in your phone's settings, your automations, add-ons, settings, stored values and files are saved to your Google account with the rest of your phone, and come back when you set up a new phone. Saved keys and passwords stay on this phone, so add them again after a restore, or use a backup file below to take them along.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -56,6 +56,9 @@ class LuaEngine(private val context: Context,private val db: Database,private va
         var logs=0
         val addonOwner=dev.autom8.data.UserAddons.owner(db,a.id)
         val useOwner=PermissionUse.ownerOf(a.id,addonOwner)
+        // Set by the screen agent just before a tool it chose: the task it was given. Used once, by the next call.
+        var aiTask: String?=null
+        val who by lazy {addonOwner?.let {dev.autom8.data.UserAddons.get(db,it)?.name} ?: a.name}
         val t=trial
         // A try may call what the automation hasn't been given yet: it is noted, so the result can say so.
         val tryGrants=if(t!=null) a.grants+registry.capabilities().mapNotNull {it.permission} else a.grants
@@ -68,6 +71,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                     @Suppress("UNCHECKED_CAST") val args=l.toObject(2) as? Map<String,Any?> ?: emptyMap()
                     val value=when(name) {
                         "__check" -> null
+                        "__ai" -> {aiTask=args["task"]?.toString().orEmpty();null}
                         "__debug" -> {@Suppress("UNCHECKED_CAST") debugger?.pause((args["line"] as Number).toInt(),(args["locals"] as? Map<String,Any?>).orEmpty()) ?: "continue"}
                         "__result" -> {capture?.invoke(args["value"].toString()) ?: db.log(run,"RESULT",secrets.redact(args["value"].toString()));null}
                         "__addon_emit" -> if(t!=null) {t.effects.record("addons.emit",args["event"].toString());0} else dev.autom8.data.UserAddons.emit(context,args["name"].toString(),args["event"].toString(),args["data"],(event["addonHops"] as? Number)?.toInt() ?: 0)
@@ -80,16 +84,20 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                         else -> {
                             val cap=registry.validate(name,args,tryGrants)
                             if(t!=null) cap.permission?.let {if(it !in a.grants)t.needs+=it}
-                            else {trace.record(name,args,cap);(cap.permission ?: PermissionUse.extra(name))?.let {PermissionUse.count(context,useOwner,it)}}
+                            else {
+                                val chosenBy=aiTask;aiTask=null
+                                dev.autom8.safety.Guard.before(context,useOwner,who,name,args,chosenBy,check) {db.log(run,"WARN",it)}
+                                trace.record(name,args,cap);(cap.permission ?: PermissionUse.extra(name))?.let {PermissionUse.count(context,useOwner,it)}
+                            }
                             if(t!=null && (Effects.hasEffect(name) || name in Effects.LAYERED)) t.call(name,args,cap) {p,x->real(p,x,a)}
                             else when(name) {
                                 "log.info","log.debug","log.error","log.warn" -> {require(++logs<=500) {"Log limit reached"}; if(capture==null) db.log(run,name.substringAfter('.').uppercase(),secrets.redact(if(args["message"] is String) args["message"].toString() else Json.encode(args["message"])));null}
                                 "events.current" -> event
-                                "storage.get" -> db.get(a.id,args["key"].toString())
-                                "storage.set" -> {db.set(a.id,args["key"].toString(),args["value"]);null}
+                                "storage.get" -> db.getLive(a.id,args["key"].toString())
+                                "storage.set" -> {db.setFor(a.id,args["key"].toString(),args["value"],(args["days"] as? Number)?.toDouble());null}
                                 "json.encode" -> Json.encode(args["value"])
                                 "json.decode" -> Json.decode(args["text"].toString())
-                                "secrets.get" -> secrets.get(args["name"].toString())
+                                "secrets.get" -> secrets.forScript(args["name"].toString())
                                 "device.battery" -> {
                                     val b=context.registerReceiver(null,android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                                     val state=when(b?.getIntExtra(BatteryManager.EXTRA_STATUS,-1)) {BatteryManager.BATTERY_STATUS_CHARGING->"Charging";BatteryManager.BATTERY_STATUS_FULL->"Full";BatteryManager.BATTERY_STATUS_DISCHARGING,BatteryManager.BATTERY_STATUS_NOT_CHARGING->"Discharging";else->"Unknown"}
@@ -168,6 +176,14 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                                     } finally {RunContext.depth.set(depth);if(prior==null)RuntimeControl.active.remove(target.id,stop)}
                                 }
                                 "automations.start" -> {val target=db.automation(symbol(args["automation"])) ?: error("That automation no longer exists");dev.autom8.runtime.Scheduler.enqueue(context,target,"manual",mapOf("input" to args["input"],"caller" to a.name));mapOf("started" to true)}
+                                "automations.self" -> registry.symbols().firstOrNull {it.canonical==a.id && it.path.startsWith("automations.")}?.let {mapOf("__symbol" to it.path)} ?: error("This automation has no reference yet; save it first")
+                                "automations.later" -> {
+                                    val target=args["automation"]?.let {db.automation(symbol(it)) ?: error("That automation no longer exists")} ?: a
+                                    val now=System.currentTimeMillis()
+                                    val at=(args["at"] as? Number)?.toLong() ?: (args["minutes"] as? Number)?.let {now+(it.toDouble()*60_000).toLong()} ?: error("Say when: at (ms since 1970) or minutes")
+                                    require(at-now<=8*86_400_000L) {"At most 8 days ahead"}
+                                    dev.autom8.runtime.Scheduler.later(context,target,at,args["input"],args["key"]?.toString() ?: "later");mapOf("at" to maxOf(at,now))
+                                }
                                 "automations.list" -> db.automations().map {mapOf("name" to it.name,"enabled" to it.enabled,"group" to it.group)}
                                 "notifications.cancel" -> {val raw=args["id"];val id=(raw as? Number)?.toInt() ?: (a.id+":"+raw).hashCode();context.getSystemService(NotificationManager::class.java).cancel(id);null}
                                 "audio.play" -> {
@@ -218,7 +234,8 @@ class LuaEngine(private val context: Context,private val db: Database,private va
     }
     /** A read-only call done for real during a try (storage and shared values the try hasn't changed). */
     private fun real(path: String,args: Map<String,Any?>,a: Automation): Any? = when(path) {
-        "storage.get" -> db.get(a.id,args["key"].toString())
+        "storage.get" -> db.getLive(a.id,args["key"].toString())
+        "automations.self" -> registry.symbols().firstOrNull {it.canonical==a.id && it.path.startsWith("automations.")}?.let {mapOf("__symbol" to it.path)}
         else -> AndroidCapabilities(context,db,registry).invoke(path,args,a)
     }
     private fun symbol(value: Any?): String {val p=(value as? Map<*,*>)?.get("__symbol") as? String ?: error("Expected symbolic value");return registry.symbol(p).canonical}
@@ -241,7 +258,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
         profile?.optJSONObject("headers")?.let {o->o.keys().forEach {request.header(it,o.getString(it))}}
         (args["headers"] as? Map<*,*>)?.forEach { (k,v)->request.header(k.toString(),v.toString()) }
         val secret=args["secret"] as? String ?: profile?.optString("secret")?.takeIf {it.isNotBlank()}
-        secret?.let {require("secrets" in grants) {"Permission required: secrets. Authenticated requests require Secrets access."};request.header("Authorization","Bearer "+secrets.get(it))}
+        secret?.let {require("secrets" in grants) {"Permission required: secrets. Authenticated requests require Secrets access."};request.header("Authorization","Bearer "+secrets.forScript(it))}
         val timeout=((args["timeout"] as? Number)?.toLong() ?: 15).coerceIn(1,20)*1000
         val remaining=((deadline-System.nanoTime())/1_000_000).coerceAtLeast(1)
         val client=httpBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).callTimeout(minOf(timeout,remaining),TimeUnit.MILLISECONDS).build()

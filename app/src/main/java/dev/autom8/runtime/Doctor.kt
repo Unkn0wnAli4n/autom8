@@ -48,6 +48,11 @@ object Doctor {
             if (a.trigger != "manual" && mine.isEmpty() && runs.none { it.automationId == a.id } && now - a.updated > 7 * 86_400_000L && out.none { it.automation.id == a.id })
                 out += Finding(a, "Has never run", "It's been switched on for more than a week without its trigger happening. Check the trigger's settings, or test it with a made-up event.", null, serious = false)
         }
+        // Two with the same name: "run Name", require("Name") and the assistant use the older one, which is easy to miss.
+        db.automations().groupBy { it.name.trim().lowercase() }.values.filter { it.size > 1 }.forEach { group ->
+            val ordered = dev.autom8.data.AutomationRefs.ordered(db, group)
+            ordered.drop(1).forEach { a -> out += Finding(a, "Same name as another", "Another automation is also called “${a.name}”. Scripts, add-on buttons and the assistant that ask for it by name get the other one. Rename one of them.", serious = false) }
+        }
         return out.sortedByDescending { it.serious }
     }
 }

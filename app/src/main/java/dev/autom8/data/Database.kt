@@ -60,6 +60,11 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
         db.execSQL("CREATE TABLE event_receipts(id TEXT PRIMARY KEY,time INTEGER NOT NULL)")
         createV2Tables(db)
     }
+    // Added without a version bump, so older builds still open this database.
+    override fun onOpen(db: SQLiteDatabase) {
+        super.onOpen(db)
+        if (!db.isReadOnly) db.execSQL("CREATE TABLE IF NOT EXISTS energy(owner TEXT NOT NULL,at INTEGER NOT NULL,runs INTEGER NOT NULL,cpu_ms INTEGER NOT NULL,awake_ms INTEGER NOT NULL,gps_ms INTEGER NOT NULL,screen_ms INTEGER NOT NULL,bytes INTEGER NOT NULL)")
+    }
     private fun createV2Tables(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS shared_data(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE,type TEXT NOT NULL,value TEXT NOT NULL,description TEXT NOT NULL,updated INTEGER NOT NULL)")
         db.execSQL("CREATE TABLE IF NOT EXISTS deleted_automations(id TEXT PRIMARY KEY)")
@@ -75,10 +80,16 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
         if(old<4) db.execSQL("ALTER TABLE runs ADD COLUMN story TEXT NOT NULL DEFAULT ''")
     }
     /** Renames a group (or ungroups with an empty name) without touching anything else. */
-    fun renameGroup(from: String, to: String) {writableDatabase.execSQL("UPDATE automations SET group_name=? WHERE group_name=?",arrayOf(to.trim().take(60),from))}
+    fun renameGroup(from: String, to: String) {writableDatabase.execSQL("UPDATE automations SET group_name=? WHERE group_name=?",arrayOf(to.trim().take(60),from)); changed()}
     fun isDeleted(id: String) = readableDatabase.rawQuery("SELECT id FROM deleted_automations WHERE id=?",arrayOf(id)).use {it.moveToFirst()}
 
-    fun save(a: Automation) {
+    /** Goes up whenever automations or runs change; screens reload on it instead of polling. */
+    val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    private fun changed() { changes.value = changes.value + 1 }
+    /** Saves [a]. A new automation, or a renamed one, whose name another automation already has is saved as "Name 2"; returns what was saved. */
+    fun save(a0: Automation): Automation {
+        val before=automation(a0.id)
+        val a=if(before==null || !before.name.trim().equals(a0.name.trim(),true)) a0.copy(name=AutomationRefs.free(this,a0.name,a0.id)) else a0
         require(a.name.isNotBlank() && a.name.length<=120 && a.source.length<=200_000) {"Name must be 1–120 characters and script at most 200 KB"}
         require(a.timeoutSeconds in 1..600) {"Execution timeout must be 1–600 seconds"}
         if(automation(a.id)?.let {it.source!=a.source}==true)dev.autom8.system.Overlay.closeOwned(a.id)   // an edited script redraws what it left on screen
@@ -89,10 +100,13 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
             },SQLiteDatabase.CONFLICT_REPLACE)
             db.setTransactionSuccessful()
         } finally {db.endTransaction()}
+        changed()
+        return a
     }
 
-    fun automations(): List<Automation> = readableDatabase.rawQuery("SELECT * FROM automations ORDER BY updated DESC",null).use { c -> buildList { while(c.moveToNext()) add(Automation(c.getString(0),c.getString(1),c.getString(2),c.getInt(3)==1,c.getString(4),(Json.decode(c.getString(5)) as List<*>).filterIsInstance<String>().toSet(),c.getLong(6),c.getInt(7),c.getString(c.getColumnIndexOrThrow("group_name")))) } }
-    fun automation(id: String) = automations().find { it.id==id }
+    private fun automationRow(c: android.database.Cursor) = Automation(c.getString(0),c.getString(1),c.getString(2),c.getInt(3)==1,c.getString(4),(Json.decode(c.getString(5)) as List<*>).filterIsInstance<String>().toSet(),c.getLong(6),c.getInt(7),c.getString(c.getColumnIndexOrThrow("group_name")))
+    fun automations(): List<Automation> = readableDatabase.rawQuery("SELECT * FROM automations ORDER BY updated DESC",null).use { c -> buildList { while(c.moveToNext()) add(automationRow(c)) } }
+    fun automation(id: String): Automation? = readableDatabase.rawQuery("SELECT * FROM automations WHERE id=?",arrayOf(id)).use { c -> if(c.moveToFirst()) automationRow(c) else null }
     fun delete(id: String) {
         val db=writableDatabase;db.beginTransaction()
         try {
@@ -100,10 +114,12 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
             db.delete("automations","id=?",arrayOf(id));db.delete("kv","namespace=?",arrayOf(id))
             db.setTransactionSuccessful()
         } finally {db.endTransaction()}
+        changed()
     }
-    fun start(a: Automation,id: String) { writableDatabase.insertOrThrow("runs",null,ContentValues().apply {put("id",id);put("automation_id",a.id);put("name",a.name);put("state","running");put("started",System.currentTimeMillis())}) }
-    fun finish(id: String,state: String,error: String="",story: String?=null) { runCatching {onFinish?.invoke(id,state,error)}; writableDatabase.update("runs",ContentValues().apply {put("state",state);put("ended",System.currentTimeMillis());put("error",error.take(4000));story?.let {put("story",it.take(8000))}},"id=?", arrayOf(id)) }
+    fun start(a: Automation,id: String) { writableDatabase.insertOrThrow("runs",null,ContentValues().apply {put("id",id);put("automation_id",a.id);put("name",a.name);put("state","running");put("started",System.currentTimeMillis())}); changed() }
+    fun finish(id: String,state: String,error: String="",story: String?=null) { runCatching {onFinish?.invoke(id,state,error)}; prune(); writableDatabase.update("runs",ContentValues().apply {put("state",state);put("ended",System.currentTimeMillis());put("error",error.take(4000));story?.let {put("story",it.take(8000))}},"id=?", arrayOf(id)); changed() }
     fun runs(): List<Run> = readableDatabase.rawQuery("SELECT id,automation_id,name,state,started,ended,error,story FROM runs ORDER BY started DESC LIMIT 150",null).use { c -> buildList {while(c.moveToNext()) add(Run(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4),c.getLong(5),c.getString(6),c.getString(7) ?: "")) } }
+    fun run(id: String): Run? = readableDatabase.rawQuery("SELECT id,automation_id,name,state,started,ended,error,story FROM runs WHERE id=?",arrayOf(id)).use { c -> if(c.moveToFirst()) Run(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getLong(4),c.getLong(5),c.getString(6),c.getString(7) ?: "") else null }
     fun log(id: String,level: String,message: String) { runCatching {onLog?.invoke(id,level,message)}; writableDatabase.insertOrThrow("logs",null,ContentValues().apply { put("run_id",id);put("level",level);put("message",message.take(8000));put("time",System.currentTimeMillis()) }) }
     /** Per-automation run stats since [since]: counts by outcome, average duration and the last run. */
     data class RunStat(val automationId: String, val name: String, val runs: Int, val succeeded: Int, val failed: Int, val cancelled: Int, val skipped: Int, val avgMs: Long, val last: Long)
@@ -130,10 +146,53 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
     fun deleteRun(id: String) {
         val db=writableDatabase;db.beginTransaction()
         try {val removed=db.delete("runs","id=? AND state!='running'",arrayOf(id));if(removed>0)db.delete("logs","run_id=?",arrayOf(id));db.setTransactionSuccessful()} finally {db.endTransaction()}
+        changed()
     }
-    fun clearHistory() {val db=writableDatabase;db.beginTransaction();try {db.execSQL("DELETE FROM logs WHERE run_id IN (SELECT id FROM runs WHERE state!='running')");db.delete("runs","state!='running'",null);db.setTransactionSuccessful()} finally {db.endTransaction()}}
+    /** How long finished runs and their logs are kept, in days; 0 keeps them. Logs go sooner than the runs they belong to. */
+    fun keepRunsDays(): Int = (get("settings","history.runsDays") as? Number)?.toInt() ?: 30
+    fun keepLogsDays(): Int = (get("settings","history.logsDays") as? Number)?.toInt() ?: 7
+    @Volatile private var prunedAt=0L
+    /** Removes what is past its keep time; at most every few hours (called as runs finish and when the app starts). */
+    fun prune(force: Boolean=false) {
+        val now=System.currentTimeMillis(); if(!force && now-prunedAt<6*3_600_000L) return; prunedAt=now
+        runCatching {
+            val db=writableDatabase
+            keepLogsDays().takeIf {it>0}?.let {d->db.execSQL("DELETE FROM logs WHERE run_id IN (SELECT id FROM runs WHERE state!='running' AND started<?)",arrayOf(now-d*86_400_000L))}
+            keepRunsDays().takeIf {it>0}?.let {d->val before=now-d*86_400_000L
+                db.execSQL("DELETE FROM logs WHERE run_id IN (SELECT id FROM runs WHERE state!='running' AND started<?)",arrayOf(before))
+                db.execSQL("DELETE FROM runs WHERE state!='running' AND started<?",arrayOf(before))}
+            db.execSQL("DELETE FROM energy WHERE at<?",arrayOf(now-31*86_400_000L))
+            // Values saved with storage.set(key, value, days) whose time is up.
+            db.rawQuery("SELECT namespace,key,value FROM kv WHERE namespace LIKE 'expiry.%'",null).use {c->buildList {while(c.moveToNext()) add(Triple(c.getString(0),c.getString(1),c.getString(2)))}}
+                .filter {(_,_,v)->(v.toDoubleOrNull() ?: Double.MAX_VALUE)<now}
+                .forEach {(ns,k,_)->db.delete("kv","namespace=? AND key=?",arrayOf(ns.removePrefix("expiry."),k));db.delete("kv","namespace=? AND key=?",arrayOf(ns,k))}
+        }
+        changed()
+    }
+    /** Files the runs of [from] under [to] (an add-on's scripts that are being replaced, under the add-on). */
+    fun moveRuns(from: Collection<String>, to: String) { if (from.isEmpty()) return; val db=writableDatabase
+        from.forEach { db.execSQL("UPDATE runs SET automation_id=? WHERE automation_id=?", arrayOf(to, it)) }; changed() }
+    /** Automation ids that runs point to but that no longer exist (removed, or replaced by an add-on update). */
+    fun missingAutomations(): Set<String> = readableDatabase.rawQuery("SELECT DISTINCT automation_id FROM runs WHERE automation_id NOT IN (SELECT id FROM automations)", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+    fun clearHistory() {val db=writableDatabase;db.beginTransaction();try {db.execSQL("DELETE FROM logs WHERE run_id IN (SELECT id FROM runs WHERE state!='running')");db.delete("runs","state!='running'",null);db.setTransactionSuccessful()} finally {db.endTransaction()}; changed()}
     fun values(namespace: String): Map<String,Any?> = readableDatabase.rawQuery("SELECT key,value FROM kv WHERE namespace=? ORDER BY key",arrayOf(namespace)).use {c->buildMap {while(c.moveToNext())put(c.getString(0),Json.decode(c.getString(1)))}}
-    fun removeValue(namespace: String,key: String) {writableDatabase.delete("kv","namespace=? AND key=?",arrayOf(namespace,key))}
+    fun removeValue(namespace: String,key: String) {writableDatabase.delete("kv","namespace=? AND key=?",arrayOf(namespace,key));writableDatabase.delete("kv","namespace=? AND key=?",arrayOf("expiry.$namespace",key))}
+    /** A value that is forgotten [days] after it was saved (null or 0: kept until deleted). */
+    fun setFor(namespace: String,key: String,value: Any?,days: Double?) {
+        set(namespace,key,value)
+        if(days!=null && days>0) set("expiry.$namespace",key,System.currentTimeMillis()+(days*86_400_000L).toLong())
+        else writableDatabase.delete("kv","namespace=? AND key=?",arrayOf("expiry.$namespace",key))
+    }
+    /** The value unless its time is up (then it's removed). */
+    fun getLive(namespace: String,key: String): Any? {
+        val until=(get("expiry.$namespace",key) as? Number)?.toLong()
+        if(until!=null && until<System.currentTimeMillis()) {removeValue(namespace,key);return null}
+        return get(namespace,key)
+    }
+    fun liveKeys(namespace: String): List<String> {
+        val now=System.currentTimeMillis(); val exp=values("expiry.$namespace")
+        return values(namespace).keys.filter {k->((exp[k] as? Number)?.toLong() ?: Long.MAX_VALUE)>=now}
+    }
     fun sharedData(): List<DataValue> = readableDatabase.rawQuery("SELECT id,name,type,value,description,updated FROM shared_data ORDER BY name COLLATE NOCASE",null).use {c->buildList {while(c.moveToNext())add(DataValue(c.getString(0),c.getString(1),c.getString(2),Json.decode(c.getString(3)),c.getString(4),c.getLong(5)))}}
     fun shared(id: String): DataValue = readableDatabase.rawQuery("SELECT id,name,type,value,description,updated FROM shared_data WHERE id=?",arrayOf(id)).use {c->
         check(c.moveToFirst()) {"Shared value was deleted. Choose another value in Data."}
@@ -166,7 +225,15 @@ class Database(context: Context, name: String = "autom8.db"): SQLiteOpenHelper(c
     fun set(namespace: String,key: String,value: Any?) { val json=Json.encode(value); require(json.length<=128_000) { "Storage value exceeds 128 KB" }; writableDatabase.insertWithOnConflict("kv",null,ContentValues().apply {put("namespace",namespace);put("key",key);put("value",json)},SQLiteDatabase.CONFLICT_REPLACE) }
     fun documents(table: String): Map<String,String> { require(table in setOf("profiles","extensions")); return readableDatabase.rawQuery("SELECT name,document FROM $table",null).use { c -> buildMap {while(c.moveToNext()) put(c.getString(0),c.getString(1))} } }
     fun document(table: String,name: String,source: String) { require(table in setOf("profiles","extensions")); writableDatabase.insertWithOnConflict(table,null,ContentValues().apply {put("name",name);put("document",source)},SQLiteDatabase.CONFLICT_REPLACE) }
-    fun recover() { writableDatabase.execSQL("UPDATE runs SET state='interrupted',error='Process ended before completion. Run was not automatically retried.',ended=? WHERE state='running'", arrayOf(System.currentTimeMillis())) }
+    /** Runs still marked running when the app starts were cut short: say why ([why], from Crashes.onStart) on each, and in its log. */
+    fun recover(why: String = "Autom8 was closed before it finished.") {
+        val note = "$why The run was not repeated by itself."
+        val ids = readableDatabase.rawQuery("SELECT id FROM runs WHERE state='running'", null).use { q -> buildList { while (q.moveToNext()) add(q.getString(0)) } }
+        writableDatabase.execSQL("UPDATE runs SET state='interrupted',error=?,ended=? WHERE state='running'", arrayOf<Any>(note, System.currentTimeMillis()))
+        val detail = dev.autom8.runtime.Crashes.lastDetail
+        ids.forEach { runCatching { log(it, "ERROR", note); if (detail != null) log(it, "INFO", "Details for whoever fixes it:\n$detail") } }
+        changed()
+    }
     fun acceptEvent(id: String): Boolean { writableDatabase.delete("event_receipts","time<?", arrayOf((System.currentTimeMillis()-86_400_000).toString())); return writableDatabase.insertWithOnConflict("event_receipts",null,ContentValues().apply {put("id",id);put("time",System.currentTimeMillis())},SQLiteDatabase.CONFLICT_IGNORE)!=-1L }
     fun export(a: Automation) = AutomationPack.one(this,a).toString(2)
     fun import(source: String): Automation = AutomationPack.add(this,source) ?: error("That automation is already here")

@@ -20,6 +20,28 @@ object AccessibilityKeeper {
     private fun component(context: Context) = "${context.packageName}/${ScreenAdapter::class.java.name}"
     /** Set the first time the service connects: the user wants it on. */
     fun markWanted(context: Context) = runCatching { if (context.autom8.db.get("settings", "a11y.wanted") != true) context.autom8.db.set("settings", "a11y.wanted", true) }
+    /**
+     * Watches Android's list of switched-on accessibility services: when Autom8 drops off it and Autom8 didn't do that
+     * itself, the user switched it off, so it stays off until they switch it on again.
+     */
+    fun watch(context: Context) {
+        val cr = context.contentResolver
+        runCatching { cr.registerContentObserver(Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, object : android.database.ContentObserver(android.os.Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) { if (!busy && !ScreenAdapter.enabledInSettings(context)) unwanted(context) }
+        }) }
+    }
+    fun unwanted(context: Context) = runCatching { context.autom8.db.set("settings", "a11y.wanted", false) }
+    /** Switches screen control off and keeps it off: directly when Autom8 may change secure settings. Returns false when the user has to do it in Android's settings. */
+    fun turnOff(context: Context): Boolean {
+        unwanted(context)
+        if (!canWrite(context)) return false
+        return runCatching {
+            val cr = context.contentResolver
+            val rest = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty().split(':').filter { it.isNotBlank() && !it.startsWith("${context.packageName}/") }
+            Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, rest.joinToString(":"))
+            true
+        }.getOrDefault(false)
+    }
     fun wanted(context: Context) = runCatching { context.autom8.db.get("settings", "a11y.wanted") == true }.getOrDefault(false)
     fun canWrite(context: Context) = context.checkSelfPermission(WRITE) == PackageManager.PERMISSION_GRANTED
 

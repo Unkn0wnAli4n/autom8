@@ -10,7 +10,7 @@ import dev.autom8.autom8
 class DeviceEvents: BroadcastReceiver() {
     override fun onReceive(context: Context,intent: Intent) {
         when(intent.action) {
-            Intent.ACTION_POWER_CONNECTED -> Scheduler.dispatch(context,"power.connected")
+            Intent.ACTION_POWER_CONNECTED -> {Scheduler.dispatch(context,"power.connected");Thread {runCatching {BatterySaver.plugged(context)}}.start()}
             Intent.ACTION_POWER_DISCONNECTED -> Scheduler.dispatch(context,"power.disconnected")
             // After an update (its own included) the app is started again here, and starting it brings the engine back (see Autom8App).
             Intent.ACTION_MY_PACKAGE_REPLACED -> {Scheduler.restore(context);if(RuntimeService.enabled(context))RuntimeService.start(context)}
@@ -40,7 +40,7 @@ class NotificationEvents: NotificationListenerService() {
         if(sbn.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY!=0) return
         val s=autom8.registry.symbols().find {it.path.startsWith("apps.") && it.canonical==sbn.packageName}
         val extras=sbn.notification.extras
-        Scheduler.dispatch(this,"notification.removed",mapOf("app" to s?.let {mapOf("__symbol" to it.path)},"package" to sbn.packageName,"appName" to (s?.description ?: sbn.packageName),
+        Scheduler.dispatch(this,"notification.removed",mapOf("app" to s?.let {mapOf("__symbol" to it.path)},"package" to sbn.packageName,"appName" to (s?.description ?: dev.autom8.system.PhoneFeatures.appLabel(this,sbn.packageName)),
             "title" to extras.getCharSequence("android.title")?.toString().orEmpty().take(200),"key" to sbn.key,"ongoing" to sbn.isOngoing)+dev.autom8.system.NotificationActions.live(sbn,this),"${sbn.key}:removed:${System.currentTimeMillis()/2000}")
     }
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -54,13 +54,13 @@ class NotificationEvents: NotificationListenerService() {
         // The newest line of a conversation, else the expanded text, else the one-line text.
         val lines=runCatching {@Suppress("DEPRECATION") extras.getParcelableArray("android.messages")?.mapNotNull {(it as? android.os.Bundle)?.getCharSequence("text")?.toString()}}.getOrNull().orEmpty()
         val text=(lines.lastOrNull() ?: extras.getCharSequence("android.bigText")?.toString()?.takeIf {it.isNotBlank()} ?: extras.getCharSequence("android.text")?.toString()).orEmpty()
-        val payload=mapOf("app" to s?.let {mapOf("__symbol" to it.path)},"package" to sbn.packageName,"appName" to (s?.description ?: sbn.packageName),"title" to extras.getCharSequence("android.title")?.toString().orEmpty().take(200),"text" to text.take(1000),
+        val payload=mapOf("app" to s?.let {mapOf("__symbol" to it.path)},"package" to sbn.packageName,"appName" to (s?.description ?: dev.autom8.system.PhoneFeatures.appLabel(this,sbn.packageName)),"title" to extras.getCharSequence("android.title")?.toString().orEmpty().take(200),"text" to text.take(1000),
             "key" to sbn.key,"ongoing" to sbn.isOngoing,"category" to sbn.notification.category,"actions" to sbn.notification.actions.orEmpty().map {it.title?.toString().orEmpty()},"canReply" to sbn.notification.actions.orEmpty().any {a->a.remoteInputs.orEmpty().any {it.allowFreeFormInput}})
         val live=dev.autom8.system.NotificationActions.live(sbn,this)
         // Apps re-post the same notification (progress, "typing…"): the same words again within a few seconds count once.
         // One with a running clock or a bar re-posts as it ticks: only a new title, a clock started or stopped, or a tenth more of the bar counts.
         val ticking=live["clock"]!=null || live["progress"]!=null
-        val key=if(ticking) "${sbn.key}:${payload["title"]}:${live["clock"]}:${(live["progress"] as? Map<*,*>)?.let {p->((p["value"] as Int)*10/maxOf(1,p["max"] as Int))}}"
+        val key=if(ticking) "${sbn.key}:${payload["title"]}:${(text+live["shortText"]).hashCode()}:${live["clock"]}:${(live["progress"] as? Map<*,*>)?.let {p->((p["value"] as Int)*10/maxOf(1,p["max"] as Int))}}"
             else "${sbn.key}:${(payload["title"].toString()+text).hashCode()}:${sbn.postTime/4000}"
         Scheduler.dispatch(this,"notification.received",payload+live,key)
         Scheduler.dispatch(this,"notification.words",payload+live,key)

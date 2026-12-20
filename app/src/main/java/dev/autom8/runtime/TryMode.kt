@@ -16,14 +16,14 @@ object Effects {
     val READ_ONLY: Set<String> = setOf(
         "log.info", "log.debug", "log.warn", "log.error", "json.encode", "json.decode", "events.current",
         "storage.get", "storage.keys", "data.get", "time.now", "time.date", "time.sleep", "context.now",
-        "device.battery", "device.connectivity", "device.state", "apps.resolve", "apps.icon",
+        "device.battery", "device.connectivity", "device.state", "apps.resolve", "apps.icon", "apps.installed",
         "audio.volume", "audio.ringer", "system.get", "clipboard.get", "media.nowPlaying", "media.art",
         "shizuku.status", "shizuku.identity", "shizuku.getSetting", "secrets.get", "usage.ai",
         "ui.findText", "ui.foreground", "ui.elements", "ui.currentApp", "ui.ocr",
         "recordings.list", "recordings.get", "agentdata.get", "agentdata.list",
         "calendar.events", "calendar.list", "contacts.find", "people.list", "people.get",
         "sensors.list", "sensors.read", "sensors.sample", "sensors.waitFor",
-        "addons.get", "addons.list", "automations.list", "gestures.list", "gestures.config", "automations.get", "notifications.list", "alarms.next",
+        "addons.get", "addons.list", "automations.self", "automations.list", "gestures.list", "gestures.config", "automations.get", "notifications.list", "alarms.next",
         "vpn.status", "vpn.supported", "location.current", "location.places", "steps.today", "screentime.today",
         "qr.read", "btw.list", "watch.status", "assets.info", "assets.read", "assets.list",
         "messages.read", "messages.current", "sms.read", "memory.history", "needle.enabled",
@@ -39,6 +39,7 @@ object Effects {
         "notifications.post" -> mapOf("posted" to true, "id" to 0, "timedOut" to (args["wait"] != null))
         "automations.run" -> mapOf("ok" to true)
         "automations.start" -> mapOf("started" to true)
+        "automations.later" -> mapOf("at" to ((args["at"] as? Number)?.toLong() ?: System.currentTimeMillis()))
         "input.ask" -> ((args["choices"] as? Map<*, *>)?.values?.firstOrNull() ?: (args["choices"] as? List<*>)?.firstOrNull())?.toString() ?: ""
         else -> value(returns.trim())
     }
@@ -137,11 +138,15 @@ class TryLayer {
 
 /** Running an automation or add-on once with nothing done for real, to see what it would do. */
 object TryMode {
+    private val ACTION = Regex("(post|send|sendTo|reply|call|answer|hangUp|set[A-Z]?\\w*|delete|remove|clear|create|add|launch|open\\w*|close|speak|say|toast|tap|type\\w*|swipe|press|vibrate|buzz|notify|play|pause|resume|next|previous|skip|stop|write|save|request|download|upload|share|show|flash|ring|record\\w*|enable|disable|toggle|turn\\w*)")
+
     /** One tried script: what it would do, what it was tried with, and how it ended. */
     data class Outcome(val name: String, val trigger: String, val event: Map<String, Any?>, val effects: List<Pair<String, String>>, val more: Int,
-                       val logs: List<String>, val needs: Set<String>, val result: String?, val error: String?)
+                       val logs: List<String>, val needs: Set<String>, val result: String?, val error: String?,
+                       /** What the code can also do (it calls these somewhere) that this try didn't reach: a notification only when the battery is low, say. */
+                       val could: List<String> = emptyList())
 
-    fun run(context: Context, a: Automation, type: String, payload: Map<String, Any?>, timeoutMillis: Long = 30_000): Outcome {
+    fun run(context: Context, a: Automation, type: String, payload: Map<String, Any?>, timeoutMillis: Long = 30_000, library: String = ""): Outcome {
         val app = context.autom8
         val registry = app.refreshRegistry()
         val event = Scheduler.event(context, type, payload)
@@ -149,7 +154,12 @@ object TryMode {
         val engine = LuaEngine(context, app.db, registry, app.secrets).also { it.trial = layer; it.capture = { r -> layer.result = r } }
         val error = try { engine.execute(a, "try-" + java.util.UUID.randomUUID(), event, timeoutMillis = minOf(timeoutMillis, a.timeoutSeconds * 1000L)); null }
             catch (e: Exception) { friendlyError(app.secrets.redact(e.message ?: e.javaClass.simpleName)) }
-        return Outcome(a.name, type, payload, layer.effects.calls.toList(), layer.effects.more, layer.logs.toList(), layer.needs.toSet(), layer.result, error)
+        val done = layer.effects.calls.map { it.first }.toSet(); val source = a.source + "\n" + library
+        // Only plain actions (sending, showing, changing, opening…): not reads the read-only list doesn't know, nor add-on functions.
+        val addons = UserAddons.all(app.db).map { it.id }.toSet()
+        val could = registry.capabilities().map { it.path }.filter { p -> p != "events.on" && p.substringBefore('.') !in addons && Effects.hasEffect(p) && p !in Effects.LAYERED && p !in done &&
+            ACTION.matches(p.substringAfterLast('.')) && dev.autom8.ui.uses(source, p) }.take(8)
+        return Outcome(a.name, type, payload, layer.effects.calls.toList(), layer.effects.more, layer.logs.toList(), layer.needs.toSet(), layer.result, error, could)
     }
 
     /** An add-on: its start function, then each script it runs by itself, each with a sample event ([payload]). */
@@ -157,9 +167,10 @@ object TryMode {
         val db = context.autom8.db
         val out = ArrayList<Outcome>()
         UserAddons.library(db, a)?.takeIf { UserAddons.has(db, a, "start") }?.let { lib ->
-            out += run(context, lib.copy(name = "${a.name} · start", source = "return ${a.id}.start()", grants = lib.grants + a.access), "manual", emptyMap())
+            out += run(context, lib.copy(name = "${a.name} · start", source = "return ${a.id}.start()", grants = lib.grants + a.access), "manual", emptyMap(), library = lib.source)
         }
-        a.automations.mapNotNull { db.automation(it) }.forEach { x -> out += run(context, x.copy(grants = x.grants + a.access), x.trigger, payload(x)) }
+        val lib = UserAddons.library(db, a)?.source.orEmpty()
+        a.automations.mapNotNull { db.automation(it) }.forEach { x -> out += run(context, x.copy(grants = x.grants + a.access), x.trigger, payload(x), library = lib) }
         return out
     }
 }

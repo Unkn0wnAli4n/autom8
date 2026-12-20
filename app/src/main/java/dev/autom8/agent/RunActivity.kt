@@ -29,8 +29,13 @@ class RunActivity : Activity() {
                     if (!trustedCaller()) { error("Blocked: another app tried to run ${a.name}. Allow it in Settings → Backup & privacy.") }
                     Scheduler.enqueue(this, a); "Running ${a.name}" }
                 // NFC tags (or links) written as autom8://tag/<name> run automations with the "NFC tag" trigger.
-                uri?.host == "tag" -> { val tag = uri.lastPathSegment.orEmpty(); dev.autom8.runtime.Scheduler.dispatch(this, "nfc.tag", mapOf("tag" to tag), "tag:$tag:${System.currentTimeMillis() / 3000}"); "Tag “$tag”" }
-                uri?.host == "voice" -> { val text = uri.getQueryParameter("text") ?: intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty(); "Voice command sent to ${VoiceCommands.dispatch(this, text, "shortcut")} automation(s)" }
+                // Same rule as running one: a tag read by the phone, the home screen or Autom8 itself; another app or a web page only if allowed.
+                uri?.host == "tag" -> { val tag = uri.lastPathSegment.orEmpty()
+                    if (!trustedCaller()) error("Blocked: another app tried to start the tag “$tag”. Allow it in Settings → Backup & privacy.")
+                    dev.autom8.runtime.Scheduler.dispatch(this, "nfc.tag", mapOf("tag" to tag), "tag:$tag:${System.currentTimeMillis() / 3000}"); "Tag “$tag”" }
+                uri?.host == "voice" -> { val text = uri.getQueryParameter("text") ?: intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+                    if (!trustedCaller()) error("Blocked: another app tried to send a voice command. Allow it in Settings → Backup & privacy.")
+                    "Voice command sent to ${VoiceCommands.dispatch(this, text, "shortcut")} automation(s)" }
                 else -> "Nothing to run"
             }
         } catch (e: Exception) { e.message ?: "Couldn't run it" }
@@ -43,13 +48,24 @@ class RunActivity : Activity() {
     private fun trustedCaller(): Boolean {
         if (autom8.db.get("settings", "safety.linksFromApps") == true) return true
         val who = caller() ?: return intent?.hasExtra(Intent.EXTRA_REFERRER) != true && intent?.hasExtra(Intent.EXTRA_REFERRER_NAME) != true      // no caller at all: the system itself (a tile, adb)
-        if (who == packageName || who == "android" || who == "com.android.systemui" || who == "com.android.shell") return true
+        // Autom8's own widgets and shortcuts carry this install's key. Without it, "from Autom8" means something inside
+        // Autom8 was steered into opening the link (an add-on page, a link in text), which earns no trust.
+        if (who == packageName) return intent?.getStringExtra(KEY) == key(this)
+        if (who == "android" || who == "com.android.systemui" || who == "com.android.shell") return true
         val homes = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0).map { it.activityInfo.packageName }
-        return who in homes
+        if (who in homes) return true
+        // Parts of the phone itself (the NFC service reading a tag, the phone maker's assistant): pre-installed, not downloaded.
+        return runCatching { packageManager.getApplicationInfo(who, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 }.getOrDefault(false)
     }
 
     companion object {
-        fun intent(context: Context, a: Automation) = Intent(Intent.ACTION_VIEW, Uri.parse("autom8://run/${a.id}"), context, RunActivity::class.java)
+        fun intent(context: Context, a: Automation) = Intent(Intent.ACTION_VIEW, Uri.parse("autom8://run/${a.id}"), context, RunActivity::class.java).putExtra(KEY, key(context))
+        private const val KEY = "dev.autom8.key"
+        /** A random key made once per install and never leaving the phone (not in backups: see data_extraction_rules.xml). */
+        private fun key(context: Context): String {
+            val prefs = context.getSharedPreferences("local_keys", Context.MODE_PRIVATE)
+            return prefs.getString("run", null) ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("run", it).apply() }
+        }
         private fun shortcut(context: Context, a: Automation) = ShortcutInfoCompat.Builder(context, "run-${a.id}").setShortLabel(a.name.take(24)).setLongLabel("Run ${a.name}".take(45))
             .setIcon(IconCompat.createWithResource(context, R.drawable.ic_autom8)).setIntent(intent(context, a)).build()
         /** Puts a one-tap "run" icon on the home screen. */

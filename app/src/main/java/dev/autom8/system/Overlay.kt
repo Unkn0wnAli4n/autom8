@@ -30,13 +30,48 @@ object Overlay {
         @Volatile var last: Any? = null
         var display: android.hardware.display.DisplayManager.DisplayListener? = null
         var sensors: android.hardware.SensorEventListener? = null
+        /** The page asked for motion; kept while the screen is off so it comes back on with the screen. */
+        @Volatile var wantsSensors = false
+        /** Time on a lit screen, for Energy: when it last came into view (0 while dark) and the total so far. */
+        @Volatile var litSince = 0L
+        @Volatile var litMs = 0L
+    }
+
+    /**
+     * Screen off: every overlay page is hidden and paused (no animation frames, timers slowed) and its sensors stop.
+     * Screen on: they show and run again as they were.
+     */
+    @Volatile private var dark = false
+    private var screenWatch: android.content.BroadcastReceiver? = null
+    private fun watchScreen(context: Context) {
+        if (screenWatch != null) return
+        val app = context.applicationContext
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: android.content.Intent) {
+                dark = i.action == android.content.Intent.ACTION_SCREEN_OFF
+                shown.values.forEach { s -> if (!s.closed) rest(app, s, dark) }
+            }
+        }
+        app.registerReceiver(r, android.content.IntentFilter().apply { addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_SCREEN_ON) })
+        screenWatch = r
+        dark = !app.getSystemService(android.os.PowerManager::class.java).isInteractive
+    }
+    private fun rest(context: Context, s: Shown, off: Boolean) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (off) { if (s.litSince > 0) s.litMs += now - s.litSince; s.litSince = 0 } else if (s.litSince == 0L) s.litSince = now
+        main.post {
+            if (s.closed) return@post
+            if (off) { s.view.visibility = android.view.View.INVISIBLE; s.view.onPause() } else { s.view.onResume(); s.view.visibility = android.view.View.VISIBLE }
+        }
+        sensors(context, s, !off && s.wantsSensors, keepWish = true)
     }
 
     /** Streams the phone's motion (accelerometer, gyroscope, orientation) into the page about 30 times a second, in screen coordinates. */
-    private fun sensors(context: Context, s: Shown, on: Boolean) {
+    private fun sensors(context: Context, s: Shown, on: Boolean, keepWish: Boolean = false) {
+        if (!keepWish) s.wantsSensors = on
         val sm = context.getSystemService(android.hardware.SensorManager::class.java)
         s.sensors?.let { sm.unregisterListener(it); s.sensors = null }
-        if (!on || s.closed) return
+        if (!on || s.closed || dark) return
         val acc = FloatArray(3); val gyro = FloatArray(3); val rot = FloatArray(9); val ori = FloatArray(3); var hasRot = false; var last = 0L
         val listener = object : android.hardware.SensorEventListener {
             override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) {}
@@ -212,6 +247,7 @@ object Overlay {
                 view.loadUrl(Renderer.ORIGIN + "/render/overlay.html")
                 entry = Shown(id, run, view, wm, events, args["keep"] == true || seconds != null, owner, args, type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
                 shown[id] = entry
+                watchScreen(host); if (dark) rest(host, entry, true) else entry.litSince = android.os.SystemClock.elapsedRealtime()
                 if (area != null) {
                     // The hole moves when the phone turns: follow it.
                     val dm = host.getSystemService(android.hardware.display.DisplayManager::class.java)
@@ -277,6 +313,11 @@ object Overlay {
     fun close(id: String) {
         val s = shown.remove(id) ?: return
         s.closed = true
+        runCatching {
+            val c = s.view.context.applicationContext
+            val lit = s.litMs + (if (s.litSince > 0) android.os.SystemClock.elapsedRealtime() - s.litSince else 0L)
+            (s.owner ?: s.run?.let { (c as dev.autom8.Autom8App).db.run(it)?.automationId })?.let { o -> Thread { dev.autom8.runtime.Energy.record(c, o, 0, 0, 0, screenMs = lit) }.start() }
+        }
         s.sensors?.let { l -> runCatching { s.view.context.getSystemService(android.hardware.SensorManager::class.java).unregisterListener(l) } }; s.sensors = null
         s.display?.let { l -> runCatching { s.view.context.getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(l) } }; s.display = null
         s.events.offer(mapOf("type" to "closed"))
@@ -290,6 +331,8 @@ object Overlay {
 
     /** Closes what an automation left on screen: when it is turned off, deleted, stopped or its script changes. */
     fun closeOwned(owner: String) = shown.values.filter { it.owner == owner }.forEach { close(it.id) }
+    /** Who has something on screen now (owner automation ids, or the automation of the run that showed it). */
+    fun showing(): List<String> = shown.values.mapNotNull { it.owner ?: it.run?.let { r -> runCatching { (it.view.context.applicationContext as dev.autom8.Autom8App).db.run(r)?.automationId }.getOrNull() } }.distinct()
 
     fun ids(): List<String> = shown.keys.toList()
 }

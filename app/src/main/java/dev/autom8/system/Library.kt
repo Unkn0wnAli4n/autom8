@@ -54,7 +54,7 @@ object Library {
                /** The icon it names and the categories it gives itself, from its file. */ val icon: String = "", val categories: List<String> = emptyList())
     class Page(val items: List<Item>, val total: Int, val page: Int, val pages: Int)
     class Mine(val username: String, val avatar: String, val role: String, val email: String, val emailVerified: Boolean, val bio: String, val items: List<Item>, val bytes: Long, val maxBytes: Long, val maxItems: Int)
-    class Person(val username: String, val avatar: String, val joined: Long, val bio: String, val role: String, val items: List<Item>, val downloads: Int)
+    class Person(val username: String, val avatar: String, val joined: Long, val bio: String, val role: String, val items: List<Item>, val downloads: Int, val blocked: Boolean = false)
     class Config(val google: Boolean, val terms: String, val privacy: String, val maxFile: Long)
     /** What the site said was wrong, in its own words. [pending] is the username still waiting for its emailed code. */
     class Refused(message: String, val code: Int, val pending: String? = null) : Exception(message)
@@ -151,7 +151,7 @@ object Library {
     fun deleteAccount(c: Context, confirm: String) { call(c, "DELETE", "/me", JSONObject().put("confirm", confirm)); forget(c) }
     fun mine(c: Context): Mine = obj(c, "GET", "/me").let { o -> keepAvatar(c, o.optString("avatar")); Mine(o.optString("username"), o.optString("avatar"), o.optString("role", "user"), o.optString("email"), o.optBoolean("emailVerified"), o.optString("bio"),
         list(o.optJSONArray("items"), ::item), o.optLong("bytes"), o.optLong("maxBytes"), o.optInt("maxItems")) }
-    fun person(c: Context, name: String): Person = obj(c, "GET", "/users/${enc(name)}").let { o -> Person(o.optString("username"), o.optString("avatar"), o.optLong("joined") * 1000, o.optString("bio"), o.optString("role", "user"), list(o.optJSONArray("items"), ::item), o.optInt("downloads")) }
+    fun person(c: Context, name: String): Person = obj(c, "GET", "/users/${enc(name)}").let { o -> Person(o.optString("username"), o.optString("avatar"), o.optLong("joined") * 1000, o.optString("bio"), o.optString("role", "user"), list(o.optJSONArray("items"), ::item), o.optInt("downloads"), o.optBoolean("blocked")) }
 
     // ------------------------------------------------------------ What is shared
 
@@ -211,6 +211,10 @@ object Library {
     private val arriving = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any>>()
     private fun records(c: Context): Map<String, Map<*, *>> = (c.autom8.db.get("settings", INSTALLED) as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) -> (v as? Map<*, *>)?.let { k.toString() to it } }.toMap()
     /** The version of [id] on this phone that came from the library, or null. */
+    /** The Library item a file being offered right now came from, or null for a file from anywhere else. */
+    fun arrivingItem(uri: android.net.Uri): String? = uri.path?.let { arriving[it] }?.get("id")?.toString()
+    /** The Library item an installed add-on came from, or null if it was added from a file. */
+    fun origin(c: Context, addonId: String): String? = records(c).entries.firstOrNull { it.value["addonId"]?.toString() == addonId }?.key
     fun installedVersion(c: Context, id: String): Int? = (records(c)[id]?.get("n") as? Number)?.toInt()
     /** A file from the library was offered: [added] says whether it went in. Remembers the version so a newer one can be pointed out. */
     fun arrived(c: Context, uri: android.net.Uri, added: Boolean) {
@@ -242,6 +246,8 @@ object Library {
         item(obj(c, "POST", "/items/${enc(id)}", JSONObject().apply { title?.let { put("title", it) }; description?.let { put("description", it) }; private?.let { put("visibility", if (it) "private" else "public") } }))
     fun remove(c: Context, id: String) { call(c, "DELETE", "/items/${enc(id)}") }
     fun removeVersion(c: Context, id: String, n: Int) { call(c, "DELETE", "/items/${enc(id)}/versions/$n") }
+    /** Hides (or shows again) someone's items and reviews for the signed-in person. */
+    fun block(c: Context, name: String, on: Boolean) { call(c, if (on) "POST" else "DELETE", "/users/${enc(name)}/block", if (on) JSONObject() else null) }
     fun reportUser(c: Context, name: String, reason: String) { call(c, "POST", "/users/${enc(name)}/report", JSONObject().put("reason", reason.take(300))) }
     fun reportReview(c: Context, id: String, user: String, reason: String) { call(c, "POST", "/items/${enc(id)}/reviews/${enc(user)}/report", JSONObject().put("reason", reason.take(300))) }
     fun report(c: Context, id: String, reason: String) { call(c, "POST", "/items/${enc(id)}/report", JSONObject().put("reason", reason.take(300))) }

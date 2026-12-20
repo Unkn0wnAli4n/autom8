@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: lets scripts install an add-on over adb and keep it switched on. DUMP is held by adb's shell, not by apps. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver android:name=".DevAddonReceiver" android:exported="true" android:permission="android.permission.DUMP">
+            <intent-filter><action android:name="dev.autom8.DEV_ADDON" /></intent-filter>
+        </receiver>
+    </application>
+</manifest>

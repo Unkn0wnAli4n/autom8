@@ -40,12 +40,16 @@ import kotlinx.coroutines.withContext
         if (details.isNotEmpty()) Text("Tried with " + details.joinToString(", ") { "${it.key} = ${it.value.toString().take(40)}" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         RowGroup {
             val effects = o.effects.filterIndexed { i, c -> i == 0 || c != o.effects[i - 1] }
-            if (effects.isEmpty()) ListRow("Nothing that changes anything", "It only reads things", Icons.Outlined.CheckCircle, runColor("succeeded"))
+            if (effects.isEmpty()) ListRow(if (o.could.isEmpty()) "Nothing that changes anything" else "Nothing this time", if (o.could.isEmpty()) "It only reads things" else "With this example it only read things", Icons.Outlined.CheckCircle, runColor("succeeded"))
             effects.forEachIndexed { i, (path, summary) ->
                 if (i > 0) RowDivider()
                 ListRow("Would " + RunStory.todo(path, summary), null, actionIcon(path), actionColor(path))
             }
             if (o.more > 0) { RowDivider(); ListRow("And ${o.more} more", null, Icons.Outlined.MoreHoriz) }
+        }
+        if (o.could.isNotEmpty()) {
+            Text("At other times it can also", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            RowGroup { o.could.forEachIndexed { i, path -> if (i > 0) RowDivider(); ListRow(RunStory.todo(path, "").replaceFirstChar { it.uppercase() }, null, actionIcon(path), actionColor(path)) } }
         }
         if (o.needs.isNotEmpty()) Callout("Turning it on asks for: " + o.needs.joinToString { AccessNames[it] ?: it }, icon = Icons.Outlined.Shield, color = Accent.Trigger)
         o.error?.let { Callout("It would stop here: $it", icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error) }

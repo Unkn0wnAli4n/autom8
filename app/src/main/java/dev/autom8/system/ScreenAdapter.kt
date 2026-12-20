@@ -270,6 +270,12 @@ class ScreenAdapter: AccessibilityService() {
     }
 
     /** Types into element [id] (or the focused text box): replaces its text unless [append]; [submit] presses the keyboard's Enter/Send. */
+    /** Is the box that type() would fill (element [id], or the focused one) a password box? Saved secrets only go into those. */
+    fun isPasswordBox(id: Int?, display: Int? = null): Boolean {
+        val root = rootFor(display) ?: return false
+        val n = id?.let { runCatching { element(it) }.getOrNull() } ?: root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+        return n.isPassword
+    }
     fun type(text: String, id: Int?, append: Boolean, submit: Boolean, display: Int? = null): Map<String, Any?> {
         val root = rootFor(display) ?: error("No active window")
         var n = id?.let { element(it) } ?: root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: snapshot.firstOrNull { it.refresh() && it.isEditable && it.isVisibleToUser }

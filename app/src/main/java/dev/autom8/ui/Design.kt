@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -20,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -365,7 +368,7 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
 @Composable internal fun Tag(text: String, icon: ImageVector? = null, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Row(Modifier.border(1.dp, color.copy(alpha = .45f), Square).padding(horizontal = 7.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         icon?.let { Icon(it, null, Modifier.size(13.dp), tint = color); Spacer(Modifier.width(4.dp)) }
-        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(text, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1, softWrap = false)
     }
 }
 
@@ -387,12 +390,13 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
 }
 internal fun runLabel(state: String) = state.replaceFirstChar { it.uppercase() }
 
-@Composable internal fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
+@Composable internal fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}, second: String? = null, onSecond: () -> Unit = {}) {
     Column(modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         IconBadge(icon, MaterialTheme.colorScheme.primary, 64)
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp), textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         action?.let { FilledTonalButton(onClick = onAction, modifier = Modifier.padding(top = 16.dp)) { Text(it) } }
+        second?.let { TextButton(onClick = onSecond, modifier = Modifier.padding(top = 4.dp)) { Text(it) } }
     }
 }
 
@@ -599,3 +603,43 @@ internal val AppearExit = androidx.compose.animation.fadeOut(androidx.compose.an
 internal val Hidden.mask: androidx.compose.ui.text.input.VisualTransformation get() = if (on) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None
 @Composable internal fun Eye(h: Hidden) = androidx.compose.material3.IconButton(onClick = { h.on = !h.on }) {
     androidx.compose.material3.Icon(if (h.on) androidx.compose.material.icons.Icons.Outlined.Visibility else androidx.compose.material.icons.Icons.Outlined.VisibilityOff, if (h.on) "Show" else "Hide") }
+
+/**
+ * Scrolls sideways, and fades the edge that has more beyond it, so a row of chips reads as one you can swipe.
+ */
+@Composable internal fun Modifier.sideScroll(fade: androidx.compose.ui.unit.Dp = 28.dp): Modifier {
+    val state = androidx.compose.foundation.rememberScrollState()
+    return this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val w = fade.toPx()
+            if (state.canScrollForward) drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - w, endX = size.width),
+                topLeft = androidx.compose.ui.geometry.Offset(size.width - w, 0f), size = androidx.compose.ui.geometry.Size(w, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            if (state.canScrollBackward) drawRect(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color.Transparent, Color.Black), startX = 0f, endX = w),
+                size = androidx.compose.ui.geometry.Size(w, size.height), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }
+        .horizontalScroll(state)
+}
+
+/** The bottom-right action button used on screens inside a tab, matching the Scaffold's floating button on the others. */
+@Composable internal fun CornerButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, busy: Boolean = false, onClick: () -> Unit) {
+    ExtendedFloatingActionButton(onClick = { if (!busy) onClick() }, icon = {
+        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else Icon(icon, null)
+    }, text = { Text(text) }, modifier = modifier.padding(16.dp).pressScale(), shape = Square)
+}
+
+/**
+ * One filter as a single chip: it shows the current choice and opens a short list of the others. Highlighted when it
+ * isn't on its first (default) choice, so a row of these says at a glance what's being narrowed down.
+ */
+@Composable internal fun DropFilter(options: List<Pair<String, String>>, current: String, onPick: (String) -> Unit, modifier: Modifier = Modifier, title: String? = null) {
+    var open by remember { mutableStateOf(false) }
+    val label = options.firstOrNull { it.first == current }?.second ?: options.firstOrNull()?.second.orEmpty()
+    Box(modifier) {
+        FilterChip(current != options.firstOrNull()?.first, { open = true }, label = { Text(label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+            trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp)) }, modifier = Modifier.widthIn(max = 220.dp).semantics { if (title != null) contentDescription = "$title: $label" })
+        AppMenu(open, { open = false }) {
+            options.forEach { (k, l) -> AppMenuItem(l, null, onClick = { open = false; onPick(k) }, selected = k == current) }
+        }
+    }
+}

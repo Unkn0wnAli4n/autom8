@@ -36,7 +36,12 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         else -> v.toString().trim().let { t -> runCatching { java.time.LocalDateTime.parse(t.replace(' ', 'T').let { if (it.length == 16) "$it:00" else it }).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
             ?: runCatching { java.time.LocalDate.parse(t).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull() ?: error("Couldn't read the time “$t” (use 2026-11-16 11:00)") }
     }
-    fun invoke(name: String,args: Map<String,Any?>,automation: Automation): Any? = when(name) {
+    /** Runs one call; a change it noted for Undo only counts once the call has succeeded. */
+    fun invoke(name: String,args: Map<String,Any?>,automation: Automation): Any? {
+        val outer=dev.autom8.runtime.Undo.stage()
+        return try {call(name,args,automation).also {dev.autom8.runtime.Undo.commit(outer)}} catch(e: Throwable) {dev.autom8.runtime.Undo.drop(outer);throw e}
+    }
+    private fun call(name: String,args: Map<String,Any?>,automation: Automation): Any? = when(name) {
         "data.get"->db.shared(symbol(args["key"])).value
         "data.set"->{
             val id=symbol(args["key"]);val original=args["value"]
@@ -44,21 +49,23 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
             db.updateShared(id,value);notifyData(mapOf("key" to args["key"],"origin" to automation.id));null
         }
         "data.increment"->{val id=symbol(args["key"]);val value=db.incrementShared(id,(args["amount"] as Number).toDouble());notifyData(mapOf("key" to args["key"],"origin" to automation.id));value}
-        "storage.keys"->db.values(automation.id).keys.toList()
+        "storage.keys"->db.liveKeys(automation.id)
         "storage.delete"->{db.removeValue(automation.id,args["key"].toString());null}
         "storage.increment"->{val database=db.writableDatabase;database.beginTransaction();try {val key=args["key"].toString();val current=db.get(automation.id,key);require(current==null || current is Number);val next=(current as? Number)?.toDouble().orZero()+(args["amount"] as Number).toDouble();require(next.isFinite());db.set(automation.id,key,next);database.setTransactionSuccessful();next} finally {database.endTransaction()}}
         "time.now"->System.currentTimeMillis()
         "time.date"->java.time.LocalDateTime.now().let {t->mapOf("year" to t.year,"month" to t.monthValue,"day" to t.dayOfMonth,"hour" to t.hour,"minute" to t.minute,"second" to t.second,"weekday" to t.dayOfWeek.value)}
         "audio.volume"->volume(stream(args["stream"]))
-        "audio.setVolume"->{val id=stream(args["stream"]);val percent=(args["percent"] as Number).toDouble();require(percent.isFinite() && percent in 0.0..100.0);audio.setStreamVolume(id,(audio.getStreamMaxVolume(id)*percent/100).toInt(),0);volume(id)}
+        "audio.setVolume"->{val id=stream(args["stream"]);audio.getStreamVolume(id).let {v->dev.autom8.runtime.Undo.note("volume:$id","Volume") {audio.setStreamVolume(id,v,0)}};val percent=(args["percent"] as Number).toDouble();require(percent.isFinite() && percent in 0.0..100.0);audio.setStreamVolume(id,(audio.getStreamMaxVolume(id)*percent/100).toInt(),0);volume(id)}
         "audio.ringer"->mapOf("__symbol" to "audio.Ringer.${when(audio.ringerMode) {AudioManager.RINGER_MODE_NORMAL->"Normal";AudioManager.RINGER_MODE_VIBRATE->"Vibrate";else->"Silent"}}")
-        "audio.setRinger"->{audio.ringerMode=when(symbol(args["mode"])) {"normal"->AudioManager.RINGER_MODE_NORMAL;"vibrate"->AudioManager.RINGER_MODE_VIBRATE;else->AudioManager.RINGER_MODE_SILENT};invoke("audio.ringer",emptyMap(),automation)}
+        "audio.setRinger"->{audio.ringerMode.let {m->dev.autom8.runtime.Undo.note("ringer","Sound mode") {audio.ringerMode=m}};audio.ringerMode=when(symbol(args["mode"])) {"normal"->AudioManager.RINGER_MODE_NORMAL;"vibrate"->AudioManager.RINGER_MODE_VIBRATE;else->AudioManager.RINGER_MODE_SILENT};invoke("audio.ringer",emptyMap(),automation)}
         "device.vibrate"->PhoneFeatures.vibrate(context,args)
-        "device.flashlight"->{PhoneFeatures.watchTorch(context);PhoneFeatures.torch(context,(args["enabled"] as? Boolean) ?: !PhoneFeatures.torchOn,(args["level"] as? Number)?.toDouble())}
+        "device.flashlight"->{PhoneFeatures.watchTorch(context);PhoneFeatures.torchOn.let {on->dev.autom8.runtime.Undo.note("torch","Torch") {PhoneFeatures.torch(context,on,null)}};PhoneFeatures.torch(context,(args["enabled"] as? Boolean) ?: !PhoneFeatures.torchOn,(args["level"] as? Number)?.toDouble())}
         "device.openSettings"->{context.startActivity(Intent(symbol(args["page"])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));mapOf("requested" to true)}
         "system.get"->{val (namespace,key)=SystemSettings.setting(symbol(args["setting"]));if(namespace=="system")Settings.System.getString(context.contentResolver,key) else Settings.Global.getString(context.contentResolver,key)}
-        "system.set"->{val id=symbol(args["setting"]);val value=(args["value"] as Number).toDouble();require(value.isFinite() && value==value.toInt().toDouble());SystemSettings.validate(id,value.toInt());require(Settings.System.canWrite(context)) {"Allow Modify system settings in Connections, or use shizuku.setSetting"};val key=SystemSettings.setting(id).second;check(Settings.System.putInt(context.contentResolver,key,value.toInt())) {"Android rejected the setting"};val actual=Settings.System.getInt(context.contentResolver,key);check(actual==value.toInt()) {"Setting did not match the requested value"};mapOf("verified" to true,"value" to actual)}
-        "apps.openLink"->{val uri=Uri.parse(args["url"].toString());require(!uri.scheme.isNullOrBlank() && uri.scheme !in setOf("file","content","intent","javascript")) {"Use a supported app or HTTPS link"};context.startActivity(Intent(Intent.ACTION_VIEW,uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));mapOf("requested" to true)}
+        "system.set"->{val id=symbol(args["setting"]);runCatching {SystemSettings.setting(id)}.getOrNull()?.let {(ns,key)->
+                val before=if(ns=="system")Settings.System.getString(context.contentResolver,key) else Settings.Global.getString(context.contentResolver,key)
+                if(before!=null && ns=="system")dev.autom8.runtime.Undo.note("system:$key",key.replace('_',' ').replaceFirstChar {it.uppercase()}) {Settings.System.putString(context.contentResolver,key,before)}};val value=(args["value"] as Number).toDouble();require(value.isFinite() && value==value.toInt().toDouble());SystemSettings.validate(id,value.toInt());require(Settings.System.canWrite(context)) {"Allow Modify system settings in Connections, or use shizuku.setSetting"};val key=SystemSettings.setting(id).second;check(Settings.System.putInt(context.contentResolver,key,value.toInt())) {"Android rejected the setting"};val actual=Settings.System.getInt(context.contentResolver,key);check(actual==value.toInt()) {"Setting did not match the requested value"};mapOf("verified" to true,"value" to actual)}
+        "apps.openLink"->{val uri=Uri.parse(args["url"].toString());require(!uri.scheme.isNullOrBlank() && uri.scheme!!.lowercase() !in setOf("file","content","intent","javascript","autom8")) {"Use a supported app or HTTPS link"};context.startActivity(Intent(Intent.ACTION_VIEW,uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));mapOf("requested" to true)}
         "notifications.cancel"->{context.getSystemService(android.app.NotificationManager::class.java).cancel((args["id"] as Number).toInt());null}
         "shizuku.status"->ShizukuClient.status()
         "shizuku.identity"->ShizukuClient.call(context,"identity")
@@ -196,7 +203,11 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
             mapOf("days" to days,"usd" to total.usd,"text" to dev.autom8.ai.Spend.usd(total.usd),"calls" to total.calls,"tokens" to total.input+total.output,
                 "owners" to owners.sortedByDescending {it.second.usd}.map {(id,t)->mapOf("id" to id,"name" to (names[id] ?: if(id==dev.autom8.ai.Spend.APP)"Autom8 itself" else "Deleted automation"),"usd" to t.usd,"text" to dev.autom8.ai.Spend.usd(t.usd),"calls" to t.calls,"tokens" to t.input+t.output)})
         }
-        "device.doNotDisturb"->{PhoneFeatures.dnd(context,args["mode"].toString().lowercase())}
+        "device.doNotDisturb"->{
+            context.getSystemService(android.app.NotificationManager::class.java).currentInterruptionFilter.let {f->
+                val mode=when(f) {android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY->"priority";android.app.NotificationManager.INTERRUPTION_FILTER_ALARMS->"alarms";android.app.NotificationManager.INTERRUPTION_FILTER_NONE->"silent";else->"off"}
+                dev.autom8.runtime.Undo.note("dnd","Do not disturb") {PhoneFeatures.dnd(context,mode)}}
+            PhoneFeatures.dnd(context,args["mode"].toString().lowercase())}
         "clipboard.set"->{PhoneFeatures.setClipboard(context,args["text"].toString());null}
         "clipboard.get"->PhoneFeatures.getClipboard(context) ?: runCatching {(ShizukuClient.call(context,"clipboard") as? Map<*,*>)?.get("text") as? String}.getOrNull()
         "media.play","media.pause","media.toggle","media.next","media.previous","media.stop"->PhoneFeatures.media(context,name.substringAfter('.'))
@@ -236,6 +247,7 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
         "media.seek"->PhoneFeatures.seek(context,(args["seconds"] as? Number)?.toDouble(),(args["by"] as? Number)?.toDouble())
         "media.open"->PhoneFeatures.openPlayer(context)
         "media.art"->PhoneFeatures.art(context,(args["size"] as? Number)?.toInt() ?: 160)
+        "apps.installed"->Home.installed(context)
         "apps.icon"->PhoneFeatures.appIcon(context,(args["package"] ?: args["app"] ?: error("Give the app's package")).toString(),(args["size"] as? Number)?.toInt() ?: 96)
         "alarms.set","alarms.timer"->PhoneFeatures.alarm(context,args)
         "health.today"->{dev.autom8.health.PhoneHealth.tick(context);healthMap(dev.autom8.health.Health.today(context))}
@@ -346,8 +358,10 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
             val name=args["secret"]?.toString().orEmpty()
             val allowed=(args["allowed"] as? Map<*,*>)?.values?.map {it.toString()} ?: (args["allowed"] as? List<*>)?.map {it.toString()}
             require(allowed==null || name in allowed) {"Secret “$name” isn't one this agent may use"}
-            val value=context.autom8.secrets.getOrNull(name) ?: error("No secret called “$name”. Add it in Settings → Developer tools → Secrets")
+            val value=context.autom8.secrets.forScriptOrNull(name) ?: error("No secret called “$name”. Add it in Settings → Developer tools → Secrets")
             val d=hidden(automation)
+            // Only into a real password box: a page that lured the agent can't have a password typed into its search field or chat.
+            require(ScreenAdapter.requireEnabled().isPasswordBox((args["id"] as? Number)?.toInt(),d)) {"A saved secret can only be typed into a password box"}
             ScreenAdapter.requireEnabled().type(value,(args["id"] as? Number)?.toInt(),false,args["submit"]==true,d).let {mapOf("typed" to true,"submitted" to it["submitted"])}
         }
         "ui.askForHelp"->{
@@ -475,6 +489,12 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
                 "note" to "Saved switched off. It's switched on, and what it needs is allowed, in Autom8.")
         }
         val t=db.automation(targetId) ?: error("That automation no longer exists")
+        // Rewriting another automation keeps its access and its on switch, so the person says yes first.
+        if(t.id!=automation.id) {
+            val who=dev.autom8.data.UserAddons.owner(db,automation.id)?.let {dev.autom8.data.UserAddons.get(db,it)?.name} ?: automation.name
+            val yes=runCatching {dev.autom8.system.InputRequests.ask(context,who,"$who wants to change your automation “${t.name}”: ${request.take(200)}. Allow it?","yesno",emptyList(),null,120_000) {if(stop())error("Stopped")}==true}.getOrDefault(false)
+            require(yes) {"Not changed: changing “${t.name}” wasn't allowed"}
+        }
         val before=dev.autom8.runtime.TriggerOptions.get(context,t.id)
         val d=dev.autom8.ai.AutomationComposer.change(context,t,before,request,profile,stop)
         if(d.diagnostics.isNotEmpty())return mapOf("ok" to false,"name" to t.name,"problems" to problems(d),"note" to "Nothing was changed: the new version had problems.")

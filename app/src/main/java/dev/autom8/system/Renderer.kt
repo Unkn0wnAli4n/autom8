@@ -137,28 +137,42 @@ object Renderer {
     // ------------------------------------------------------------ Web content (3D scenes and HTML)
 
     /** Serves /render/… from app assets, /asset/… from the person's assets and /page.html from [page]. */
-    class Pages(private val context: Context, private val page: String?) : WebViewClient() {
+    open class Pages(private val context: Context, private val page: String?) : WebViewClient() {
+        /**
+         * The page never leaves autom8.local: the bridge Autom8 adds is for its own page, and a website it navigated to would get
+         * it too. A link the person taps opens in their browser instead; anything else is just not followed.
+         */
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url
+            if (url.host == "autom8.local" && url.scheme == "https") return false
+            if (request.isForMainFrame && request.hasGesture() && url.scheme in setOf("https", "http"))
+                runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return true
+        }
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url
             if (url.host != "autom8.local") return null
             val path = url.path.orEmpty()
             return runCatching {
                 when {
-                    path == "/page.html" -> WebResourceResponse("text/html", "utf-8", (page ?: "").byteInputStream())
+                    path == "/page.html" -> WebResourceResponse("text/html", "utf-8", (page ?: "").byteInputStream()).apply { responseHeaders = FRAMES }
                     path.startsWith("/render/") -> {
                         val name = path.removePrefix("/").also { require(!it.contains("..")) }
-                        WebResourceResponse(mime(name), "utf-8", context.assets.open(name))
+                        WebResourceResponse(mime(name), "utf-8", context.assets.open(name)).apply { if (name.endsWith(".html")) responseHeaders = FRAMES }
                     }
                     path.startsWith("/asset/") -> {
                         val ref = java.net.URLDecoder.decode(path.removePrefix("/asset/"), "utf-8")
                         val store = context.autom8.assets
                         val a = store.byName(ref.removePrefix("assets.")) ?: store.get(ref)
-                        WebResourceResponse(a.mime, null, store.open(a)).apply { responseHeaders = mapOf("Access-Control-Allow-Origin" to "*") }
+                        WebResourceResponse(a.mime, null, store.open(a)).apply { responseHeaders = mapOf("Access-Control-Allow-Origin" to ORIGIN) }
                     }
-                    else -> null
+                    // Never to the network: autom8.local is a .local name, which someone on the same Wi-Fi could answer.
+                    else -> error("not served")
                 }
             }.getOrElse { WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), "".byteInputStream()) }
         }
+        // Frames only from Autom8's own pages: Android gives the bridge to every frame, including another site's.
+        private val FRAMES = mapOf("Content-Security-Policy" to "frame-src 'self'; child-src 'self'; object-src 'none'; base-uri 'self'")
         private fun mime(n: String) = when (n.substringAfterLast('.')) { "js" -> "text/javascript"; "html" -> "text/html"; "json" -> "application/json"; "css" -> "text/css"; else -> "application/octet-stream" }
     }
 
@@ -254,9 +268,7 @@ object Renderer {
             try {
                 presentation = android.app.Presentation(context, vd.display).apply {
                     val web = webView(this.context, html, null)
-                    web.webViewClient = object : WebViewClient() {
-                        private val pages = Pages(context, html)
-                        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = pages.shouldInterceptRequest(view, request)
+                    web.webViewClient = object : Pages(context, html) {
                         override fun onPageFinished(view: WebView, url: String) { main.postDelayed({ onLoaded(view) { finished.countDown() } }, 300) }
                     }
                     setContentView(web, android.view.ViewGroup.LayoutParams(w, h))

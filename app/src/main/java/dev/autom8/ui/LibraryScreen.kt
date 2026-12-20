@@ -145,7 +145,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     java.io.ByteArrayOutputStream().also { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
 }.getOrNull()
 
-@Composable private fun Busy() = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
+@Composable internal fun Busy() = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) }
 @Composable private fun Failed(text: String, onRetry: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant); TextButton(onClick = onRetry) { Text("Try again") }
@@ -206,18 +206,9 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     LaunchedEffect(account) { withContext(Dispatchers.IO) { runCatching { Library.checkInbox(app) } } }
     var shelves by remember { mutableStateOf<Result<Pair<List<Library.Shelf>, Int>>?>(null) }
     LaunchedEffect(kind, page, again) { if (kind == "collections") { shelves = null; shelves = withContext(Dispatchers.IO) { runCatching { Library.collections(app, page) } } } }
-    val updates = Library.updates.value
     val inbox = Library.inbox.value
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
-        if (updates.isNotEmpty()) item("updates") {
-            SectionHeader(if (updates.size == 1) "1 update" else "${updates.size} updates", Modifier.testTag("library_updates"))
-            RowGroup { updates.forEachIndexed { i, u ->
-                if (i > 0) RowDivider()
-                ListRow(u.name, listOfNotNull(u.version.takeIf { v -> v.isNotBlank() }?.let { v -> "Version $v" }, u.notes.takeIf { n -> n.isNotBlank() }).joinToString(" · ").ifBlank { "New version" },
-                    Icons.Outlined.Download, MaterialTheme.colorScheme.primary, onClick = { Library.open.value = u.id })
-            } }
-            Spacer(Modifier.height(14.dp))
-        }
+        // Updates are in the bell at the top.
         if (inbox.isNotEmpty()) item("inbox") {
             SectionHeader("Sent to this phone", Modifier.testTag("library_inbox"))
             RowGroup { inbox.forEachIndexed { i, e ->
@@ -230,14 +221,11 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
         item("search") {
             OutlinedTextField(query, { query = it.take(60); page = 1 }, modifier = Modifier.fillMaxWidth().testTag("library_search"), singleLine = true, placeholder = { Text("Search the library") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = ""; page = 1 }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null)
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons", "collections" to "Collections").forEach { (k, label) -> FilterChip(kind == k, { kind = k; page = 1 }, label = { Text(label) }) }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "Any device", "phone" to "Phone", "watch" to "Watch", "earbuds" to "Earbuds").forEach { (k, label) -> FilterChip(device == k, { device = k; page = 1 }, label = { Text(label) }) }
-            }
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("new" to "Newest", "updated" to "Updated", "top" to "Top rated", "downloads" to "Most installed").forEach { (k, label) -> FilterChip(sort == k, { sort = k; page = 1 }, label = { Text(label) }) }
+            // One row: what, which device, in what order.
+            Row(Modifier.padding(top = 8.dp).sideScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DropFilter(listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons", "collections" to "Collections"), kind, { kind = it; page = 1 }, title = "Show")
+                if (kind != "collections") DropFilter(listOf("" to "Any device", "phone" to "Phone", "watch" to "Watch", "earbuds" to "Earbuds"), device, { device = it; page = 1 }, title = "Device")
+                if (kind != "collections") DropFilter(listOf("new" to "Newest", "updated" to "Recently updated", "top" to "Top rated", "downloads" to "Most installed"), sort, { sort = it; page = 1 }, title = "Order")
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -363,6 +351,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
 @Composable private fun Profile(app: Autom8App, name: String, user: String?, onMessage: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     var reporting by remember { mutableStateOf(false) }
+    var blocking by remember { mutableStateOf(false) }
     var again by remember { mutableIntStateOf(0) }
     val loaded by produceState<Result<Library.Person>?>(null, name, again) { value = null; value = withContext(Dispatchers.IO) { runCatching { Library.person(app, name) } } }
     val r = loaded ?: run { Busy(); return }
@@ -378,12 +367,21 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
                 Text("Joined ${relativeTime(p.joined)} · ${p.items.size} shared · ${p.downloads} installs", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
             }
         }
-        if (user != null && user.equals(p.username, true)) OutlinedButton(onClick = { Library.account.value = true }, modifier = Modifier.padding(top = 12.dp).testTag("profile_edit")) { Text("Edit profile") }
-        else if (user != null) TextButton(onClick = { reporting = true }, contentPadding = PaddingValues(0.dp), modifier = Modifier.padding(top = 4.dp).testTag("profile_report")) { Text("Report user") }
+        if (user != null && user.equals(p.username, true)) OutlinedButton(onClick = { Library.account.value = true }, modifier = Modifier.padding(top = 12.dp).testTag("profile_edit"), shape = Square,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Edit profile") }
+        else if (user != null) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TextButton(onClick = { blocking = true }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("profile_block")) { Text(if (p.blocked) "Unblock" else "Block") }
+            TextButton(onClick = { reporting = true }, contentPadding = PaddingValues(0.dp), modifier = Modifier.testTag("profile_report")) { Text("Report user") }
+        }
+        if (p.blocked) Callout("You blocked ${p.username}, so their items and reviews are hidden from you.", Modifier.padding(top = 8.dp))
         if (p.bio.isNotBlank()) Text(p.bio, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp))
         SectionHeader("Shared")
         if (p.items.isEmpty()) Text("Nothing shared yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) else ItemRows(p.items, showAuthor = false)
     }
+    if (blocking) ConfirmDialog(if (p.blocked) "Unblock ${p.username}?" else "Block ${p.username}?",
+        if (p.blocked) "Their items and reviews show again." else "Their items and reviews are hidden from you everywhere in the Library. They aren't told.",
+        if (p.blocked) "Unblock" else "Block", onDismiss = { blocking = false }) { blocking = false
+        scope.launch { onMessage(runCatching { withContext(Dispatchers.IO) { Library.block(app, p.username, !p.blocked) }; again++; if (p.blocked) "Unblocked" else "Blocked" }.getOrElse { e -> e.message ?: "That didn't work" }) } }
     if (reporting) ReportDialog(p.username, { reporting = false }) { reason -> reporting = false
         scope.launch { onMessage(runCatching { withContext(Dispatchers.IO) { Library.reportUser(app, p.username, reason) }; "Report sent" }.getOrElse { e -> e.message ?: "That didn't work" }) } }
 }
@@ -437,7 +435,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
             if (user != null && !it.mine) TextButton(onClick = { reporting = true }) { Text("Report") }
         }
         if (user != null) TextButton(onClick = { act { Library.send(app, it.id); "Sent. Open the Library tab on your other phone to install it." } }, enabled = !busy, modifier = Modifier.testTag("library_send")) {
-            Icon(Icons.Outlined.PhoneAndroid, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Send to my phone") }
+            Icon(Icons.Outlined.PhoneAndroid, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Send to my other phone") }
         if (it.howto.isNotBlank()) {
             SectionHeader("How to use")
             Surface(Modifier.fillMaxWidth(), shape = Square, color = MaterialTheme.colorScheme.surfaceContainerLow, border = rule()) { Text(it.howto, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }

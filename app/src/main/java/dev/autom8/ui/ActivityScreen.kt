@@ -31,9 +31,8 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
-@Composable internal fun ActivityScreen(modifier: Modifier, app: Autom8App, runs: List<Run>, flows: List<Automation>, onChanged: () -> Unit, onOpenAutomation: (String) -> Unit) {
+@Composable internal fun ActivityScreen(modifier: Modifier, app: Autom8App, runs: List<Run>, flows: List<Automation>, onChanged: () -> Unit, onOpenAutomation: (String) -> Unit, onSettings: () -> Unit) {
     var selected by remember { mutableStateOf<String?>(null) }
-    var clearing by remember { mutableStateOf<String?>(null) }
     var state by rememberSaveable { mutableIntStateOf(0) }
     var automation by rememberSaveable { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -41,44 +40,90 @@ import java.util.*
     // Autom8's own work (such as asking the Gemini app) stays out of your automations' history unless asked for.
     var assistant by rememberSaveable { mutableStateOf(false) }
     val assistantRuns = runs.count { it.automationId == dev.autom8.ai.GeminiApp.RUNS }
-    val shown = runs.filter { r ->
+    // Add-ons work in the background all the time; their routine runs stay out of the way unless asked for. Their failures still show.
+    var addonRuns by rememberSaveable { mutableStateOf(false) }
+    // Who a run belongs to as people know it: an add-on's name rather than the name of one of its scripts.
+    val owners = remember(runs.size, flows.size) {
+        val names = dev.autom8.data.UserAddons.all(app.db).associate { it.id to it.name }; val owner = dev.autom8.data.UserAddons.owners(app.db)
+        runs.map { it.automationId }.distinct().associateWith { id -> owner[id]?.let { names[it] } }
+    }
+    // Runs of something that is gone (removed, or an add-on script an update replaced) go with the add-ons' runs: past, background work.
+    val gone = remember(runs.size, flows.size) { app.db.missingAutomations() }
+    // What a run is listed as: the add-on's name, or, for something no longer here, that it isn't (its old script name meant nothing on its own).
+    fun label(r: Run): String? = owners[r.automationId] ?: if (r.automationId in gone) "No longer installed" else null
+    fun background(r: Run) = owners[r.automationId] != null || r.automationId in gone
+    val quiet = runs.count { background(it) && (outcome(it.state) != "failed" || it.automationId in gone) }
+    val shown = runs.filter { r -> (addonRuns || automation == r.automationId || !background(r) || (outcome(r.state) == "failed" && r.automationId !in gone)) &&
         (assistant || r.automationId != dev.autom8.ai.GeminiApp.RUNS || automation == r.automationId) && (automation == null || r.automationId == automation) && when (state) {
             1 -> r.state in setOf("failed", "interrupted", "cancelled"); 2 -> r.state in setOf("running", "queued"); 3 -> r.state == "succeeded"; else -> true
+        }
+    }
+    var open by remember { mutableStateOf(setOf<String>()) }
+    var picking by remember { mutableStateOf(false) }
+    // Runs of the same thing in a row with the same outcome fold into one line ("Dynamic island · 14 times"), per day.
+    val days = remember(shown) {
+        shown.groupBy { dayLabel(it.started) }.map { (day, list) ->
+            val groups = mutableListOf<MutableList<Run>>()
+            list.forEach { r -> val last = groups.lastOrNull()?.lastOrNull()
+                if (last != null && (label(last) ?: last.automationId) == (label(r) ?: r.automationId) && outcome(last.state) == outcome(r.state)) groups.last().add(r) else groups.add(mutableListOf(r)) }
+            day to groups
         }
     }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScrollSafe(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    states.forEachIndexed { i, s -> FilterChip(state == i, { state = i }, label = { Text(s) }) }
+                Row(Modifier.weight(1f).sideScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DropFilter(listOf("0" to "All runs", "1" to "Failed", "2" to "Running", "3" to "Succeeded"), state.toString(), { state = it.toInt() }, title = "Runs")
+                    if (quiet > 0) FilterChip(addonRuns, { addonRuns = !addonRuns }, label = { Text("Add-ons · $quiet") })
+                    if (flows.isNotEmpty()) Box {
+                        FilterChip(automation != null, { picking = true }, label = { Text(automation?.let { id -> flows.firstOrNull { it.id == id }?.name } ?: "Automation", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            trailingIcon = { Icon(Icons.Outlined.ArrowDropDown, null, Modifier.size(18.dp)) }, modifier = Modifier.widthIn(max = 200.dp))
+                        AppMenu(picking, { picking = false }) {
+                            AppMenuItem("All automations", Icons.Outlined.AccountTree, onClick = { picking = false; automation = null })
+                            flows.sortedBy { it.name.lowercase() }.forEach { f -> AppMenuItem(f.name, Icons.Outlined.PlayCircle, onClick = { picking = false; automation = f.id }) }
+                        }
+                    }
                     if (assistantRuns > 0) FilterChip(assistant, { assistant = !assistant }, label = { Text("Autom8's own · $assistantRuns") })
                 }
                 Box {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Activity options") }
                     AppMenu(menu, { menu = false }) {
-                        AppMenuItem("Clear all logs", Icons.Outlined.DeleteSweep, onClick = { menu = false; clearing = "logs" })
-                        AppMenuItem("Clear history", Icons.Outlined.History, onClick = { menu = false; clearing = "history" })
+                        AppMenuItem("Runs and logs settings", Icons.Outlined.History, onClick = { menu = false; onSettings() })
                     }
                 }
             }
-            if (flows.isNotEmpty()) Box(Modifier.padding(top = 4.dp)) {
-                Choice("Automation", automation ?: "", listOf("" to "All automations") + flows.map { it.id to it.name }) { automation = it.ifBlank { null } }
-            }
         }
         if (shown.isEmpty()) item {
-            EmptyState(Icons.Outlined.History, if (runs.isEmpty()) "No runs yet" else "No matching runs", if (runs.isEmpty()) "Each time an automation runs, its result and log messages appear here." else "Try a different filter.")
+            when {
+                runs.isEmpty() -> EmptyState(Icons.Outlined.History, "No runs yet", "Each time an automation runs, its result appears here.")
+                !addonRuns && quiet > 0 && state == 0 && automation == null -> EmptyState(Icons.Outlined.History, "Nothing from your automations yet", "Your add-ons have been working in the background.", action = "Show what add-ons did", onAction = { addonRuns = true })
+                else -> EmptyState(Icons.Outlined.History, "No matching runs", "Try a different filter.")
+            }
         }
-        var lastDay = ""
-        shown.forEach { r ->
-            val day = dayLabel(r.started)
-            if (day != lastDay) { lastDay = day; item(key = "day-$day-${r.id}") { Text(day, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, start = 4.dp)) } }
-            item(key = r.id) { RunCard(app, r, Modifier.animateItem(), onOpen = { selected = r.id }, onChanged = onChanged, onOpenAutomation = onOpenAutomation) }
+        days.forEach { (day, groups) ->
+            item(key = "day-$day") { Text(day, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, start = 4.dp)) }
+            item(key = "group-$day") {
+                var all by remember { mutableStateOf(false) }
+                RowGroup(Modifier.animateItem()) {
+                    val visible = if (all) groups else groups.take(40)
+                    visible.forEachIndexed { i, g ->
+                        if (i > 0) RowDivider()
+                        val key = g.first().id
+                        if (g.size == 1) RunRow(app, g.first(), label(g.first()), 1, g.first().started, onOpen = { selected = g.first().id }, onChanged = onChanged, onOpenAutomation = onOpenAutomation)
+                        else {
+                            // A folded group: its line opens and closes it, with the arrow saying which. Opened, each run is listed under it.
+                            val expanded = key in open
+                            RunRow(app, g.first(), label(g.first()), g.size, g.last().started, expanded = expanded,
+                                onOpen = { open = if (expanded) open - key else open + key }, onChanged = onChanged, onOpenAutomation = onOpenAutomation)
+                            androidx.compose.animation.AnimatedVisibility(expanded) {
+                                Column { g.forEach { r -> RowDivider(); RunRow(app, r, label(r), 1, r.started, indent = true, onOpen = { selected = r.id }, onChanged = onChanged, onOpenAutomation = onOpenAutomation) } }
+                            }
+                        }
+                    }
+                    if (!all && groups.size > 40) { RowDivider(); TextButton(onClick = { all = true }, modifier = Modifier.padding(start = 8.dp)) { Text("Show ${groups.size - 40} more") } }
+                }
+            }
         }
-    }
-    clearing?.let { kind ->
-        ConfirmDialog(if (kind == "logs") "Clear all log entries?" else "Clear completed history?",
-            if (kind == "logs") "Run summaries stay. Running automations may write new entries." else "Completed runs and their logs are removed. Running executions stay.",
-            "Clear", onDismiss = { clearing = null }) { if (kind == "logs") app.db.clearLogs() else app.db.clearHistory(); clearing = null; onChanged() }
     }
     selected?.let { id -> RunDetails(app, id, onClose = { selected = null }, onChanged = onChanged, onOpenAutomation = { selected = null; onOpenAutomation(it) }) }
 }
@@ -92,46 +137,56 @@ private fun dayLabel(t: Long): String {
     return when (day) { today -> "Today"; yesterday -> "Yesterday"; else -> SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date(t)) }
 }
 
-@Composable private fun RunCard(app: Autom8App, r: Run, modifier: Modifier, onOpen: () -> Unit, onChanged: () -> Unit, onOpenAutomation: (String) -> Unit) {
+private fun outcome(state: String) = when (state) { "succeeded" -> "ok"; "running", "queued" -> "running"; else -> "failed" }
+
+/**
+ * One run, or [count] runs of the same thing folded into one line (from [earliest] to its start). The line says what
+ * happened; underneath, who ran it and when. Long-press for the rest.
+ */
+@Composable private fun RunRow(app: Autom8App, r: Run, owner: String?, count: Int, earliest: Long, indent: Boolean = false, expanded: Boolean? = null, onOpen: () -> Unit, onChanged: () -> Unit, onOpenAutomation: (String) -> Unit) {
     val color = runColor(r.state)
     var menu by remember { mutableStateOf(false) }
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val automation = remember(r.automationId) { app.db.automation(r.automationId) }
     Box { ActionMenu(menu, { menu = false }, listOfNotNull(
         MenuAction("View log", Icons.Outlined.ReceiptLong, onClick = onOpen),
-        automation?.let { MenuAction("Open automation", Icons.Outlined.Edit) { onOpenAutomation(it.id) } },
+        automation?.takeIf { owner == null }?.let { MenuAction("Open automation", Icons.Outlined.Edit) { onOpenAutomation(it.id) } },
         automation?.let { MenuAction("Run again", Icons.Outlined.Replay) { Scheduler.enqueue(app, it); onChanged() } },
         if (r.state != "running") MenuAction("Delete run", Icons.Outlined.Delete, destructive = true) { app.db.deleteRun(r.id); onChanged() } else MenuAction("Cancel run", Icons.Outlined.Stop, destructive = true) { Scheduler.cancel(app, r.automationId) },
     )) }
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth().pressScale().clip(MaterialTheme.shapes.medium)
-        .combinedClickable(onClick = onOpen, onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true })) {
-        Row(Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(when (r.state) { "succeeded" -> Icons.Outlined.CheckCircle; "running", "queued" -> Icons.Outlined.PlayCircle; "cancelled" -> Icons.Outlined.Cancel; else -> Icons.Outlined.ErrorOutline }, color, 36)
-            val sentence = remember(r.id, r.state, r.story) { RunStory.of(r) }
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                if (sentence != null) {
-                    Text(sentence, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    Text(listOf(r.name, SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(r.started)), duration(r.started, r.ended)).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else {
-                    Text(r.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOf(runLabel(r.state), SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(r.started)), duration(r.started, r.ended)).filter { it.isNotBlank() }.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (r.error.isNotBlank()) Text(r.error.lineSequence().first(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+    val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val sentence = remember(r.id, r.state, r.story) { RunStory.of(r) }
+    val who = owner ?: r.name
+    Row(Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); menu = true })
+        .padding(start = if (indent) 34.dp else 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(when (r.state) { "succeeded" -> Icons.Outlined.CheckCircle; "running", "queued" -> Icons.Outlined.PlayCircle; "cancelled" -> Icons.Outlined.Cancel; else -> Icons.Outlined.ErrorOutline }, runLabel(r.state), tint = color, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(if (count > 1) "$who · ran $count times" else sentence ?: who, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val detail = when {
+                count > 1 -> "Latest: " + (sentence ?: runLabel(r.state))
+                r.state != "succeeded" && r.error.isNotBlank() -> (if (sentence != null) "$who · " else "") + r.error.lineSequence().first()
+                sentence != null -> who
+                else -> runLabel(r.state)
             }
-            // A run that didn't make it offers what you'd want next: another go. The rest can be cleared away.
-            if (automation != null && r.state !in setOf("running", "queued", "succeeded", "cancelled")) IconButton(onClick = { Scheduler.enqueue(app, automation); onChanged() }) { Icon(Icons.Outlined.Replay, "Run ${r.name} again", tint = MaterialTheme.colorScheme.primary) }
-            else if (r.state != "running") IconButton(onClick = { app.db.deleteRun(r.id); onChanged() }) { Icon(Icons.Outlined.Delete, "Delete run ${r.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (!(indent && detail == who)) Text(detail, style = MaterialTheme.typography.bodySmall, color = if (r.state in setOf("failed", "interrupted") && count == 1 && !(r.state == "interrupted" && (r.error.startsWith("Autom8 was updated") || r.error.startsWith("Autom8 was closed") || r.error.startsWith("Autom8 was stopped")))) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(if (count > 1) "${clock.format(Date(earliest))}–${clock.format(Date(r.started))}" else clock.format(Date(r.started)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (count == 1) duration(r.started, r.ended).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        expanded?.let { Icon(if (it) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (it) "Fold" else "Show each run", Modifier.padding(start = 6.dp).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // A run that didn't make it offers another go.
+        if (count == 1 && automation != null && r.state in setOf("failed", "interrupted")) IconButton(onClick = { Scheduler.enqueue(app, automation); onChanged() }) { Icon(Icons.Outlined.Replay, "Run ${r.name} again", tint = MaterialTheme.colorScheme.primary) }
     }
 }
 
 /** Full-screen view of one run and its log stream; refreshes while open. */
 @Composable internal fun RunDetails(app: Autom8App, id: String, onClose: () -> Unit, onChanged: () -> Unit, onOpenAutomation: ((String) -> Unit)? = null) {
     var logs by remember { mutableStateOf(app.db.logs(id)) }
-    var run by remember { mutableStateOf(app.db.runs().find { it.id == id }) }
-    LaunchedEffect(id) { while (true) { delay(600); logs = app.db.logs(id); run = app.db.runs().find { it.id == id } } }
+    var run by remember { mutableStateOf(app.db.run(id)) }
+    // Follows a run that is still going; a finished one doesn't change.
+    LaunchedEffect(id) { while (run?.state == "running") { delay(600)
+        val (l, r) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.db.logs(id) to app.db.run(id) }; logs = l; run = r } }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(topBar = {
             TopAppBar(title = { Column { Text(run?.name ?: "Run", style = MaterialTheme.typography.titleMedium); run?.let { StatusPill(runLabel(it.state), runColor(it.state)) } } },

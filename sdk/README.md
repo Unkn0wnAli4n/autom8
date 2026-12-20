@@ -146,6 +146,12 @@ page.
 | `min`, `max`, `step`, `unit` | Level 4, for a `number`: with `min` and `max` it is drawn as a slider that moves in `step`s and shows the `unit`. |
 | `group` | Level 4. Settings with the same `group` are drawn together under that heading. |
 | `help` | Level 4. A line of small print under the field. |
+| `showIf` | Level 14. Shown only while another setting allows it: `"key"` (that switch is on or that text is filled in), `"key=value"`, `"key!=value"`, or several of these joined with `|` for either. Hidden settings keep their value. |
+| `advanced` | Level 14. `true` tucks it under "More options" in its group, for settings most people never change. |
+
+Each group folds into one row that says how many of its settings were changed, with Reset to put them back; the first
+group starts open. With more than 12 settings, a search field appears above them. Older Autom8 ignores `showIf` and
+`advanced` and shows everything, so an add-on can use them without raising its `requires`.
 
 When a setting is changed while the add-on is on, Autom8 runs the add-on's `start` function again, so the change can
 be shown at once.
@@ -338,6 +344,34 @@ tools still run on the phone, through your `tool` function, and `turn` hears eac
 `watch = false` in `live` keeps the page off the watch. `watchInstructions` replaces the line Autom8 adds to the
 instructions on the watch (that it's a small screen on their wrist, so answers should be short).
 
+### Home screens (launchers)
+
+A page marked `"home": true` can be the phone's home screen. The person switches on Settings, Home screen, picks
+Autom8 as the home app in Android's prompt, and chooses your add-on as the launcher. Your page then fills the screen
+over their wallpaper, with no title bar, in light words on a dimmed wallpaper.
+
+```json
+"pages": [{"id": "home", "title": "My launcher", "function": "home", "home": true}]
+```
+
+```lua
+function M.home(args)          -- args.home is true when it is drawn as the home screen
+  return {
+    refresh = 60,
+    elements = {
+      {kind = "clock"},
+      {kind = "apps", apps = my_launcher.data.get("pinned") or {}, hold = {call = "pin"}},
+      {kind = "apps", search = true, title = "All apps"},
+    },
+  }
+end
+```
+
+The page is filled again each time the person comes back to the home screen, when an add-on changes, and every
+`refresh` seconds. The last one drawn shows at once while the new one is made, so keep the function quick. If it fails,
+the home screen shows the time and every app instead, with a line saying why, so a broken launcher never leaves the
+person without their apps. A page your launcher opens (`action = {open = …}`) opens in Autom8. Level 14.
+
 ### Elements
 
 | Kind | Fields | Drawn as |
@@ -349,6 +383,9 @@ instructions on the watch (that it's a small screen on their wrist, so answers s
 | `switch` | `label`, `value` (true/false), `action` | A switch. The action's function gets `{value = true/false}`. |
 | `chat` | `messages = {{from = "me" or "them", text}, …}` | A conversation in bubbles; the page stays at the newest. |
 | `card` | `title`, `text`, `detail`, `icon`, `tone` (`ask`, `warning`, `done`, `info`), `buttons = {{label, style, icon, action}, …}` (up to 3; `style` `plain` or `danger`) | A tinted card that asks or tells something, with its buttons along the bottom. For confirmations: "Send this text?" with Cancel and Do it. Add-on level 10. |
+| `apps` | `apps = {"package", …}` (every app when left out), `columns` (default 4), `labels` (default true), `badges` (a dot on apps with notifications showing; default true), `size` (icon side in dp, default 48), `search`, `hint`, `list`, `title`, `action`, `hold` | A grid of apps; a tap opens one. `search = true` puts a field above that finds any app as the person types (Enter opens the first); with `list = false` and no `apps`, only the field shows until something is typed. `action` and `hold` replace what a tap and a long press do (a long press opens the app's info otherwise); their function gets `{package = "…"}`. Level 14. |
+| `clock` | `time` (a pattern like `"HH:mm"`; the phone's 12 or 24-hour style when left out), `date` (`"EEEE d MMMM"` when left out; `false` for none), `size` (`large`, `medium`), `align` (`start`, `center`) | The time, ticking by itself. Level 14. |
+| `place` | `place` (`home.cards` or `insights.cards`) | What other switched-on add-ons put in that place, here: a launcher can show the cards other add-ons put on the Automations screen. Level 14. |
 | `divider`, `space` | | A line; a gap. |
 | `html` | `html`, `script`, `height` (dp, default 320), `channel`, `handler`, `grab` | Your own drawing inside the page, made like an overlay (`html` and `script`, with `autom8.on` and `autom8.send`). It keeps running while the page refreshes, as long as `html` and `script` stay the same. What is sent on `channel` (`live.send`, or a listener's `feed`) reaches its `autom8.on`; with `handler`, what it sends calls that function of yours and the reply comes back to `autom8.on`. `autom8.dark` says whether the app is in its dark look (the page's colour scheme already follows it). `grab = true` keeps a finger that lands on it with it, so the page doesn't scroll while you draw (level 10). |
 
@@ -367,6 +404,7 @@ Anything with an `action` can be tapped. An action is one of:
 | `{open = "page", args = {…}}` | Opens one of your pages. |
 | `{call = "function", args = {…}}` | Runs one of your functions (up to 3 minutes; a progress bar shows), then fills the page again. |
 | `{back = true}` | Closes the page. |
+| `{launch = "package"}` | Opens that app. Level 14. |
 
 A called function may return nothing, or a table: `{toast = "Saved"}` shows a short message, and `open` or `back`
 there work as above. If it fails, the person sees the error, so raise errors in plain words: `error("No AI model is
@@ -423,7 +461,7 @@ Keeping track of things that are going on (level 11):
 | `media.changed` trigger | Something started or stopped playing, the track changed, it jumped, or the cover arrived. `event.change` is `track`, `playing`, `paused`, `stopped`, `jumped` or `art`; with `title`, `artist`, `album`, `app`, `appName`, `playing`, `position` and `duration` (seconds), `at` (when `position` was true, in ms) and `canSeek`. Plain progress isn't an event: work the position out from `position`, `playing` and `at`. |
 | `media.seek({seconds})` / `media.seek({by})` | Jump to a point in the track, or by some seconds from where it is (negative goes back). `canSeek` in `media.nowPlaying()` says whether the player allows it. `nowPlaying().position` is now where the track is at this moment. |
 | `notification.removed` trigger | A notification went away (swiped, or taken down by its app: a timer that finished, a download that completed). `key`, `package`, `appName`, `title`, `ongoing`. |
-| On notifications | Events and `notifications.list()` also give `category` (`alarm`, `call`, `navigation`, `progress`, `transport`…), `subText`, `color`, a running clock as `clock` (`{ends}` counting down or `{start}` counting up, in ms; `{paused, left}` when it is stopped) and a bar as `progress` (`{value, max, indeterminate}`). These come from the app's own drawing too, so Clock timers and stopwatches have them. |
+| On notifications | Events and `notifications.list()` also give `category` (`alarm`, `call`, `navigation`, `progress`, `transport`…), `subText`, `color`, a running clock as `clock` (`{ends}` counting down or `{start}` counting up, in ms; `{paused, left}` when it is stopped) and a bar as `progress` (`{value, max, indeterminate}`). These come from the app's own drawing too, so Clock timers and stopwatches have them. From level 14 also, where the app gives them: `bigText`, `bigTitle`, `lines` (inbox-style lines), `texts` (every line of words in an app's own drawing), `shortText` (an Android 16 live update's short status, such as "5 min"), `live` (true when it asks to be shown as a live update), `marks` (points along its bar), `style` and `when` (ms). |
 
 Bluetooth devices and where the sound goes (level 12):
 
@@ -439,7 +477,7 @@ Most earbuds report one battery number (usually the lower of the two buds) a few
 the case separately, and whether they're in someone's ears, are only shared with the maker's own app.
 
 To hear about ongoing notifications as well, give the trigger `{"type": "notification.received", "options": {"ongoing": true}}`
-in `scripts`. A notification that only updates its clock or bar counts again only when the clock starts or stops, or the bar
+in `scripts`. A notification that only updates its clock or bar counts again only when its words change, the clock starts or stops, or the bar
 moves on by a tenth.
 
 Nothing should sit still on the screen for hours: draw when there is something to show, and take it away again.
@@ -811,6 +849,7 @@ level 13.
 | 11 | 0.10.9 | `media.changed` and `notification.removed` triggers, `media.seek`, and live details on notifications: `category`, `clock`, `progress`, `color`, `subText` (read from the app's own drawing when it draws its own). |
 | 12 | 0.10.10 | `bluetooth.devices`, `audio.output`, `bluetooth.exchange`, the `bluetooth.battery` trigger, and `kind` on Bluetooth connections. |
 | 13 | 0.10.11 | [Reaching anything on the phone](#reaching-anything-on-the-phone): `android.*` (intents, results, services, broadcasts, shared data, settings, apps, permissions) with the `android.broadcast`, `setting.changed` and `content.changed` triggers; `bluetooth.scan` and `bluetooth.gatt`; `usb.*`; `nfc.read` and `nfc.write`; `net.*`; `app.info`, `app.has`, `app.functions`. The Other apps and Android (`android`) and Devices (`devices`) access. |
+| 14 | 0.10.13 | Settings can use `showIf` and `advanced`. More live details on notifications (`bigText`, `bigTitle`, `lines`, `texts`, `shortText`, `live`, `marks`, `style`, `when`); a notification whose words change counts again even while its clock or bar is unchanged. `remote` on `media.nowPlaying` and `media.changed` (true when the sound plays on another device, such as Spotify Connect or casting). `storage.set(key, value, days)` forgets the value that many days later. The screen agent replays a task by itself once it has gone the same way twice (`replay`, `settleAfter` on `agent.run`). `automations.later{at or minutes, input, key, automation}` starts an automation once at a later time, up to 8 days ahead (the run sees `event.later` and `event.input`; the same `key` replaces an earlier plan). `automations.self()` is the running automation as a reference, exact even when another automation has the same name (pass it to `automations.start` or an add-on's button). Names of automations are now kept unique: a new or renamed one with a taken name is saved as "Name 2", and each `automations.Name` reference keeps pointing at the same automation. Undo is offered after an automatic run changes volume, sound mode, Do not disturb, the torch or a system setting. Home screens: pages with `"home": true`, the `apps`, `clock` and `place` elements, the `launch` action and `apps.installed()`. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

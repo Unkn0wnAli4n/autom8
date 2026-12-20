@@ -85,4 +85,6 @@ Android's limits still apply: a force-stopped app does not run, and some phones 
 
 ## Licence
 
-Autom8 is **not open source**. The source is published so you can read it and check what the app does. You may install and use the official builds for personal, non-commercial use; you may not copy, modify, redistribute or sell the app or its code, or build products from it. The full terms are in [LICENSE](LICENSE). Third-party components keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Autom8 is licensed under the [PolyForm Shield License 1.0.0](LICENSE). You can read, use, change and share the code for any purpose except making something that competes with Autom8, including free alternatives. Third-party components keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The name "Autom8" and its icons aren't covered by the licence: don't use them in a way that suggests your project is Autom8 or is endorsed by it. Changes you send to this repository can be used, changed and relicensed as part of Autom8.

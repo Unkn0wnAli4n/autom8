@@ -14,6 +14,13 @@ object Templates {
     private fun visionProfile(app: Autom8App): String =
         app.integrations.preferredProfile()?.name ?: if (app.db.get("settings", "geminiNano") == "Available") "GeminiNano" else "Claude"
 
+    /** A few ready-made automations that need nothing set up first, for an empty start. They arrive switched off. */
+    val STARTERS = listOf("Low battery warning", "Read it later list", "Quiet nights")
+    fun addStarters(app: Autom8App): Int = all.filter { it.title in STARTERS }.count { t ->
+        val a = t.create(app).copy(enabled = false); app.db.save(a)
+        if (t.triggerOptions.isNotEmpty()) dev.autom8.runtime.TriggerOptions.set(app, a.id, t.triggerOptions); true
+    }
+
     val all = listOf(
         Template("Screen agent", "Tell it what to do in plain words; it operates the phone (or one app) by itself, reading the app's buttons and looking at the screen.",
             grants = setOf("uiControl", "ai", "network", "secrets", "launch"), lua = true) { app -> SCREEN_AGENT.replace("__PROFILE__", visionProfile(app)) },

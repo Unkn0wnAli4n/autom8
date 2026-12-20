@@ -109,7 +109,7 @@ internal object Setup {
                 open = listOf("Open the Play Store" to page(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata"))))
         // Texting: sms.* directly, or messages.sendTo, which texts people who have a phone number.
         val texts = calls(source, "sms") || Regex("(^|[^\\w.])messages\\.sendTo\\s*\\(").containsMatchIn(source) || triggers.any { it == "sms.received" }
-        if (texts) {
+        if (texts && dev.autom8.Edition.sms) {
             val reads = Regex("(^|[^\\w.])sms\\.read\\s*\\(").containsMatchIn(source) || triggers.any { it == "sms.received" }
             val need = listOf(Manifest.permission.SEND_SMS) + if (reads) listOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS) else emptyList()
             out += Step("sms", "Text messages", if (reads) "Lets it send and read texts (SMS). Your carrier may charge for texts it sends." else "Lets it send texts (SMS) from your number. Your carrier may charge for them.",
@@ -220,6 +220,7 @@ internal object Setup {
     val going = plan.on || agreed
     val current = if (!going) null else plan.steps.firstOrNull { done[it.id] == false && it.id !in skipped }
     val checked = done.size == plan.steps.size
+    val gate = rememberDisclosure(app)
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result -> if (result.values.any { !it }) current?.let { refused = refused + it.id } }
     val healthAsk = rememberLauncherForActivityResult(androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()) { got ->
         if (got.isEmpty()) current?.let { refused = refused + it.id } else Thread { runCatching { dev.autom8.health.PhoneHealth.recheck(); dev.autom8.health.PhoneHealth.sync(app) } }.start() }
@@ -259,10 +260,10 @@ internal object Setup {
                         val stuck = s.id in refused
                         (if (stuck && s.id == "health") "Open Health Connect, then App permissions, then Autom8, and allow steps, heart rate and sleep." else if (stuck) "Android has stopped asking. Tap Open App info, then Permissions, then ${s.title}, and allow it." else s.how)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                         when {
-                            s.run != null -> Button(onClick = { s.run.second() }, modifier = Modifier.fillMaxWidth()) { Text(s.run.first) }
+                            s.run != null -> Button(onClick = { gate(s.id) { s.run.second() } }, modifier = Modifier.fillMaxWidth()) { Text(s.run.first) }
                             s.id == "health" && !stuck -> Button(onClick = { runCatching { healthAsk.launch(dev.autom8.health.PhoneHealth.permissions) }.onFailure { onMessage("Health Connect couldn't be opened on this phone.") } }, modifier = Modifier.fillMaxWidth()) { Text("Allow") }
-                            s.ask.isNotEmpty() && !stuck -> Button(onClick = { ask.launch(s.ask.toTypedArray()) }, modifier = Modifier.fillMaxWidth()) { Text("Allow") }
-                            else -> s.open.forEachIndexed { n, (label, intent) -> if (n == 0) Button(onClick = { open(intent) }, modifier = Modifier.fillMaxWidth()) { Text(label) } else OutlinedButton(onClick = { open(intent) }, modifier = Modifier.fillMaxWidth()) { Text(label) } }
+                            s.ask.isNotEmpty() && !stuck -> Button(onClick = { gate(s.id) { ask.launch(s.ask.toTypedArray()) } }, modifier = Modifier.fillMaxWidth()) { Text("Allow") }
+                            else -> s.open.forEachIndexed { n, (label, intent) -> if (n == 0) Button(onClick = { gate(s.id) { open(intent) } }, modifier = Modifier.fillMaxWidth()) { Text(label) } else OutlinedButton(onClick = { gate(s.id) { open(intent) } }, modifier = Modifier.fillMaxWidth()) { Text(label) } }
                         }
                         TextButton(onClick = { skipped = skipped + s.id }) { Text(if (s.optional) "Skip" else "Skip for now") }
                     }

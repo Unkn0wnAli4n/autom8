@@ -82,8 +82,11 @@ internal object RunStory {
     fun todo(path: String, summary: String): String = phrase(path, summary).let { (v, r) -> join(v, r) }
 
     /** Why it ran, finishing "… because <this>". */
+    /** An app's name for its package (set once the app starts); older runs stored the package when no name was known. */
+    @Volatile var appLabel: (String) -> String = { it }
+    private val PACKAGE = Regex("^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$")
     fun because(trigger: String, e: Map<String, Any?>, label: (String) -> String = ::triggerLabel): String {
-        fun s(k: String) = e[k]?.toString()?.takeIf { it.isNotBlank() }
+        fun s(k: String) = e[k]?.toString()?.takeIf { it.isNotBlank() }?.let { v -> if ((k == "appName" || k == "app") && PACKAGE.matches(v)) appLabel(v) else v }
         fun clock() = (e["time"] as? Number)?.toLong()?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) }
         return when (trigger) {
             "manual", "" -> s("caller")?.let { "$it started it" } ?: "you started it"
@@ -119,7 +122,12 @@ internal object RunStory {
             "calendar.before" -> (s("title")?.let { "“$it” was coming up" } ?: "a calendar event was coming up")
             "custom" -> s("name")?.let { "“$it” was fired" } ?: "its trigger was fired"
             "webhook" -> "a webhook message arrived"
-            "android.broadcast" -> (s("action")?.substringAfterLast('.') ?: "a broadcast") + " was broadcast"
+            "android.broadcast" -> when (val act = s("action")?.substringAfterLast('.')) {
+                "RINGER_MODE_CHANGED" -> "the sound mode changed"; "VOLUME_CHANGED_ACTION" -> "the volume changed"; "AIRPLANE_MODE" -> "airplane mode changed"
+                "TIMEZONE_CHANGED" -> "the time zone changed"; "DATE_CHANGED" -> "the date changed"; "LOCALE_CHANGED" -> "the language changed"
+                "ACTION_POWER_SAVE_MODE_CHANGED", "POWER_SAVE_MODE_CHANGED" -> "battery saver changed"; "DOWNLOAD_COMPLETE" -> "a download finished"
+                null -> "the phone sent a system event"; else -> "the phone sent a system event ($act)"
+            }
             "setting.changed" -> (s("name") ?: "a setting") + " changed to " + (s("value") ?: "nothing")
             "content.changed" -> "shared data changed"
             "voice.command" -> s("text")?.let { "you said “$it”" } ?: "you gave a voice command"

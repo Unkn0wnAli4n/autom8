@@ -454,7 +454,8 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             var tick by remember { mutableIntStateOf(0) }
             val loaded by produceState<Result<UserAddons.Page>?>(null, AddonNav.changes.intValue, tick) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.page(app, request.addon, request.page, request.args) } } }
             val page = loaded?.getOrNull()
-            LaunchedEffect(page?.refreshSeconds) { val every = page?.refreshSeconds ?: 0; if (every > 0) while (true) { delay(every * 1000L); tick++ } }
+            val awake = remember { app.getSystemService(android.os.PowerManager::class.java) }
+            LaunchedEffect(page?.refreshSeconds) { val every = page?.refreshSeconds ?: 0; if (every > 0) while (true) { delay(every * 1000L); if (awake.isInteractive) tick++ } }
             LaunchedEffect(page?.bubble) { page?.bubble?.let { bubbleIcon.value = it } }
             val act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit = { e, action, extra -> scope.launch { AddonNav.act(app, e.addon, action, extra, surface) } }
             val input = page?.input

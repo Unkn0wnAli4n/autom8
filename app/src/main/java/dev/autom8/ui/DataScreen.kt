@@ -44,6 +44,8 @@ private fun typeColor(type: String) = when (type) { "number" -> Accent.Device; "
 
 /** One stored value being created or changed: [scope] is [SHARED] or the id of the automation it belongs to. */
 private data class Editing(val scope: String, val key: String, val value: Any?, val shared: DataValue? = null, val isNew: Boolean = false)
+/** An automation whose saved values Data should open at (asked for from its editor). */
+internal val DataFocus = mutableStateOf<String?>(null)
 private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom8.data.Automation, Map<String, Any?>>>, val automations: List<dev.autom8.data.Automation>)
 
 @Composable private fun Values(modifier: Modifier, app: Autom8App, onChanged: () -> Unit, onMessage: (String) -> Unit) {
@@ -51,11 +53,14 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
     var query by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<Editing?>(null) }
     var deleting by remember { mutableStateOf<Editing?>(null) }
-    LaunchedEffect(Unit) { while (true) { delay(2000); tick++ } }
+    // Each automation's own values are folded under its name; the one asked for from its editor opens by itself.
+    var unfolded by rememberSaveable { mutableStateOf(setOf<String>()) }
+    DataFocus.value?.let { id -> LaunchedEffect(id) { unfolded = unfolded + id; DataFocus.value = null } }
+    Polling(2000) { tick++ }
     val stored by produceState<Stored?>(null, tick) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching {
             val all = app.db.automations()
-            Stored(app.db.sharedData(), all.sortedBy { it.name.lowercase() }.mapNotNull { a -> app.db.values(a.id).takeIf { it.isNotEmpty() }?.let { a to it } }, all.filter { !dev.autom8.runtime.Modules.isModule(it) }.sortedBy { it.name.lowercase() })
+            Stored(app.db.sharedData(), all.sortedBy { it.name.lowercase() }.mapNotNull { a -> app.db.liveKeys(a.id).takeIf { it.isNotEmpty() }?.let { keys -> val v = app.db.values(a.id); a to keys.associateWith { v[it] } } }, all.filter { !dev.autom8.runtime.Modules.isModule(it) }.sortedBy { it.name.lowercase() })
         }.getOrNull() } ?: value
     }
     val s = stored ?: return
@@ -70,14 +75,14 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
     val pinnedNow = remember(tick) { runCatching { dev.autom8.system.ValuesWidget.shown(app) }.getOrDefault(emptyList()) }
     fun copy(label: String, text: String, said: String) { app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(label, text)); onMessage(said) }
 
-    if (total == 0) Box(modifier.fillMaxSize()) { EmptyState(Icons.Outlined.DataObject, "Nothing stored", "Values kept by automations are listed here.", action = "New value", onAction = { editing = Editing(SHARED, "", "", isNew = true) }) }
-    else LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 24.dp)) {
+    Box(modifier.fillMaxSize()) {
+    if (total == 0) EmptyState(Icons.Outlined.DataObject, "Nothing stored", "Values kept by automations are listed here.")
+    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 112.dp)) {
         item("top") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (total > 6) OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f).padding(end = 10.dp), singleLine = true, placeholder = { Text("Search values") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null)
                 else Spacer(Modifier.weight(1f))
-                FilledTonalButton(onClick = { editing = Editing(SHARED, "", "", isNew = true) }) { Icon(Icons.Outlined.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New value") }
             }
         }
         if (pinnedNow.isNotEmpty() && q.isEmpty()) item("pinned") {
@@ -104,10 +109,17 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
                     MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = Editing(SHARED, v.name, v.value, v) }) })
             } }
         }
+        if (owned.isNotEmpty()) item("ownedHead") { SectionHeader("Kept by automations") }
         items(owned, key = { it.first.id }) { (a, values) ->
-            SectionHeader(a.name, action = "Add", onAction = { editing = Editing(a.id, "", "", isNew = true) })
-            RowGroup { values.entries.forEachIndexed { i, v ->
-                if (i > 0) ValueDivider()
+            val open = q.isNotEmpty() || a.id in unfolded
+            RowGroup(Modifier.padding(bottom = 8.dp)) {
+                ListRow(a.name, "${values.size} value${if (values.size == 1) "" else "s"}", Icons.Outlined.AccountTree, Accent.Data,
+                    onClick = { unfolded = if (a.id in unfolded) unfolded - a.id else unfolded + a.id },
+                    trailing = { Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (open) IconButton(onClick = { editing = Editing(a.id, "", "", isNew = true) }) { Icon(Icons.Outlined.Add, "Add a value") }
+                        Icon(if (open) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, if (open) "Fold" else "Show") } })
+                if (open) values.entries.forEachIndexed { i, v ->
+                ValueDivider()
                 ValueRow(v.key, typeOf(v.value), preview(v.value), null, onClick = { editing = Editing(a.id, v.key, v.value) }, actions = { listOf(
                     MenuAction("Edit", Icons.Outlined.Edit) { editing = Editing(a.id, v.key, v.value) },
                     MenuAction(pinLabel(a.id, v.key), Icons.Outlined.PushPin) { pin(a.id, v.key) },
@@ -117,6 +129,8 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
             } }
         }
         if (shared.isEmpty() && owned.isEmpty()) item("none") { Text("No value matches “$q”.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp)) }
+    }
+    CornerButton("New", Icons.Outlined.Add, Modifier.align(Alignment.BottomEnd)) { editing = Editing(SHARED, "", "", isNew = true) }
     }
 
     editing?.let { e ->

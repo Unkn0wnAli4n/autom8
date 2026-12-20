@@ -54,28 +54,52 @@ import dev.autom8.data.Database
         if (fromAddons.isNotEmpty()) item { AddonElements(app, fromAddons) }
         if (stats.isEmpty()) item { EmptyState(Icons.Outlined.Insights, "Nothing ran yet", "Insights appear once automations have run.") }
         else {
-            item { SectionHeader("Automations") }
-            items(stats.filter { it.automationId != dev.autom8.ai.GeminiApp.RUNS }, key = { it.automationId }) { s ->
-                val a = flows.find { it.id == s.automationId }
-                val done = s.succeeded + s.failed
-                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable(enabled = a != null) { a?.let(onOpenAutomation) }) {
-                    Column(Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(a?.name ?: s.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            if (done > 0) StatusPill("${s.succeeded * 100 / done}% ok", if (s.failed == 0) runColor("succeeded") else if (s.failed * 3 > done) runColor("failed") else Accent.Trigger)
-                        }
-                        Text(listOfNotNull("${s.runs} runs", if (s.failed > 0) "${s.failed} failed" else null, if (s.skipped > 0) "${s.skipped} skipped" else null,
-                            if (s.avgMs > 0) "avg ${duration(s.avgMs)}" else null, "last ${relativeTime(s.last)}").joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (done > 0) Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(runColor("failed").copy(alpha = .35f))) {
-                            Box(Modifier.fillMaxWidth(s.succeeded.toFloat() / done).fillMaxHeight().clip(RoundedCornerShape(3.dp)).background(runColor("succeeded")))
-                        }
-                        if (s.failed > 0) app.db.topErrors(s.automationId, since, 1).firstOrNull()?.let { (e, n) ->
-                            Text("Most common error ($n×): ${e.take(140)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                        }
-                    }
-                }
+            // An add-on's scripts count as the add-on; your own automations are listed one by one.
+            val addons = dev.autom8.data.UserAddons.all(app.db)
+            // Something no longer here (removed, or an add-on script an update replaced) is counted with the add-ons, as one line.
+            val gone = app.db.missingAutomations(); val owner = dev.autom8.data.UserAddons.owners(app.db)
+            val owned = stats.filter { it.automationId != dev.autom8.ai.GeminiApp.RUNS }.groupBy { s -> owner[s.automationId] ?: if (s.automationId in gone) GONE else null }
+            val mine = owned[null].orEmpty().sortedWith(compareByDescending<Database.RunStat> { it.failed }.thenByDescending { it.runs })
+            val theirs = owned.filterKeys { it != null }.map { (id, list) -> merge(list, if (id == GONE) "No longer installed" else addons.firstOrNull { it.id == id }?.name ?: id!!) }.sortedWith(compareByDescending<Database.RunStat> { it.failed }.thenByDescending { it.runs })
+            if (mine.isNotEmpty()) {
+                item { SectionHeader("Your automations") }
+                item { RowGroup { mine.forEachIndexed { i, s -> if (i > 0) RowDivider(); StatRow(app, s, since, flows.find { it.id == s.automationId }?.name ?: s.name, flows.find { it.id == s.automationId }?.let { a -> { onOpenAutomation(a) } }) } } }
             }
+            if (theirs.isNotEmpty()) item {
+                var shown by remember { mutableStateOf(mine.isEmpty()) }
+                SectionHeader("Add-ons", action = if (shown) "Hide" else "Show ${theirs.size}", onAction = { shown = !shown })
+                if (shown) RowGroup { theirs.forEachIndexed { i, s -> if (i > 0) RowDivider(); StatRow(app, s, since, s.name, null) } }
+                else Text("Runs add-ons made in the background, ${theirs.sumOf { it.runs }} in all" + theirs.sumOf { it.failed }.let { if (it > 0) ", $it failed." else "." },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+        }
+    }
+}
+
+private const val GONE = "\u0000gone"
+
+/** Several scripts' numbers as one (an add-on's). */
+private fun merge(list: List<Database.RunStat>, name: String): Database.RunStat {
+    val runs = list.sumOf { it.runs }
+    return Database.RunStat(list.first().automationId, name, runs, list.sumOf { it.succeeded }, list.sumOf { it.failed }, list.sumOf { it.cancelled }, list.sumOf { it.skipped },
+        if (runs == 0) 0 else list.sumOf { it.avgMs * it.runs } / runs, list.maxOf { it.last })
+}
+
+/** One line per automation: name and how it did, a thin bar, and the usual error when it fails. */
+@Composable private fun StatRow(app: Autom8App, s: Database.RunStat, since: Long, name: String, onOpen: (() -> Unit)?) {
+    val done = s.succeeded + s.failed
+    Column(Modifier.fillMaxWidth().then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier).padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (done == 0) "–" else "${s.succeeded * 100 / done}%", style = MaterialTheme.typography.labelLarge,
+                color = if (s.failed == 0) runColor("succeeded") else if (s.failed * 3 > done) runColor("failed") else Accent.Trigger)
+        }
+        Text(listOfNotNull("${s.runs} run${if (s.runs == 1) "" else "s"}", if (s.failed > 0) "${s.failed} failed" else null,
+            if (s.avgMs > 0) "about ${duration(s.avgMs)}" else null, "last ${relativeTime(s.last)}").joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (s.failed > 0) app.db.topErrors(s.automationId, since, 1).firstOrNull()?.let { (e, n) ->
+            Text("Usually fails with: ${e.lineSequence().first().take(120)}" + if (n > 1) " ($n times)" else "", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
     }
 }
@@ -103,8 +127,7 @@ import dev.autom8.data.Database
 @Composable private fun Stat(modifier: Modifier, label: String, value: String, icon: ImageVector, tint: Color) {
     Surface(modifier, shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(12.dp)) {
-            IconBadge(icon, tint, 32)
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp), maxLines = 1)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = tint, maxLines = 1)
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

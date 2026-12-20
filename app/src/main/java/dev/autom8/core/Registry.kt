@@ -32,6 +32,7 @@ class Registry {
     /** Checks a call against its signature and the caller's grants; returns the capability. */
     fun validate(path: String, args: Map<String, Any?>, grants: Set<String> = emptySet()): Capability {
         val c = capability(path)
+        require(dev.autom8.Edition.allows(path)) { dev.autom8.Edition.MISSING }
         c.permission?.let { require(it in grants) { "Permission required: $it. Open this automation's access settings." } }
         require(args.keys.all { key -> c.parameters.any { it.name == key } }) { "Unknown parameter for $path: ${(args.keys - c.parameters.map { it.name }.toSet()).joinToString()}" }
         c.parameters.forEach { p ->
@@ -108,7 +109,7 @@ class Registry {
             fn("log.warn", "Write a warning. Accepts several values, like log.info.", listOf(p("message","any","Value to log")), positional=true)
             fn("log.error", "Write an error message.", listOf(p("message","any","Value to log")), positional=true)
             fn("storage.get", "Read a value in this automation's persistent namespace.", listOf(p("key","string","Storage key")), "any", positional=true)
-            fn("storage.set", "Persist a JSON-compatible value atomically.", listOf(p("key","string","Storage key"),p("value","any","Value")), positional=true)
+            fn("storage.set", "Persist a JSON-compatible value atomically. With days, it's forgotten that many days later (for notes about things that pass, like a shift or a parcel), so old ones never pile up.", listOf(p("key","string","Storage key"),p("value","any","Value"),p("days","number","Forget it after this many days (default: keep it)",false)), positional=true)
             fn("json.encode", "Encode a Lua value as JSON.", listOf(p("value","any","Value")),"string", positional=true)
             fn("json.decode", "Decode JSON into Lua tables.", listOf(p("text","string","JSON source")),"any", positional=true)
             fn("device.battery", "Read current battery percentage and symbolic charging state.", result="{percent: number, charging: device.Charging}", example="log.info(device.battery())")

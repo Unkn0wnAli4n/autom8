@@ -22,6 +22,18 @@ class Secrets(context: Context) {
     fun get(name: String): String { val encoded=prefs.getString(name,null) ?: error("Secret '$name' is not configured. Open Settings → Secrets."); val bytes=Base64.decode(encoded,Base64.NO_WRAP);val c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,bytes.copyOfRange(0,12)));return String(c.doFinal(bytes.copyOfRange(12,bytes.size))) }
     /** The secret, or null if it isn't saved. */
     fun getOrNull(name: String): String? = if (prefs.contains(name)) get(name) else null
+
+    /**
+     * A secret for an automation or add-on to use: only ones the person made themselves (Settings → Secrets). The app's own
+     * keys never reach scripts: the Library sign-in (whoever holds it can publish as you), the backup password, the mail
+     * password and other tokens kept for built-in features, and add-ons' secret settings (each add-on gets its own through
+     * its settings, never another's).
+     */
+    fun forScript(name: String): String { require(scriptable(name)) { "Secret “$name” belongs to Autom8 itself and can't be used by automations" }; return get(name) }
+    fun forScriptOrNull(name: String): String? { require(scriptable(name)) { "Secret “$name” belongs to Autom8 itself and can't be used by automations" }; return getOrNull(name) }
+    fun scriptable(name: String): Boolean = name !in RESERVED && !RESERVED_PREFIXES.any { name.startsWith(it) }
+    private val RESERVED = setOf("library.token", "backup.password", "mail.password", "discord.botToken", "elevenlabs.key")
+    private val RESERVED_PREFIXES = listOf("addon.", "autom8.", "library.", "backup.")
     fun names()=prefs.all.keys.sorted()
     fun delete(name: String) {prefs.edit().remove(name).commit()}
     fun redact(text: String): String {

@@ -151,7 +151,7 @@ object Btw {
 
     /** An error as a person would put it: no file and line, no stack, one short sentence. */
     private fun plain(e: String): String = e.lineSequence().firstOrNull().orEmpty().replace(Regex("^(\\[string \"[^\"]*\"\\]|[\\w.]+):\\d+:\\s*"), "").replace(Regex("^Line \\d+:\\s*"), "")
-        .let { when { it.startsWith("Execution timeout") -> "it ran out of time"; it.startsWith("Process ended") -> "the app was restarted while it ran"; else -> it.trim().trimEnd('.').replaceFirstChar { c -> c.lowercase() }.take(90) } }
+        .let { when { it.startsWith("Execution timeout") -> "it ran out of time"; it.startsWith("Process ended") -> "the app was restarted while it ran"; else -> it.trim().trimEnd('.').let { t -> if (t.startsWith("Autom8")) t else t.replaceFirstChar { c -> c.lowercase() } }.removeSuffix(" The run was not repeated by itself").let { t -> if (t.length <= 110) t else t.take(110).substringBeforeLast(' ') + "…" } } }
 }
 
 /** What's next on your day: the next alarm or calendar event, whichever is sooner. */
