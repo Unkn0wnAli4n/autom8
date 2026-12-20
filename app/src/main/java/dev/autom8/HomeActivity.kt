@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableIntStateOf
 import dev.autom8.system.Home
+import dev.autom8.system.HomeLayout
 import dev.autom8.ui.Autom8Theme
 import dev.autom8.ui.HomeScreen
 import dev.autom8.ui.homeAppsChanged
@@ -27,7 +28,14 @@ class HomeActivity: ComponentActivity() {
         val app = autom8
         setContent { Autom8Theme("dark", app.db.get("settings", "dynamicColor") as? Boolean ?: false) { HomeScreen(app, shown.intValue, reset.intValue) } }
     }
+    override fun onStart() { super.onStart(); runCatching { HomeLayout.host(this).startListening() } }
+    override fun onStop() { runCatching { HomeLayout.host(this).stopListening() }; super.onStop() }
     override fun onResume() { super.onResume(); shown.intValue++ }
+    @Deprecated("Widget setup screens answer here")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == HomeLayout.HOST) HomeLayout.onConfigured?.invoke(resultCode == RESULT_OK)
+    }
     // The Home button while already home goes back to the top.
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); if (intent.hasCategory(Intent.CATEGORY_HOME)) reset.intValue++ }
     override fun onDestroy() { runCatching { unregisterReceiver(packages) }; super.onDestroy() }

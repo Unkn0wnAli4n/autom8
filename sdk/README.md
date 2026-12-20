@@ -372,11 +372,51 @@ The page is filled again each time the person comes back to the home screen, whe
 the home screen shows the time and every app instead, with a line saying why, so a broken launcher never leaves the
 person without their apps. A page your launcher opens (`action = {open = …}`) opens in Autom8. Level 14.
 
+#### A whole home screen: `desktop`
+
+Put a `desktop` element in your home page and Autom8 draws a full home screen around the rest of your page: pages the
+person swipes between, a dock, every app in a drawer (swipe up), folders, Android widgets from any app, app shortcuts,
+automations, and an edit mode (touch and hold an empty spot) for the grid, icon size, wallpaper and gestures. Everything
+else your page returns becomes your launcher's cards, a block the person can move, resize or take off like any widget.
+Your function still runs as usual, so the cards change with the day.
+
+```lua
+function M.home(args)
+  return {refresh = 60, elements = {
+    {kind = "desktop", columns = 5, start = {apps = {"com.android.chrome"}, panel_rows = 3},
+     gestures = {double_tap = {call = "quiet"}}},
+    {kind = "clock"},
+    {kind = "card", title = "Next shift", text = "Mon 07:00"},
+  }}
+end
+```
+
+What is where (the layout) is kept by Autom8 for each launcher, not by your add-on, so it stays when your add-on is
+updated, and when your function fails the home screen keeps it and shows the reason where your cards were. Your
+options are starting points: once the person changes the grid, size or a gesture on the home screen, theirs wins.
+Level 15.
+
+| Option | What it does |
+|---|---|
+| `columns`, `rows` | The grid, 1 to 8 columns and 3 to 12 rows. Defaults 4 and 5. |
+| `size` | Icon side in dp, 32 to 80. Default 52. |
+| `icons` | `false` shows every app, folder and automation as its name in large type, with no icons, here and in the drawer. Default true. |
+| `text_size`, `align` | Without icons: the size of the names in sp, 14 to 40 (default 24), and `"center"` to centre them (default `"start"`). |
+| `labels` | App names under icons. Default true. |
+| `dock`, `dock_background` | The row along the bottom, and the shade behind it. Both default true. |
+| `drawer_columns` | Columns in the list of every app. Same as `columns` when left out. |
+| `drawer_list` | `false` lists no apps in the drawer until something is typed in its search. |
+| `badges` | `false` for no dots on apps with notifications showing. |
+| `gestures` | `swipe_up`, `swipe_down` and `double_tap`: `"drawer"`, `"search"`, `"notifications"`, `"quickSettings"`, `"lock"`, `"recents"`, `"none"`, or an action such as `{call = "fn"}`. Defaults: drawer, notifications, lock. Locking and recent apps need screen control. |
+| `start` | Used once, the first time: `apps` (packages to put on the first page), `panel` (`false` to leave your cards off), `panel_rows` (how tall your cards start, default 2). The dock starts with the phone, messages, browser and camera apps; with `dock = false` they start on the first page instead. |
+
+Shortcuts other apps add with "Add to home screen" land on the first free spot.
+
 ### Elements
 
 | Kind | Fields | Drawn as |
 |---|---|---|
-| `text` | `text`, `style` (`title`, `heading`, `small`; leave out for normal) | A paragraph. |
+| `text` | `text`, `style` (`title`, `heading`, `small`; leave out for normal), `align` (`"center"`, level 15) | A paragraph. |
 | `stat` | `label`, `value`, `icon`, `action` | A tile with a big value. Tiles that follow each other sit three to a row. |
 | `list` | `title`, `rows = {{title, detail, value, icon, action}, …}`, `empty`, `note` | A titled group of rows. `empty` is shown when there are no rows, `note` is small print underneath. |
 | `button` | `label`, `icon`, `style` (`plain`, `danger`; leave out for the main one), `action` | A button. |
@@ -385,6 +425,7 @@ person without their apps. A page your launcher opens (`action = {open = …}`) 
 | `card` | `title`, `text`, `detail`, `icon`, `tone` (`ask`, `warning`, `done`, `info`), `buttons = {{label, style, icon, action}, …}` (up to 3; `style` `plain` or `danger`) | A tinted card that asks or tells something, with its buttons along the bottom. For confirmations: "Send this text?" with Cancel and Do it. Add-on level 10. |
 | `apps` | `apps = {"package", …}` (every app when left out), `columns` (default 4), `labels` (default true), `badges` (a dot on apps with notifications showing; default true), `size` (icon side in dp, default 48), `search`, `hint`, `list`, `title`, `action`, `hold` | A grid of apps; a tap opens one. `search = true` puts a field above that finds any app as the person types (Enter opens the first); with `list = false` and no `apps`, only the field shows until something is typed. `action` and `hold` replace what a tap and a long press do (a long press opens the app's info otherwise); their function gets `{package = "…"}`. Level 14. |
 | `clock` | `time` (a pattern like `"HH:mm"`; the phone's 12 or 24-hour style when left out), `date` (`"EEEE d MMMM"` when left out; `false` for none), `size` (`large`, `medium`), `align` (`start`, `center`) | The time, ticking by itself. Level 14. |
+| `desktop` | See [A whole home screen](#a-whole-home-screen-desktop) | A full home screen around the rest of the page. Level 15. |
 | `place` | `place` (`home.cards` or `insights.cards`) | What other switched-on add-ons put in that place, here: a launcher can show the cards other add-ons put on the Automations screen. Level 14. |
 | `divider`, `space` | | A line; a gap. |
 | `html` | `html`, `script`, `height` (dp, default 320), `channel`, `handler`, `grab` | Your own drawing inside the page, made like an overlay (`html` and `script`, with `autom8.on` and `autom8.send`). It keeps running while the page refreshes, as long as `html` and `script` stay the same. What is sent on `channel` (`live.send`, or a listener's `feed`) reaches its `autom8.on`; with `handler`, what it sends calls that function of yours and the reply comes back to `autom8.on`. `autom8.dark` says whether the app is in its dark look (the page's colour scheme already follows it). `grab = true` keeps a finger that lands on it with it, so the page doesn't scroll while you draw (level 10). |
@@ -850,6 +891,7 @@ level 13.
 | 12 | 0.10.10 | `bluetooth.devices`, `audio.output`, `bluetooth.exchange`, the `bluetooth.battery` trigger, and `kind` on Bluetooth connections. |
 | 13 | 0.10.11 | [Reaching anything on the phone](#reaching-anything-on-the-phone): `android.*` (intents, results, services, broadcasts, shared data, settings, apps, permissions) with the `android.broadcast`, `setting.changed` and `content.changed` triggers; `bluetooth.scan` and `bluetooth.gatt`; `usb.*`; `nfc.read` and `nfc.write`; `net.*`; `app.info`, `app.has`, `app.functions`. The Other apps and Android (`android`) and Devices (`devices`) access. |
 | 14 | 0.10.13 | Settings can use `showIf` and `advanced`. More live details on notifications (`bigText`, `bigTitle`, `lines`, `texts`, `shortText`, `live`, `marks`, `style`, `when`); a notification whose words change counts again even while its clock or bar is unchanged. `remote` on `media.nowPlaying` and `media.changed` (true when the sound plays on another device, such as Spotify Connect or casting). `storage.set(key, value, days)` forgets the value that many days later. The screen agent replays a task by itself once it has gone the same way twice (`replay`, `settleAfter` on `agent.run`). `automations.later{at or minutes, input, key, automation}` starts an automation once at a later time, up to 8 days ahead (the run sees `event.later` and `event.input`; the same `key` replaces an earlier plan). `automations.self()` is the running automation as a reference, exact even when another automation has the same name (pass it to `automations.start` or an add-on's button). Names of automations are now kept unique: a new or renamed one with a taken name is saved as "Name 2", and each `automations.Name` reference keeps pointing at the same automation. Undo is offered after an automatic run changes volume, sound mode, Do not disturb, the torch or a system setting. Home screens: pages with `"home": true`, the `apps`, `clock` and `place` elements, the `launch` action and `apps.installed()`. |
+| 15 | 0.10.14 | The [`desktop` element](#a-whole-home-screen-desktop): a full home screen with pages, dock, drawer, folders, Android widgets, app shortcuts, automations, gestures and an edit mode, with the add-on's other elements as its cards; `icons = false` for names only. `align` on `text`. |
 | 2 | 0.4.4 | `requires.addons`, `addons.get` and `addons.list`, events (`emit`, `listens`). Storage and `emit` are refused to code outside the add-on. |
 
 - `"requires": {"api": 2}` in `addon.json` says the add-on is no use below that level. An older Autom8 then refuses

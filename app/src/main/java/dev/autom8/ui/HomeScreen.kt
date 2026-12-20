@@ -41,13 +41,13 @@ import kotlinx.coroutines.withContext
 internal val homeAppsChanged = mutableIntStateOf(0)
 
 /** The apps on the phone, read once off the main thread and again after an install or removal. */
-@Composable private fun installedApps(): List<Home.App> {
+@Composable internal fun installedApps(): List<Home.App> {
     val context = LocalContext.current
     val apps by produceState(emptyList<Home.App>(), homeAppsChanged.intValue) { value = withContext(Dispatchers.IO) { runCatching { Home.apps(context) }.getOrDefault(emptyList()) } }
     return apps
 }
 
-@Composable private fun AppIcon(app: Home.App, size: Int) {
+@Composable internal fun AppIcon(app: Home.App, size: Int) {
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(Home.cachedIcon(app), app) { value = Home.cachedIcon(app) ?: withContext(Dispatchers.IO) { Home.icon(context, app) } }
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) { bitmap?.let { Image(it, app.label, Modifier.fillMaxSize()) } }
@@ -115,7 +115,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
 /** The `clock` element: {time = "HH:mm", date = "EEEE d MMMM" (or false), size = "large" | "medium", align = "start" | "center"}. Ticks by itself. */
 @Composable internal fun ClockElement(e: UserAddons.Element) {
     val timeFormat = e.text("time", 20).ifBlank { if (android.text.format.DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm" }
-    val dateFormat = if (e.data["date"] == false) null else e.text("date", 30).ifBlank { "EEEE d MMMM" }
+    val dateFormat = if (e.data["date"] == false) null else e.text("date", 30).takeIf { it.isNotBlank() && it != "true" } ?: "EEEE d MMMM"
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val seconds = 's' in timeFormat
     LaunchedEffect(seconds) { while (true) { val step = if (seconds) 1000L else 60_000L; delay(step - System.currentTimeMillis() % step + 20); now = System.currentTimeMillis() } }
@@ -133,11 +133,6 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
     val place = e.text("place", 40).takeIf { it in dev.autom8.data.Places.all } ?: return
     AddonElements(app, addonElements(app, place, emptyMap()).filter { it.addon != e.addon })
 }
-
-/** What the home screen shows when no launcher add-on is picked, or the picked one can't open: the time and every app. */
-private fun plainHome(): List<UserAddons.Element> = listOf(
-    UserAddons.Element("", "clock", emptyMap()), UserAddons.Element("", "space", emptyMap()),
-    UserAddons.Element("", "apps", mapOf("search" to true, "columns" to 4)))
 
 /** The last page each launcher showed, drawn at once while it is asked again. */
 private val lastHome = mutableMapOf<String, UserAddons.Page>()
@@ -161,13 +156,6 @@ private val lastHome = mutableMapOf<String, UserAddons.Page>()
         r.onSuccess { lastHome[key!!] = it; value = it; failed = null }.onFailure { failed = dev.autom8.runtime.friendlyError(it.message ?: "It didn't answer"); if (lastHome[key!!] == null) value = null }
     }
     (page?.refreshSeconds ?: 0).takeIf { it > 0 }?.let { every -> Polling(every * 1000L) { tick++ } }
-    val elements = when {
-        !picked.first -> emptyList()
-        launcher == null -> plainHome()
-        page != null -> page!!.elements
-        failed != null -> plainHome()
-        else -> emptyList()
-    }
     // Pages a launcher opens show in Autom8; everything else it asks for happens here.
     val act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit = { e, action, extra ->
         val a = action as? Map<*, *>
@@ -176,15 +164,29 @@ private val lastHome = mutableMapOf<String, UserAddons.Page>()
     }
     val list = rememberLazyListState()
     LaunchedEffect(reset) { if (reset > 0) list.animateScrollToItem(0) }
-    BackHandler { scope.launch { list.animateScrollToItem(0) } }
     // Light words with a soft shadow, so they read on any wallpaper.
     val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.6f), androidx.compose.ui.geometry.Offset(0f, 2f), 6f)
+    val elements = page?.elements
+    val desktop = elements?.firstOrNull { it.kind == "desktop" }
+    val clock = listOf(UserAddons.Element("", "clock", emptyMap()))
     CompositionLocalProvider(LocalContentColor provides Color.White, LocalTextStyle provides LocalTextStyle.current.copy(shadow = shadow)) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.3f))) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = WindowInsets.systemBars.asPaddingValues().let { PaddingValues(start = 20.dp, end = 20.dp, top = it.calculateTopPadding() + 32.dp, bottom = it.calculateBottomPadding() + 24.dp) },
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(elements.size, key = { i -> "$key-$i-${elements[i].kind}" }) { i -> AddonElement(elements[i], act) }
-            failed?.let { why -> item { Text("${launcher?.name ?: "The launcher"} couldn't open: $why", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+        when {
+            // Until the choice is read, only the wallpaper.
+            !picked.first -> {}
+            launcher == null -> Desktop(app, "plain", "", emptyMap(), clock, "Clock", null, act, reset)
+            elements == null && failed == null -> {}
+            // A launcher that draws a whole home screen, or one that couldn't open: its own layout, with the reason in place of its cards.
+            desktop != null || elements == null -> Desktop(app, key!!, launcher.addon, desktop?.data ?: emptyMap(), elements?.filter { it.kind != "desktop" } ?: clock, launcher.name,
+                failed?.let { "${launcher.name} couldn't open: $it" }, act, reset)
+            else -> {
+                BackHandler { scope.launch { list.animateScrollToItem(0) } }
+                LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = WindowInsets.systemBars.asPaddingValues().let { PaddingValues(start = 20.dp, end = 20.dp, top = it.calculateTopPadding() + 32.dp, bottom = it.calculateBottomPadding() + 24.dp) },
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(elements.size, key = { i -> "$key-$i-${elements[i].kind}" }) { i -> AddonElement(elements[i], act) }
+                    failed?.let { why -> item { Text("${launcher.name} couldn't open: $why", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                }
+            }
         }
         if (AddonNav.busy.value) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.statusBars))
     }
@@ -224,7 +226,7 @@ private val lastHome = mutableMapOf<String, UserAddons.Page>()
         SectionHeader("Launcher")
         RowGroup {
             val plain = chosen == null
-            ListRow("All apps", "The time and every app, with search. Also shown if a launcher can't open", Icons.Outlined.Apps, Accent.Device,
+            ListRow("Plain", "Pages, dock, widgets and every app, with the time", Icons.Outlined.Apps, Accent.Device,
                 onClick = { Home.choose(app, null); tick++ }, trailing = { RadioButton(plain, { Home.choose(app, null); tick++ }) })
             launchers.forEach { l ->
                 RowDivider()

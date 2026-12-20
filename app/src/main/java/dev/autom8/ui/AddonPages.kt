@@ -153,7 +153,8 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
 @Composable internal fun AddonElement(e: UserAddons.Element, act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit) {
     when (e.kind) {
         "text" -> Text(e.text("text", 4000), style = when (e.text("style")) { "title" -> MaterialTheme.typography.titleLarge; "heading" -> MaterialTheme.typography.titleMedium; "small" -> MaterialTheme.typography.bodySmall; else -> MaterialTheme.typography.bodyLarge },
-            color = if (e.text("style") == "small") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            color = if (e.text("style") == "small") MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            textAlign = if (e.text("align") == "center") androidx.compose.ui.text.style.TextAlign.Center else null, modifier = if (e.text("align") == "center") Modifier.fillMaxWidth() else Modifier)
         "stat" -> StatTile(Modifier.fillMaxWidth(), e, act)
         "list" -> {
             val rows = (e.data["rows"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.take(100)
