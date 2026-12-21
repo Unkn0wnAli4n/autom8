@@ -38,6 +38,34 @@ object LocalModels {
     }
 
     fun all(context: Context) = catalog + custom(context)
+
+    /** Downloaded models best at building automations first (measured on the planner; the rest by size). */
+    private val BUILDERS = listOf("llm-gemma4-e4b", "llm-gemma4-e2b", "llm-qwen35-4b", "llm-qwen35-9b", "llm-granite4-micro", "llm-qwen35-2b", "llm-llama32-3b", "llm-phi4-mini", "llm-lfm25-1.2b", "llm-llama32-1b", "llm-lfm25-350m", "chat")
+
+    /** This phone's memory in GB. */
+    fun memoryGb(context: Context): Double = runCatching { android.app.ActivityManager.MemoryInfo().also { context.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }.totalMem / 1e9 }.getOrDefault(8.0)
+
+    /**
+     * The on-device model to use when nobody picked one: [fast] the quickest that still plans well (about 1B), otherwise
+     * the best downloaded one that fits comfortably in this phone's memory; Gemini Nano when nothing is downloaded.
+     */
+    fun best(context: Context, fast: Boolean = false): AiProfile? {
+        val ready = all(context).filter { ModelFiles.ready(context, it.bundle) && it.ramGb <= memoryGb(context) * 0.4 }
+        val pick = if (fast) ready.filter { it.ramGb in 1.1..1.5 }.minByOrNull { it.ramGb } ?: ready.minByOrNull { it.ramGb }
+            else ready.minByOrNull { m -> BUILDERS.indexOf(m.bundle).let { if (it < 0) BUILDERS.size else it } }
+        return pick?.let { profile(it) } ?: IntelligenceApi.NANO.takeIf { OnDevice.nanoAvailable(context) }
+    }
+
+    /** "Best quality" and "Fastest" choices for screens, when they are different models. Ids are [AUTO_BEST] / [AUTO_FAST]. */
+    fun autoChoices(context: Context): List<Pair<String, String>> {
+        val best = best(context) ?: return emptyList(); val fast = best(context, fast = true)
+        fun title(p: AiProfile) = all(context).firstOrNull { profile(it).id == p.id }?.title ?: "Gemini Nano"
+        return listOf(AUTO_BEST to "On this phone, best quality (${title(best)})") + (if (fast != null && fast.id != best.id) listOf(AUTO_FAST to "On this phone, fastest (${title(fast)})") else emptyList())
+    }
+    const val AUTO_BEST = "auto:best"
+    const val AUTO_FAST = "auto:fast"
+    /** A profile id from a screen's choice, with the automatic ones resolved. */
+    fun resolve(context: Context, id: String?, profiles: List<AiProfile>): AiProfile? = when (id) { AUTO_BEST -> best(context); AUTO_FAST -> best(context, fast = true); else -> profiles.find { it.id == id } }
     fun byBundle(context: Context, bundle: String) = all(context).firstOrNull { it.bundle == bundle }
 
     /** The profile for a local model. LocalSmall keeps its original id. */

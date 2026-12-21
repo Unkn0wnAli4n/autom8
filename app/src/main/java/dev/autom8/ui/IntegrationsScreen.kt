@@ -350,6 +350,18 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
     var ready by remember { mutableStateOf(false) }
     var onDisk by remember { mutableLongStateOf(0L) }
     val size = remember(bundle) { ModelFiles.bytes(app, bundle) }
+    val fileName = remember(bundle) { ModelFiles.fileName(app, bundle)?.takeIf { it.endsWith(".gguf") } }
+    var copying by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // A copy of the model's exact file, already on the phone: checked and moved in, no download.
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        copying = true; status = "Checking the file…"
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { ModelFiles.installFrom(app, bundle, app.contentResolver.openInputStream(uri) ?: error("Couldn't open that file")) { done, total -> status = "Checking and copying: ${done * 100 / total}%" } } }
+            status = r.fold({ "Ready. You can delete the copy you picked to free its space." }, { it.message ?: "Couldn't use that file" }); copying = false; tick++
+        }
+    }
     LaunchedEffect(tick, bundle) { val (r, d) = withContext(Dispatchers.IO) { ModelFiles.ready(app, bundle) to ModelFiles.diskBytes(app, bundle) }; ready = r; onDisk = d }
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -359,8 +371,9 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
             }
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
             if (!ready) {
-                FilledTonalButton(enabled = !busy, onClick = { ModelFiles.request(app, bundle); status = "Download queued. Progress shows in a notification; you can close the app." }) { Icon(Icons.Outlined.Download, null); Spacer(Modifier.width(6.dp)); Text("Download · ${size / 1_000_000} MB") }
-                Text("Files are checked against pinned SHA-256 hashes.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(enabled = !busy && !copying, onClick = { ModelFiles.request(app, bundle); status = "Download queued. Progress shows in a notification; you can close the app." }) { Icon(Icons.Outlined.Download, null); Spacer(Modifier.width(6.dp)); Text("Download · ${size / 1_000_000} MB") }
+                if (fileName != null) TextButton(enabled = !busy && !copying, onClick = { pick.launch(arrayOf("*/*")) }, contentPadding = PaddingValues(horizontal = 0.dp)) { Icon(Icons.Outlined.FolderOpen, null); Spacer(Modifier.width(6.dp)); Text("Use a file on this phone") }
+                Text(if (fileName != null) "Files are checked against pinned SHA-256 hashes. A file you pick must be exactly $fileName." else "Files are checked against pinned SHA-256 hashes.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
             app.db.get("model_errors", bundle)?.let { Text(it.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
@@ -598,9 +611,12 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
 @Composable internal fun AiBuilderDialog(app: Autom8App, onDismiss: () -> Unit, onCreated: (Automation) -> Unit) {
     val profiles = dev.autom8.ai.LocalModels.profiles(app).filter { it.id == "local-small" || ModelFiles.ready(app, it.model) } + (if (app.db.get("settings", "geminiNano") == "Available") listOf(IntelligenceApi.NANO) else emptyList()) + app.integrations.profiles().filter { it.enabled }
     var prompt by remember { mutableStateOf("") }
-    // The best builder by default: a cloud model if there is one (it gets the whole SDK reference and checks its own work).
-    var provider by remember { mutableStateOf(app.integrations.preferredProfile()?.id ?: profiles.firstOrNull()?.id ?: "needle") }
+    val auto = remember { dev.autom8.ai.LocalModels.autoChoices(app) }
+    // The best builder by default: a cloud model if there is one (it gets the whole SDK reference and checks its own work), else the best one on the phone.
+    var provider by remember { mutableStateOf(app.integrations.preferredProfile()?.id ?: auto.firstOrNull()?.first ?: profiles.firstOrNull()?.id ?: "needle") }
     var busy by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf("") }
+    var previewing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<AutomationComposer.Draft?>(null) }
     var showScript by remember { mutableStateOf(false) }
@@ -627,9 +643,10 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
             val d = draft
             if (d == null) {
                 OutlinedTextField(prompt, { prompt = it.take(6000) }, label = { Text("What should happen, and when?") }, placeholder = { Text("Describe what it should do") }, minLines = 4, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-                Choice("Built by", provider, profiles.map { it.id to it.name } + listOf("needle" to "Needle 3 · simple actions, offline")) { provider = it }
-                if (provider != "needle") Text("Your description and Autom8's function list go to that model. No messages, contacts or secrets are included.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Writing it and checking it over…", style = MaterialTheme.typography.bodySmall) }
+                Choice("Built by", provider, auto + profiles.map { it.id to it.name } + listOf("needle" to "Needle 3 · simple actions, offline")) { provider = it }
+                val local = provider.startsWith("auto:") || dev.autom8.ai.AutomationComposer.onDevice(profiles.find { it.id == provider })
+                if (provider != "needle") Text(if (local) "Runs on this phone. Nothing is sent anywhere." else "Your description and Autom8's function list go to that model. No messages, contacts or secrets are included.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(step.ifBlank { "Writing it and checking it over" } + "…", style = MaterialTheme.typography.bodySmall) }
             } else {
                 Text(d.automation.name, style = MaterialTheme.typography.titleMedium)
                 if (d.description.isNotBlank()) Text(d.description, style = MaterialTheme.typography.bodyMedium)
@@ -644,8 +661,9 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
                 if ((d.automation.trigger == "location.enter" || d.automation.trigger == "location.exit") && d.options["lat"] == null) Callout("It needs a place that isn't saved yet: pick it in the automation's trigger settings after saving.", icon = Icons.Outlined.Place, color = Accent.Trigger)
                 TextButton(onClick = { showScript = !showScript }, contentPadding = PaddingValues(0.dp)) { Text(if (showScript) "Hide the script" else "Show the script") }
                 if (showScript) Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) { Text(d.automation.source, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp)) }
-                // Try it before keeping it.
+                // Try it before keeping it: first pretend (nothing happens on the phone), then for real.
                 if (d.diagnostics.isEmpty()) {
+                    OutlinedButton(onClick = { previewing = true }) { Icon(Icons.Outlined.Visibility, null); Spacer(Modifier.width(8.dp)); Text("Preview what it does") }
                     OutlinedButton(enabled = testState?.state != "running" || testRun == null, onClick = { val a = persist(d, false); testState = null; testLog = emptyList(); testRun = dev.autom8.runtime.Scheduler.test(app, a) }) {
                         Icon(Icons.Outlined.Science, null); Spacer(Modifier.width(8.dp)); Text(if (testRun == null) "Try it now" else "Try it again") }
                     if (testRun != null) Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
@@ -670,12 +688,20 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         if (d != null) Button(onClick = { val a = persist(d, turnOn && d.automation.trigger != "manual"); saved = null; onCreated(a) }) { Text("Save") }
         else Button(enabled = !busy && prompt.length >= 3, onClick = {
             busy = true; error = null
-            scope.launch { try { draft = withContext(Dispatchers.IO) { AutomationComposer.generate(app, prompt, profiles.find { it.id == provider }, provider == "needle") } } catch (e: Exception) { error = app.secrets.redact(e.message.orEmpty()) }; busy = false }
+            step = ""
+            scope.launch { try { draft = withContext(Dispatchers.IO) { AutomationComposer.generate(app, prompt, dev.autom8.ai.LocalModels.resolve(app, provider, profiles), provider == "needle", progress = { step = it }) } } catch (e: Exception) { error = app.secrets.redact(e.message.orEmpty()) }; busy = false }
         }) { Text("Build it") }
     }, dismissButton = {
         if (draft != null) TextButton(onClick = { saved?.let { dev.autom8.runtime.Scheduler.delete(app, it.id) }; saved = null; draft = null; testRun = null; testState = null }) { Text("Change it") }
         else TextButton(enabled = !busy, onClick = { cancel() }) { Text("Cancel") }
     })
+    draft?.takeIf { previewing }?.let { d ->
+        // Simulated with sample event details and the draft's own settings: nothing is sent, switched or saved.
+        TrySheet(app, d.automation.name, onDismiss = { previewing = false }) {
+            val payload = samplePayload(app, d.automation.id, d.automation.trigger).let { base -> if (d.options.isEmpty()) base else base + d.options.filterKeys { it in base } }
+            listOf(dev.autom8.runtime.TryMode.run(app, d.automation.copy(grants = d.requestedGrants), d.automation.trigger, payload))
+        }
+    }
 }
 
 /**
@@ -686,7 +712,9 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
 @Composable internal fun AiChangeDialog(app: Autom8App, current: Automation, onDismiss: () -> Unit, onApply: (AutomationComposer.Draft) -> Unit) {
     val profiles = dev.autom8.ai.LocalModels.profiles(app).filter { it.id == "local-small" || ModelFiles.ready(app, it.model) } + (if (app.db.get("settings", "geminiNano") == "Available") listOf(IntelligenceApi.NANO) else emptyList()) + app.integrations.profiles().filter { it.enabled }
     var request by remember { mutableStateOf("") }
-    var provider by remember { mutableStateOf(app.integrations.preferredProfile()?.id ?: profiles.firstOrNull()?.id) }
+    val auto = remember { dev.autom8.ai.LocalModels.autoChoices(app) }
+    var provider by remember { mutableStateOf(app.integrations.preferredProfile()?.id ?: auto.firstOrNull()?.first ?: profiles.firstOrNull()?.id) }
+    var step by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var draft by remember { mutableStateOf<AutomationComposer.Draft?>(null) }
@@ -698,8 +726,8 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
             if (profiles.isEmpty()) { Text("Add an AI model under Settings → AI models first."); return@Column }
             if (d == null) {
                 OutlinedTextField(request, { request = it.take(4000) }, label = { Text("What should change?") }, placeholder = { Text("Describe the change") }, minLines = 3, modifier = Modifier.fillMaxWidth(), enabled = !busy)
-                Choice("Changed by", provider ?: "", profiles.map { it.id to it.name }) { provider = it }
-                if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Changing it and checking it over…", style = MaterialTheme.typography.bodySmall) }
+                Choice("Changed by", provider ?: "", auto + profiles.map { it.id to it.name }) { provider = it }
+                if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(step.ifBlank { "Changing it and checking it over" } + "…", style = MaterialTheme.typography.bodySmall) }
             } else {
                 if (d.changed.isNotBlank()) Text(d.changed, style = MaterialTheme.typography.bodyLarge)
                 RowGroup {
@@ -735,9 +763,10 @@ private fun providerFor(p: AiProfile?) = when { p == null -> null; p.kind == "an
         if (d != null) Button(onClick = { onApply(d) }) { Text("Apply") }
         else Button(enabled = !busy && request.length >= 3 && provider != null, onClick = {
             busy = true; error = null
-            val p = profiles.find { it.id == provider } ?: return@Button
+            val p = dev.autom8.ai.LocalModels.resolve(app, provider, profiles) ?: run { busy = false; return@Button }
             val options = dev.autom8.runtime.TriggerOptions.get(app, current.id)
-            job = scope.launch { try { draft = withContext(Dispatchers.IO) { AutomationComposer.change(app, current, options, request, p) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = app.secrets.redact(e.message.orEmpty()) }; busy = false }
+            step = ""
+            job = scope.launch { try { draft = withContext(Dispatchers.IO) { AutomationComposer.change(app, current, options, request, p, progress = { step = it }) } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = app.secrets.redact(e.message.orEmpty()) }; busy = false }
         }) { Text("Change it") }
     }, dismissButton = {
         if (draft != null) TextButton(onClick = { draft = null }) { Text("Ask differently") }

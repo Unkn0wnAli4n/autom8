@@ -68,7 +68,7 @@ import kotlinx.coroutines.launch
         wide("top") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!RuntimeService.running) EngineBanner(app, flows, onMessage, onSettings)
             if (query.isEmpty()) NowStrip(app, flows, runs, onOpen, onMessage)
-            if (query.isEmpty()) BtwCard(app, flows, runs.firstOrNull()?.id, onOpen, onSettings)
+            if (query.isEmpty()) BtwCard(app, flows, runs.firstOrNull()?.id, onOpen, onSettings, onMessage)
             if (query.isEmpty() && fromAddons.isNotEmpty()) AddonElements(app, fromAddons)
             AiProblemBanner(app)
             CheckupBanner(app, flows, runs, onOpen, onSettings)
@@ -273,8 +273,9 @@ import kotlinx.coroutines.launch
 }
 
 /** "By the way": up to three things worth knowing right now (see [dev.autom8.system.Btw]). Tap one to open what it's about; the cross waves it away for a week. */
-@Composable private fun BtwCard(app: Autom8App, flows: List<Automation>, lastRun: String?, onOpen: (Automation) -> Unit, onSettings: () -> Unit) {
+@Composable private fun BtwCard(app: Autom8App, flows: List<Automation>, lastRun: String?, onOpen: (Automation) -> Unit, onSettings: () -> Unit, onMessage: (String) -> Unit = {}) {
     var tick by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
     var all by remember { mutableStateOf(false) }
     val items by produceState(emptyList<dev.autom8.system.Btw.Item>(), flows.size, lastRun, tick) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.system.Btw.now(app) }.getOrDefault(emptyList()) } }
@@ -291,6 +292,8 @@ import kotlinx.coroutines.launch
                         Text(it.text, style = MaterialTheme.typography.bodyMedium)
                         it.from?.let { f -> Text("from $f", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                     it.run?.let { id -> flows.firstOrNull { f -> f.id == id } }?.let { a -> TextButton(onClick = { Scheduler.enqueue(app, a); dev.autom8.system.Btw.dismiss(app, it.id); tick++ }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Run again") } }
+                    if (it.schedule != null) target?.let { a -> TextButton(onClick = { val t = it.schedule; scope.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.autom8.system.Habits.schedule(app, a, t) }; dev.autom8.system.Btw.dismiss(app, it.id); tick++; onMessage("“${a.name}” now starts by itself at ${t.time}. Change it in its trigger settings.") } }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Start at ${it.schedule.time}") } }
+                    it.suggestion?.let { sg -> TextButton(onClick = { scope.launch { val made = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.autom8.system.Habits.accept(app, sg) }; dev.autom8.system.Btw.dismiss(app, it.id); tick++; onOpen(made) } }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Make it") } }
                     IconButton(onClick = { dev.autom8.system.Btw.dismiss(app, it.id); tick++ }, modifier = Modifier.size(36.dp)) { Icon(Icons.Outlined.Close, "Not interested", Modifier.size(16.dp)) }
                 }
             }

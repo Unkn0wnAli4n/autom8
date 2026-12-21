@@ -23,6 +23,8 @@ class DeviceEvents: BroadcastReceiver() {
             }
             Intent.ACTION_SCREEN_ON -> {runCatching {Gestures.onWake(context)};Scheduler.dispatch(context,"screen.on")}
             Intent.ACTION_SCREEN_OFF -> Scheduler.dispatch(context,"screen.off")
+            // Switched by hand (for suggested automations); the first, sticky one is only the current state.
+            android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED,android.media.AudioManager.RINGER_MODE_CHANGED_ACTION -> if(!isInitialStickyBroadcast)dev.autom8.system.Habits.onBroadcast(context,intent)
         }
     }
 }

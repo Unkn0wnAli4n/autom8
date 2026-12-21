@@ -277,6 +277,7 @@ private fun outcome(state: String) = when (state) { "succeeded" -> "ok"; "runnin
 @Composable private fun RunFix(app: Autom8App, r: Run, logs: List<Entry>) {
     val automation = remember(r.automationId) { app.db.automation(r.automationId) } ?: return
     var busy by remember(r.id) { mutableStateOf(false) }
+    var step by remember(r.id) { mutableStateOf("") }
     var fix by remember(r.id) { mutableStateOf<dev.autom8.ai.AutomationComposer.Fix?>(null) }
     var problem by remember(r.id) { mutableStateOf<String?>(null) }
     var applied by remember(r.id) { mutableStateOf(false) }
@@ -314,8 +315,8 @@ private fun outcome(state: String) = when (state) { "succeeded" -> "ok"; "runnin
             problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             if (fix == null) OutlinedButton(enabled = !busy, onClick = {
                 busy = true; problem = null
-                scope.launch { runCatching { withContext(Dispatchers.IO) { dev.autom8.ai.AutomationComposer.fix(app, automation, r.error, logs.map { "${it.level}: ${it.message}" }) } }.onSuccess { fix = it }.onFailure { problem = app.secrets.redact(it.message ?: "The AI couldn't look at it") }; busy = false }
-            }) { if (busy) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text("Looking at it…") } else { Icon(Icons.Outlined.AutoFixHigh, null); Spacer(Modifier.width(8.dp)); Text(if (known != null) "Ask AI anyway" else "Explain and fix with AI") } }
+                scope.launch { runCatching { withContext(Dispatchers.IO) { dev.autom8.ai.AutomationComposer.fix(app, automation, r.error, logs.map { "${it.level}: ${it.message}" }, progress = { step = it }) } }.onSuccess { fix = it }.onFailure { problem = app.secrets.redact(it.message ?: "The AI couldn't look at it") }; busy = false }
+            }) { if (busy) { CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text(step.ifBlank { "Looking at it" } + "…") } else { Icon(Icons.Outlined.AutoFixHigh, null); Spacer(Modifier.width(8.dp)); Text(if (known != null) "Ask AI anyway" else "Explain and fix with AI") } }
         }
     }
 }

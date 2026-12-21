@@ -84,6 +84,31 @@ object ModelFiles {
         return allSpecifications(context).filter {it.getString("bundle")!=bundle && it.getString("sha256")==spec.getString("sha256") && ready(context,it.getString("bundle"))}
             .map {File(root(context),"${it.getString("bundle")}/${it.getString("path")}")}.firstOrNull {it.isFile && it.length()==spec.getLong("bytes")}
     }
+    /**
+     * Installs a bundle from a file the person already has (copied to the phone from a computer, say), instead of
+     * downloading it. Accepted only when it is byte for byte the bundle's pinned file (same size and SHA-256).
+     */
+    fun installFrom(context:Context,bundle:String,input:java.io.InputStream,cancelled:()->Boolean={false},progress:(Long,Long)->Unit={_,_->}) {
+        val specs=specifications(context,bundle);require(specs.size==1) {"This model can only be downloaded"}
+        val s=specs.single();val path=s.getString("path");require(!path.contains("..") && !path.startsWith('/'))
+        val file=File(root(context),"$bundle/$path").apply {parentFile!!.mkdirs()}
+        val temp=File(file.path+".copy");val total=s.getLong("bytes")
+        require(root(context).usableSpace>total+200_000_000L) {"Not enough free space: it needs ${total/1_000_000} MB"}
+        try {
+            val md=MessageDigest.getInstance("SHA-256");var read=0L;var last=0L
+            input.use {inp->temp.outputStream().use {out->val buffer=ByteArray(262144);while(true) {check(!cancelled()) {"Cancelled"};val n=inp.read(buffer);if(n<0)break;read+=n
+                require(read<=total) {"That isn't the right file: it's bigger than this model"};md.update(buffer,0,n);out.write(buffer,0,n)
+                val now=System.nanoTime();if(now-last>500_000_000L) {last=now;progress(read,total)}}}}
+            require(read==total) {"That isn't the right file: it's ${read/1_000_000} MB, this model is ${total/1_000_000} MB"}
+            require(md.digest().joinToString("") {"%02x".format(it)}==s.getString("sha256")) {"That file isn't this model (its contents don't match). Pick the exact file this model downloads: $path"}
+            check(temp.renameTo(file)) {"Couldn't move the file into place"}
+        } finally {temp.delete()}
+        File(root(context),"$bundle/.verified").writeText(s.getString("sha256"))
+        context.autom8.db.set("model_errors",bundle,null)
+        context.autom8.refreshRegistry()
+    }
+    /** The file name a bundle's single file has (to say which file to pick), or null for bundles of several files. */
+    fun fileName(context:Context,bundle:String):String? = specifications(context,bundle).singleOrNull()?.getString("path")?.substringAfterLast('/')
     fun hash(file:File):String {val md=MessageDigest.getInstance("SHA-256");file.inputStream().use {input->val bytes=ByteArray(262144);while(true) {val n=input.read(bytes);if(n<0)break;md.update(bytes,0,n)}};return md.digest().joinToString("") {"%02x".format(it)}}
     fun request(context:Context,bundle:String) {
         val work=OneTimeWorkRequestBuilder<ModelDownloadWorker>().setInputData(workDataOf("bundle" to bundle)).addTag("models").build()

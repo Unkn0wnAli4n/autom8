@@ -447,7 +447,7 @@ internal val DocTopics: List<DocTopic> = listOf(
             "Before a calendar event · Calendar event starts" to "Minutes before, and optionally only events whose title contains a word (like “shift”). event.title, event.start, event.event.",
             "Arrive at / Leave a place" to "“Use where I am now”, a name and a radius. Needs location “all the time”.",
             "Wi-Fi · Bluetooth · Headphones" to "Optionally a particular network or device name. event.ssid / event.device.",
-            "Phone ringing · answered · ended" to "event.missed on Call ended.",
+            "Phone ringing · answered · ended" to "On Call ended: event.missed, and event.number and event.name for who it was (needs call log access).",
             "App closed · Text appears on screen" to "Optionally one app; the text trigger fires when the text appears (Autom8 UI automation).",
             "Shake · Face down · Face up" to "Motion gestures.",
             "NFC tag" to "Write autom8://tag/<name> onto a sticker with any NFC writer app; event.tag.",

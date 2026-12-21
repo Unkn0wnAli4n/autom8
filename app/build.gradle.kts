@@ -97,6 +97,7 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 // The watch app travels inside the GitHub release build of the phone app (assets/watch/autom8-watch.apk), so the phone can update

@@ -493,6 +493,7 @@ In the page:
 | `autom8.hole` | `{x, y, r}` of the camera hole inside the page, when `area` is `"camera"`. |
 | `autom8.resize(width, height, shift)` | Changes the window's size. Do it while nothing is showing: the page's own size follows a moment later, so wait for `innerWidth` to change before drawing. |
 | `autom8.region(x, y, width, height)` | Only that part of the window takes touches; the rest passes them through. A width of 0 means the whole window again. Works where `autom8.canRegion` is true (Android 13 and up, with Autom8's accessibility service on). |
+| `autom8.touchable(on)` | `false`: the whole window lets touches through (use it while the overlay shows nothing to touch); `true`: it takes them again. Any Android version. Check `autom8.touchable` exists first; older app versions don't have it. |
 | `autom8.focus(on)` | `true` lets the page take the keyboard, for a text box. |
 | `autom8.outside(on)` | `true`: a touch anywhere else on the screen arrives in `autom8.on` as `{outside = true}` (it still reaches the app underneath). |
 | `autom8.haptic(kind)` | A small buzz: `"tick"`, `"click"`, `"heavy"`, `"ok"` or `"no"`. |

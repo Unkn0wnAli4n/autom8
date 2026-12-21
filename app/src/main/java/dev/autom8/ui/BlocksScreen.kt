@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.isActive
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,7 +61,7 @@ internal val LocalBlockActions = staticCompositionLocalOf<BlockActions> { error(
     val positions = remember { mutableStateMapOf<Int, Float>() }
     val scope = rememberCoroutineScope()
     fun containerPaths(list: List<Block>, path: String): List<String> = list.flatMapIndexed { i, b -> if (b.children == null) emptyList() else listOf("$path/$i") + containerPaths(b.children, "$path/$i/c") + containerPaths(b.otherwise, "$path/$i/o") }
-    val ctx = remember(source, trigger) { FlowContext(app, trigger, Variables.declared(source), Functions.defined(source)) }
+    val ctx = remember(source, trigger) { FlowContext(app, trigger, Variables.declared(source), Functions.defined(source), source) }
     var variables by remember { mutableStateOf(false) }
     LaunchedEffect(drag.id) {
         while (drag.id != null) {
@@ -354,14 +357,20 @@ private val starters = listOf(
 /** Palette sheet, then the chosen block's editor; the block is only added when the editor is applied. */
 @Composable internal fun AddStepFlow(app: Autom8App, ctx: FlowContext, onDismiss: () -> Unit, onAdd: (Block) -> Unit) {
     var pending by remember { mutableStateOf<Block?>(null) }
-    if (pending == null) StepPalette(app, onDismiss) { b -> if (b.kind == BlockKind.Lua && b.code.startsWith("do return")) onAdd(b) else pending = b }
+    if (pending == null) StepPalette(app, ctx, onDismiss) { b -> if (b.kind == BlockKind.Lua && b.code.startsWith("do return")) onAdd(b) else pending = b }
     pending?.let { b -> BlockEditor(app, b, ctx, onDismiss = { pending = null; onDismiss() }) { onAdd(it) } }
 }
 
-@Composable private fun StepPalette(app: Autom8App, onDismiss: () -> Unit, onPick: (Block) -> Unit) {
+@Composable private fun StepPalette(app: Autom8App, ctx: FlowContext, onDismiss: () -> Unit, onPick: (Block) -> Unit) {
     var search by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
     val caps = remember { app.registry.capabilities().filter { it.path !in HiddenActions } }
+    // A next step from an on-device model, shown at the top once it's ready (only for plain action calls).
+    val suggested by produceState<String?>(null) {
+        if (!dev.autom8.ai.CodeSuggest.enabled(app)) return@produceState
+        value = withContext(Dispatchers.IO) { runCatching { dev.autom8.ai.CodeSuggest.suggest(app, ctx.source, ctx.trigger, "") { !isActive } }.getOrNull() }
+            ?.takeIf { l -> Regex("^\\s*[a-z]\\w*\\.[A-Za-z.]+\\(").containsMatchIn(l) }
+    }
     // On a short screen (sideways, keyboard up) the title folds into the search box, so the list keeps some room.
     val short = shortScreen()
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), dragHandle = if (short) null else ({ BottomSheetDefaults.DragHandle() })) {
@@ -371,6 +380,11 @@ private val starters = listOf(
         }
         LazyColumn(Modifier.fillMaxWidth().imePadding(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val q = search.trim()
+            if (q.isEmpty()) suggested?.let { line -> item(key = "suggested") {
+                SectionHeader("Suggested next step")
+                val path = line.trim().substringBefore('(')
+                PaletteRow(friendlyAction(path), line.trim(), Icons.Outlined.AutoAwesome, Accent.Ai) { onPick(Block(kind = BlockKind.Action, code = line.trim() + "\n")) }
+            } }
             val basics = starters.filter { q.isEmpty() || it.title.contains(q, true) || it.body.contains(q, true) }
             if (basics.isNotEmpty()) item { SectionHeader("Basics") }
             items(basics, key = { "s-" + it.title }) { s -> PaletteRow(s.title, s.body, s.icon, s.color) { onPick(s.make()) } }

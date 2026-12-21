@@ -15,7 +15,9 @@ import dev.autom8.data.Automation
 object Btw {
     /** [open]: an automation's id, "settings", "insights", or null. [weight]: higher is more worth saying now. */
     data class Item(val id: String, val text: String, val kind: String, val open: String? = null, val weight: Int = 0, val from: String? = null,
-        /** An automation (its id) that one tap can run again from here. */ val run: String? = null)
+        /** An automation (its id) that one tap can run again from here. */ val run: String? = null,
+        /** For an automation run by hand at the same time: when it could start by itself (one tap sets it). */ val schedule: Habits.Typical? = null,
+        /** A new automation for something done by hand at the same time (one tap makes it). */ val suggestion: Habits.Suggestion? = null)
 
     private const val DAY = 86_400_000L
     private fun db(c: Context) = c.autom8.db
@@ -102,6 +104,12 @@ object Btw {
                 }
             }
         }
+        // When each automation was run by hand, over four weeks.
+        val byHand = HashMap<String, MutableList<Long>>()
+        runCatching {
+            app.db.readableDatabase.rawQuery("SELECT automation_id,started FROM runs WHERE started>? AND NOT EXISTS (SELECT 1 FROM logs WHERE run_id=runs.id AND message LIKE 'Started by %')", arrayOf((now - 28 * DAY).toString())).use { q ->
+                while (q.moveToNext()) byHand.getOrPut(q.getString(0)) { ArrayList() } += q.getLong(1) }
+        }
         val everRan = runCatching { app.db.readableDatabase.rawQuery("SELECT automation_id,MAX(started) FROM runs GROUP BY automation_id", null).use { q -> buildMap { while (q.moveToNext()) put(q.getString(0), q.getLong(1)) } } }.getOrDefault(emptyMap())
         for (a in flows) {
             val s = seen[a.id]; val last = everRan[a.id] ?: 0L
@@ -114,16 +122,16 @@ object Btw {
             // On, waiting for something, and nothing has set it off for a month.
             if (a.id !in addons && a.enabled && a.trigger != "manual" && now - a.updated > 30 * DAY && last > 0 && now - last > 30 * DAY)
                 out += Item("stale:${a.id}:${last / DAY}", "“${a.name}” is on but hasn't run since ${date.format(java.util.Date(last))}. Still needed?", "stale", a.id, 20)
-            // Run by hand again and again at the same time of day: it could set itself off.
-            if (a.id !in addons && a.trigger == "manual" && s != null && s.week >= 4) {
-                val (hour, n) = s.hours.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.toPair()
-                val near = s.hours.count { kotlin.math.abs(it - hour) <= 1 || kotlin.math.abs(it - hour) == 23 }
-                if (near >= 3 && n >= 2) out += Item("byhand:${a.id}:$hour", "You've run “${a.name}” by hand ${s.week} times this week, mostly around %02d:00. It could start itself.".format(hour), "habit", a.id, 40)
-            }
+            // Run by hand again and again at the same time of day: it could start itself then.
+            if (a.id !in addons && a.trigger == "manual" && s != null && s.week >= 3) byHand[a.id]?.let { times -> Habits.typical(times, least = 4) }?.let { t ->
+                out += Item("byhand:${a.id}:${t.time}", "You run “${a.name}” by hand ${t.words} around ${t.time}. It could start itself then.", "habit", a.id, 40, schedule = t) }
             // The last run came close to the time it's allowed.
             if (s != null && s.lastState == "succeeded" && a.timeoutSeconds >= 20 && s.lastTook > a.timeoutSeconds * 800L && now - s.last < 3 * DAY)
                 out += Item("slow:${a.id}:${s.last / DAY}", "“${a.name}” took ${s.lastTook / 1000} s of the ${a.timeoutSeconds} s it's allowed. One slow day and it gets cut off.", "slow", a.id, 35)
         }
+        // Switched by hand at about the same time on most days: an automation could do it.
+        runCatching { Habits.suggestions(c, flows).forEach { out += Item(it.key, it.text, "habit", null, 42, suggestion = it) } }
+
         // Off for a long time, and several of them: tidy up?
         flows.filter { it.id !in addons && !it.enabled && now - it.updated > 60 * DAY && (everRan[it.id] ?: 0L) < now - 60 * DAY }.takeIf { it.size >= 3 }?.let { old ->
             out += Item("unused:${old.size}", "${old.size} automations have been off and untouched for two months (${old.take(2).joinToString { it.name }}…).", "tidy", null, 5) }

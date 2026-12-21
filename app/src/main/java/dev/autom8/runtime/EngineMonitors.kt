@@ -187,7 +187,9 @@ class EngineMonitors(private val context: Context) {
             when (state) {
                 android.telephony.TelephonyManager.CALL_STATE_RINGING -> Scheduler.dispatch(context, "call.ringing")
                 android.telephony.TelephonyManager.CALL_STATE_OFFHOOK -> if (last == android.telephony.TelephonyManager.CALL_STATE_RINGING) Scheduler.dispatch(context, "call.answered")
-                android.telephony.TelephonyManager.CALL_STATE_IDLE -> if (last != android.telephony.TelephonyManager.CALL_STATE_IDLE) Scheduler.dispatch(context, "call.ended", mapOf("missed" to (last == android.telephony.TelephonyManager.CALL_STATE_RINGING)))
+                android.telephony.TelephonyManager.CALL_STATE_IDLE -> if (last != android.telephony.TelephonyManager.CALL_STATE_IDLE) { val missed = last == android.telephony.TelephonyManager.CALL_STATE_RINGING
+                    // Who it was comes from the call log, which Android writes a moment after the call ends.
+                    Thread { Thread.sleep(1500); Scheduler.dispatch(context, "call.ended", mapOf("missed" to missed) + lastCall()) }.apply { isDaemon = true }.start() }
             }
             last = state
         }
@@ -195,6 +197,16 @@ class EngineMonitors(private val context: Context) {
             val cb = object : android.telephony.TelephonyCallback(), android.telephony.TelephonyCallback.CallStateListener { override fun onCallStateChanged(state: Int) = on(state) }
             tm.registerTelephonyCallback(context.mainExecutor, cb); calls = cb
         }
+    }
+    /** The latest call log entry (number, name if it's a contact), if Autom8 may read the call log and it's from the last minute. */
+    private fun lastCall(): Map<String, Any?> {
+        if (!granted(Manifest.permission.READ_CALL_LOG)) return emptyMap()
+        return runCatching {
+            context.contentResolver.query(android.provider.CallLog.Calls.CONTENT_URI, arrayOf(android.provider.CallLog.Calls.NUMBER, android.provider.CallLog.Calls.CACHED_NAME, android.provider.CallLog.Calls.DATE, android.provider.CallLog.Calls.DURATION), null, null, android.provider.CallLog.Calls.DATE + " DESC")?.use { c ->
+                if (!c.moveToFirst() || System.currentTimeMillis() - (c.getLong(2) + c.getLong(3) * 1000) > 60_000) emptyMap()
+                else mapOf("number" to c.getString(0).orEmpty(), "name" to c.getString(1).orEmpty(), "seconds" to c.getLong(3))
+            }
+        }.getOrNull() ?: emptyMap()
     }
     private fun stopCalls() {
         if (Build.VERSION.SDK_INT >= 31) (calls as? android.telephony.TelephonyCallback)?.let { context.getSystemService(android.telephony.TelephonyManager::class.java).unregisterTelephonyCallback(it) }

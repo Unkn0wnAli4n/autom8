@@ -20,6 +20,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.isActive
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import dev.autom8.Autom8App
 import dev.autom8.core.*
 import dev.autom8.data.*
@@ -74,6 +77,9 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     var deleting by remember { mutableStateOf(false) }
     var deleted by remember { mutableStateOf(false) }
     var triggerSheet by remember { mutableStateOf(false) }
+    // A suggested next line (line index, text) from an on-device model, offered on a fresh empty line.
+    var suggestion by remember { mutableStateOf<Pair<Int, String>?>(null) }
+    val suggesting = remember { dev.autom8.ai.CodeSuggest.enabled(context) }
     var triggerOptions by remember { mutableStateOf<String?>(null) }
     var settingsSheet by remember { mutableStateOf(false) }
     var picker by remember { mutableStateOf<Int?>(null) }
@@ -115,6 +121,16 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     DisposableEffect(original.id) { onDispose { if (!deleted && !app.db.isDeleted(original.id)) app.db.save(latest); editor.release() } }
     LaunchedEffect(name, source, trigger, enabled, grants, timeout, group) { status = "Saving…"; delay(400); save() }
     LaunchedEffect(source) { delay(300); findings = withContext(Dispatchers.Default) { Diagnostics(registry).check(source) }; editor.invalidateDiagnostics() }
+    LaunchedEffect(source, codeMode) {
+        suggestion = null
+        if (!suggesting || !codeMode) return@LaunchedEffect
+        delay(800)
+        val l = runCatching { editor.cursor.leftLine }.getOrNull() ?: return@LaunchedEffect
+        if (editor.text.getLineString(l).isNotBlank()) return@LaunchedEffect
+        val before = (0 until l).joinToString("\n") { editor.text.getLineString(it) }
+        val next = withContext(Dispatchers.IO) { runCatching { dev.autom8.ai.CodeSuggest.suggest(app, before, trigger, name) { !isActive } }.getOrNull() }
+        if (next != null && editor.cursor.leftLine == l && editor.text.getLineString(l).isBlank()) suggestion = l to next
+    }
     LaunchedEffect(codeMode, blueprint) { app.db.set("settings", "editorMode.${original.id}", if (codeMode) "lua" else if (blueprint) "blueprint" else "blocks") }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch { try { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(app.db.export(current())) } }; status = "Exported" } catch (e: Exception) { error = e.message } }
@@ -144,7 +160,16 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                 navigationIcon = { IconButton(onClick = { back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 actions = {
                     if (landscape) {
-                        IconButton(onClick = { codeMode = !codeMode }) { Icon(if (codeMode) Icons.Outlined.Widgets else Icons.Outlined.Code, if (codeMode) "Show blocks" else "Show Lua") }
+                        // The three views, as in portrait's switch: the one showing is highlighted.
+                        Row(Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, Square).padding(2.dp)) {
+                            listOf(Triple("Blocks", Icons.Outlined.Widgets, !codeMode && !blueprint), Triple("Blueprint", Icons.Outlined.AccountTree, !codeMode && blueprint), Triple("Lua", Icons.Outlined.Code, codeMode)).forEach { (label, icon, on) ->
+                                IconButton(onClick = { when (label) { "Lua" -> codeMode = true; "Blueprint" -> { codeMode = false; blueprint = true }; else -> { codeMode = false; blueprint = false } } },
+                                    modifier = Modifier.size(40.dp).background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = .14f) else androidx.compose.ui.graphics.Color.Transparent, Square)) {
+                                    Icon(icon, "Show $label", tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.width(4.dp))
                         IconButton(onClick = { testing = true }) { Icon(Icons.Outlined.Science, "Test with sample event") }
                         IconButton(onClick = { runNow() }) { Icon(Icons.Outlined.PlayArrow, "Run") }
                     }
@@ -206,6 +231,19 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     }, bottomBar = {
         Surface(tonalElevation = 3.dp) {
             Column(Modifier.navigationBarsPadding().imePadding()) {
+                if (codeMode && suggestion != null) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val line = suggestion!!
+                    AssistChip(onClick = {
+                        runCatching {
+                            val l = line.first.coerceAtMost(editor.lineCount - 1)
+                            editor.text.replace(l, 0, l, editor.text.getColumnCount(l), line.second)
+                            editor.setSelection(l, editor.text.getColumnCount(l))
+                        }
+                        suggestion = null
+                    }, label = { Text(line.second.trim(), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                        leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp)) }, modifier = Modifier.weight(1f).semantics { contentDescription = "Suggested next line: ${line.second.trim()}. Tap to insert" })
+                    IconButton(onClick = { suggestion = null }) { Icon(Icons.Outlined.Close, "Dismiss suggestion") }
+                }
                 if (codeMode) LuaKeyBar(editor, onInsertMenu = { picker = it }, onFormat = {
                     val line = editor.cursor.leftLine
                     changeSource(LuaFormat.reindent(source)); editor.post { runCatching { editor.setSelection(line.coerceAtMost(editor.lineCount - 1), editor.text.getColumnCount(line.coerceAtMost(editor.lineCount - 1))) } }
@@ -591,6 +629,7 @@ internal fun samplePayload(app: Autom8App, optionsId: String, trigger: String): 
         "messages.received" -> mapOf("text" to "hey, you around later?", "sender" to "Alex", "conversationId" to "", "isGroup" to false, "canReply" to true)
         "notification.received" -> mapOf("title" to "Sample title", "text" to "Sample text")
         "battery.changed" -> mapOf("percent" to 15)
+        "call.ended" -> mapOf("missed" to true, "number" to "+15550100", "name" to "Alex", "seconds" to 0)
         "data.changed" -> mapOf("origin" to "test")
         else -> eventFields(trigger).map { it.first.removePrefix("event.") }.filter { it != "time" }.associateWith { typedSample(sampleFor(trigger, o, it)) }
     }

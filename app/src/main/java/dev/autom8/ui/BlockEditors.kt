@@ -25,7 +25,7 @@ import dev.autom8.workflow.Conditions.Kind
 import dev.autom8.workflow.Conditions.Op
 
 /** What an editor knows about the flow it's editing: used for suggestions. */
-internal data class FlowContext(val app: Autom8App, val trigger: String, val variables: List<String>, val functions: List<Functions.Signature> = emptyList()) {
+internal data class FlowContext(val app: Autom8App, val trigger: String, val variables: List<String>, val functions: List<Functions.Signature> = emptyList(), val source: String = "") {
     val eventFields: List<Pair<String, String>> get() = eventFields(trigger)
     val sharedKeys: List<String> get() = app.registry.symbols().filter { it.path.startsWith("data.keys.") }.map { it.path.removePrefix("data.keys.") }
 }

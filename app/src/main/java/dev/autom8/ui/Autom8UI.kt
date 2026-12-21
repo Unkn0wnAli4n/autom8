@@ -9,9 +9,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Storage
@@ -121,20 +123,31 @@ internal sealed interface Overlay {
                 val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
                 Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (wide) {
-                    // The page's main action sits at the top of the rail, where it covers nothing.
-                    NavigationRail(containerColor = MaterialTheme.colorScheme.background, header = {
-                        when (page) {
-                            AUTOMATIONS_TAB -> SmallFloatingActionButton(onClick = { creating = true }, shape = Square, modifier = Modifier.padding(top = 4.dp)) { Icon(Icons.Outlined.Add, "New automation") }
-                            ADDONS_TAB -> SmallFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, shape = Square, modifier = Modifier.padding(top = 4.dp)) { Icon(Icons.Outlined.FileOpen, "Import an add-on") }
-                        }
-                    }, modifier = Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))) {
-                        Spacer(Modifier.weight(1f))
+                    // A slim rail: the page's main action on top, then the tabs sharing the rest of the height, each tappable across its whole share.
+                    // On a screen too short for that, the tabs keep a minimum size and the rail scrolls.
+                    val short = shortScreen()
+                    BoxWithConstraints(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)).width(if (short) 64.dp else 76.dp)) {
+                    val slot = if (short) 48.dp else 64.dp
+                    val fits = maxHeight >= 64.dp + slot * destinations.size
+                    Column(Modifier.fillMaxWidth().then(if (fits) Modifier.fillMaxHeight() else Modifier.verticalScroll(rememberScrollState())).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        // The action's place is kept on every page, so the tabs below never move.
+                        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) { when (page) {
+                            AUTOMATIONS_TAB -> SmallFloatingActionButton(onClick = { creating = true }, shape = Square) { Icon(Icons.Outlined.Add, "New automation") }
+                            ADDONS_TAB -> SmallFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, shape = Square) { Icon(Icons.Outlined.FileOpen, "Import an add-on") }
+                        } }
+                        Spacer(Modifier.height(6.dp))
                         destinations.forEachIndexed { i, d ->
-                            NavigationRailItem(page == i, { page = i }, alwaysShowLabel = !shortScreen(), icon = { BadgedBox(badge = { if (i == LIBRARY_TAB && dev.autom8.system.Library.inbox.value.isNotEmpty()) Badge { Text("${dev.autom8.system.Library.inbox.value.size}") } }) { Icon(if (page == i) d.selectedIcon else d.icon, d.label) } },
-                                label = { Text(d.label, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified), fontWeight = if (page == i) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false) },
-                                colors = NavigationRailItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f), selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
+                            val on = page == i
+                            val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            Column(Modifier.fillMaxWidth().then(if (fits) Modifier.weight(1f) else Modifier.height(slot)).clickable(role = androidx.compose.ui.semantics.Role.Tab) { page = i },
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                                Box(Modifier.size(width = 52.dp, height = 32.dp).background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent, Square), contentAlignment = Alignment.Center) {
+                                    BadgedBox(badge = { if (i == LIBRARY_TAB && dev.autom8.system.Library.inbox.value.isNotEmpty()) Badge { Text("${dev.autom8.system.Library.inbox.value.size}") } }) { Icon(if (on) d.selectedIcon else d.icon, d.label, tint = tint, modifier = Modifier.size(24.dp)) }
+                                }
+                                if (!short) Text(d.label, color = tint, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified, fontSize = 11.sp), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 3.dp))
+                            }
                         }
-                        Spacer(Modifier.weight(1f))
+                    }
                     }
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
@@ -148,7 +161,8 @@ internal sealed interface Overlay {
                                 InboxButton(app) { inboxOpen = true }
                                 ProfileButton(app)
                             },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
+                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                            windowInsets = if (wide) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End) else TopAppBarDefaults.windowInsets
                         ); HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
                     },
                     bottomBar = { if (!wide) {
@@ -170,14 +184,15 @@ internal sealed interface Overlay {
                         }
                     } },
                     snackbarHost = { SnackbarHost(snack) },
-                    containerColor = MaterialTheme.colorScheme.background
+                    containerColor = MaterialTheme.colorScheme.background,
+                    contentWindowInsets = if (wide) ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Vertical + WindowInsetsSides.End) else ScaffoldDefaults.contentWindowInsets
                 ) { padding ->
-                    // Lines stay a readable length on wide screens: the content is centred, at most 840 dp wide.
-                    val m = Modifier.padding(padding).widthIn(max = 840.dp)
+                    // The page starts right by the rail; only on very wide screens (tablets) are lines kept from getting too long.
+                    val m = Modifier.padding(padding).widthIn(max = 1200.dp)
                     androidx.compose.animation.AnimatedContent(page, label = "tab", transitionSpec = {
                         (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
                     }) { tab ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
                     when (tab) {
                         AUTOMATIONS_TAB -> AutomationsScreen(m, app, listed, runs, onOpen = { editing = it.id }, onCreate = { creating = true }, onChanged = { revision++ }, onMessage = { message = it }, onSettings = { settings = "" })
                         ACTIVITY_TAB -> Column(m) {

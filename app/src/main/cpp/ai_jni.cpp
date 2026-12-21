@@ -167,7 +167,7 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_autom8_ai_LocalChat_nativeTempl
     jbyteArray result = e->NewByteArray(out.size()); if (result) e->SetByteArrayRegion(result, 0, out.size(), reinterpret_cast<const jbyte*>(out.data())); return result;
 }
 
-extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_autom8_ai_LocalChat_nativeChat(JNIEnv* e, jobject, jstring path, jbyteArray input, jint count, jfloat temperature, jlong timeout, jlong request, jint accel, jint threads, jstring dir) {
+extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_autom8_ai_LocalChat_nativeChat(JNIEnv* e, jobject, jstring path, jbyteArray input, jint count, jfloat temperature, jlong timeout, jlong request, jint accel, jint threads, jstring dir, jbyteArray grammar) {
     std::lock_guard<std::mutex> lock(guard);
     load_backends(string_value(e, dir));
     active.store(request); stop.store(false); deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
@@ -200,6 +200,14 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_autom8_ai_LocalChat_nativeChat(
     }
     stats.prompt_ms = ms_since(t0);
     auto sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    // A grammar (GBNF) limits every token to ones that keep the reply inside its shape, so small models can't drift into invalid output.
+    if (grammar) {
+        const jsize g = e->GetArrayLength(grammar);
+        std::string rules(static_cast<size_t>(g), '\0'); e->GetByteArrayRegion(grammar, 0, g, reinterpret_cast<jbyte*>(rules.data()));
+        auto* constrained = llama_sampler_init_grammar(vocab, rules.c_str(), "root");
+        if (!constrained) { llama_sampler_free(sampler); finish(); fail(e, "Local model: the answer's shape (grammar) is invalid"); return nullptr; }
+        llama_sampler_chain_add(sampler, constrained);
+    }
     if (temperature <= 0) llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
     else { llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40)); llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.9, 1)); llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature)); llama_sampler_chain_add(sampler, llama_sampler_init_dist(42)); }
     std::string answer;

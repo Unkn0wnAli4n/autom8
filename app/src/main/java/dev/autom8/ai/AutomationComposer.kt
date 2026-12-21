@@ -24,7 +24,7 @@ object AutomationComposer {
         "messages.received" to "text, sender, conversation, app, isGroup, canReply, messageId",
         "battery.changed" to "percent", "wifi.connected" to "ssid", "wifi.disconnected" to "ssid", "bluetooth.connected" to "device, address, kind", "bluetooth.disconnected" to "device, address, kind", "bluetooth.battery" to "device, address, kind, percent, before",
         "headphones.connected" to "device", "headphones.disconnected" to "device", "location.enter" to "place, distance, lat, lon", "location.exit" to "place, distance, lat, lon",
-        "call.ended" to "missed (boolean)", "app.foreground" to "app, package", "app.closed" to "app, package", "app.used" to "app, package, minutes", "voice.command" to "text, source",
+        "call.ended" to "missed (boolean), number (who called, if call log access is on), name (their contact name or empty), seconds (how long it lasted)", "app.foreground" to "app, package", "app.closed" to "app, package", "app.used" to "app, package, minutes", "voice.command" to "text, source",
         "webhook" to "text, title, topic", "custom" to "name, data", "nfc.tag" to "tag", "screen.text" to "text, package", "calendar.before" to "title, start (ms), event", "calendar.start" to "title, start (ms), event",
         "time.daily" to "time", "interval" to "every (minutes)", "data.changed" to "key, origin", "gesture.drawn" to "gesture (its name), score", "clipboard.changed" to "text", "qr.scanned" to "text", "share.received" to "text, url, subject, uri, type, from", "email.received" to "id, from, fromAddress, subject, text, time",
         "steps.goal" to "steps, goal", "screentime.limit" to "minutes, limit, app (if it's for one app)", "car.parked" to "lat, lon, device", "flashlight.on" to "on", "flashlight.off" to "on", "camera.inUse" to "inUse, camera", "camera.released" to "inUse, camera",
@@ -151,10 +151,25 @@ To speak: tts.speak."""
      * Changes an existing automation as asked ("also turn on Bluetooth", "not on weekends", "remove the text"): the
      * whole automation comes back, checked like a new one, with what was changed. Nothing is saved here.
      */
-    fun change(context:Context,a:Automation,options:Map<String,Any?>,request:String,profile:AiProfile,cancelled:()->Boolean={false}):Draft =
-        generate(context,request,profile,needle=false,cancelled=cancelled,existing=a,existingOptions=options)
+    fun change(context:Context,a:Automation,options:Map<String,Any?>,request:String,profile:AiProfile,cancelled:()->Boolean={false},progress:(String)->Unit={}):Draft =
+        generate(context,request,profile,needle=false,cancelled=cancelled,existing=a,existingOptions=options,progress=progress)
 
-    fun generate(context:Context,prompt:String,profile:AiProfile?,needle:Boolean,cancelled:()->Boolean={false},existing:Automation?=null,existingOptions:Map<String,Any?> = emptyMap()):Draft {
+    /** True for models that run on the phone (downloaded ones and Gemini Nano). */
+    fun onDevice(p:AiProfile?)=p!=null && (p.kind=="local" || p.kind=="gemini-nano" || p.id==IntelligenceApi.NANO.id)
+
+    /** The model behind an on-device profile, for [LocalComposer] and [LocalEdit]: a grammar where the engine can follow one. */
+    fun deviceModel(context:Context,p:AiProfile,cancelled:()->Boolean,deadline:Long):LocalComposer.Model {
+        val bundle=if(p.model.endsWith(".gguf") || p.model.startsWith("qwen2.5-0.5b"))"chat" else p.model
+        return LocalComposer.Model {messages,grammar,max->
+            if(cancelled())throw java.util.concurrent.CancellationException("Cancelled")
+            if(p.kind=="local") try {LocalChat.chat(context,messages,max,0.0,cancelled,deadline,bundle,grammar)} catch(e:IllegalStateException) {
+                if(grammar==null || e.message?.contains("grammar")!=true)throw e
+                LocalChat.chat(context,messages,max,0.0,cancelled,deadline,bundle,null)
+            } else NanoBridge.whileForeground(context) {GeminiNano.chat(messages,max.coerceAtMost(256),0.0,deadline)}
+        }
+    }
+
+    fun generate(context:Context,prompt:String,profile:AiProfile?,needle:Boolean,cancelled:()->Boolean={false},existing:Automation?=null,existingOptions:Map<String,Any?> = emptyMap(),progress:(String)->Unit={}):Draft {
         require(prompt.length in 3..6000)
         var composedOptions:Map<String,Any?> = emptyMap()
         var description="";var changed=""
@@ -164,7 +179,28 @@ To speak: tts.speak."""
             engine.syntax(source)?.let {return listOf("Lua syntax error: $it")}
             return Diagnostics(registry).check(source).map {"Line ${it.line}: ${it.message}"}
         }
-        val a=if(needle) {
+        // On-device models: a short list of candidates, a small plan the model fills in, and code that writes the script.
+        val onDevice=!needle && onDevice(profile)
+        val places=if(onDevice)dev.autom8.runtime.Places.all(context).map {it.name} else emptyList()
+        val gestures=if(onDevice)runCatching {dev.autom8.runtime.Gestures.names(context)}.getOrDefault(emptyList()) else emptyList()
+        val deviceChange=if(onDevice && existing!=null) {
+            val p=requireNotNull(profile)
+            LocalEdit.change(registry,existing.source,existing.trigger,existingOptions,existing.name,prompt,deviceModel(context,p,cancelled,System.nanoTime()+180_000_000_000L),grammar=p.kind=="local",places=places,gestures=gestures,progress=progress)
+                ?: error("This automation's script is more than a list of steps, so the on-device model can only change when it starts or add steps at the end. Edit it in the editor, or use a cloud model for this change.")
+        } else null
+        val a=if(deviceChange!=null) {
+            val e=requireNotNull(existing)
+            composedOptions=deviceChange.options;changed=deviceChange.changed
+            android.util.Log.i("Autom8Builder","changed on device: ${deviceChange.trigger}")
+            e.copy(name=deviceChange.name.take(120).ifBlank {e.name},source=deviceChange.source,trigger=deviceChange.trigger)
+        } else if(onDevice) {
+            val p=requireNotNull(profile)
+            val model=deviceModel(context,p,cancelled,System.nanoTime()+180_000_000_000L)
+            val plan=LocalComposer.compose(registry,prompt,model,grammar=p.kind=="local",places=places,gestures=gestures,progress=progress)
+            android.util.Log.i("Autom8Builder","planned on device: ${plan.trigger} ${plan.steps.map {it.call}}")
+            composedOptions=plan.options;description=plan.description
+            Automation(name=plan.name.take(120).ifBlank {prompt.take(60)},source=plan.source,trigger=plan.trigger)
+        } else if(needle) {
             val proposals=NeedleRouter.route(context,registry,prompt);require(proposals.isNotEmpty()) {"Needle found no supported action. Try a clearer action request or choose a conversational AI profile."}
             Automation(name=prompt.take(60),source=proposals.joinToString("\n") {proposal->render(proposal.capability,proposal.arguments)}+"\n")
         } else {
@@ -176,6 +212,7 @@ To speak: tts.speak."""
                 "\n\nChange it like this: $prompt"
             val messages=mutableListOf(mapOf("role" to "system","content" to system),mapOf("role" to "user","content" to user))
             val deadline=System.nanoTime()+180_000_000_000L
+            progress(if(existing==null)"Writing it" else "Making the change")
             var o=parse(ask(context,p,messages,big,cancelled,deadline))
             // Check the draft and have the model fix what's wrong (up to twice).
             repeat(if(big)2 else 1) {
@@ -184,6 +221,7 @@ To speak: tts.speak."""
                 val issues=(if(source.isBlank())listOf("source is empty") else problems(source))+
                     (if(registry.symbols().none {it.path.startsWith("events.types.") && it.canonical==trigger})listOf("\"$trigger\" is not a trigger id") else emptyList())
                 if(issues.isEmpty() || cancelled())return@repeat
+                progress("Fixing what the check found")
                 messages+=mapOf("role" to "assistant","content" to o.toString())
                 messages+=mapOf("role" to "user","content" to "That draft has problems:\n"+issues.take(12).joinToString("\n")+"\nFix them using only the functions, argument names and values listed. Reply with the corrected JSON object only.")
                 o=runCatching {parse(ask(context,p,messages,big,cancelled,deadline))}.getOrDefault(o)
@@ -195,6 +233,7 @@ To speak: tts.speak."""
             else Automation(name=o.getString("name").take(120).ifBlank {prompt.take(60)},source=o.getString("source"),trigger=trigger,group=o.optString("group").trim().take(60))
         }
         require(a.source.length<=200000)
+        progress("Checking it over")
         val syntax=engine.syntax(a.source);require(syntax==null) {"AI draft has a Lua syntax error: $syntax"}
         val diagnostics=Diagnostics(registry).check(a.source)
         // Access it needs: what its functions use, plus what its trigger needs to receive events at all.
@@ -219,9 +258,16 @@ Reply with the WHOLE changed automation as ONE JSON object, the same shape as ab
     data class Fix(val why:String,val changed:String,val source:String?)
 
     /** Looks at a failed run (the script, the error, the log) and explains it; when the script is at fault, returns a corrected one that has been checked. */
-    fun fix(context:Context,a:Automation,error:String,logs:List<String>,cancelled:()->Boolean={false}):Fix {
+    fun fix(context:Context,a:Automation,error:String,logs:List<String>,cancelled:()->Boolean={false},progress:(String)->Unit={}):Fix {
         val app=context.autom8;val registry=app.refreshRegistry()
-        val p=app.integrations.preferredProfile() ?: error("Add an AI model in Settings → AI models first")
+        val p=app.integrations.preferredProfile() ?: LocalModels.best(context)
+        // On the phone: plain causes and name fixes without a model; the model only explains, from the lines that matter.
+        if(p==null || onDevice(p)) {
+            val model=p?.let {deviceModel(context,it,cancelled,System.nanoTime()+90_000_000_000L)}
+            val f=LocalEdit.fix(registry,a.source,error,model,grammar=p?.kind=="local",progress=progress)
+            val engine=LuaEngine(context,app.db,registry,app.secrets)
+            return Fix(f.why,f.changed,f.source?.takeIf {engine.syntax(it)==null})
+        }
         val big=p.kind!="local"
         val words=(a.source+" "+error).lowercase().split(Regex("[^a-z0-9]+")).filter {it.length>2}.distinct()
         val options=dev.autom8.runtime.TriggerOptions.get(context,a.id)

@@ -175,6 +175,7 @@ private fun permissionList(app: Autom8App): List<Permission> {
         Permission("Contacts", "Finding people by name", Icons.Outlined.Contacts, has(Manifest.permission.READ_CONTACTS), "People & calls", listOf(Manifest.permission.READ_CONTACTS)),
         Permission("Phone calls", "Calling, answering and hanging up", Icons.Outlined.Call, has(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS), "People & calls", listOf(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS)),
         Permission("Phone state", "Call triggers", Icons.Outlined.PhoneInTalk, has(Manifest.permission.READ_PHONE_STATE), "People & calls", listOf(Manifest.permission.READ_PHONE_STATE)),
+        Permission("Call log", "Who called, for call triggers", Icons.Outlined.History, has(Manifest.permission.READ_CALL_LOG), "People & calls", listOf(Manifest.permission.READ_CALL_LOG)),
     )
 }
 
@@ -330,6 +331,9 @@ private fun permissionList(app: Autom8App): List<Permission> {
             Text("Detected: " + devices.joinToString().ifBlank { "CPU" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
             Text("NPU: Hexagon acceleration needs a vendor-specific build and isn't included yet.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        RowDivider()
+        var suggest by remember { mutableStateOf(app.db.get("settings", "aiSuggest") != false) }
+        ToggleRow("Suggest the next line", "While you write code, an on-device model suggests the next line. Tap it to insert.", suggest, Icons.Outlined.AutoAwesome) { suggest = it; app.db.set("settings", "aiSuggest", it) }
         RowDivider()
         val readyModels = remember { dev.autom8.ai.LocalModels.all(app).filter { ModelFiles.ready(app, it.bundle) } }
         var benchModel by remember { mutableStateOf(readyModels.firstOrNull()?.bundle) }

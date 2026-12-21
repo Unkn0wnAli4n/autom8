@@ -15,7 +15,7 @@ import java.util.concurrent.locks.ReentrantLock
  */
 object LocalChat {
     init { System.loadLibrary("autom8_ai") }
-    private external fun nativeChat(path: String, prompt: ByteArray, maxTokens: Int, temperature: Float, timeout: Long, request: Long, accelerator: Int, threads: Int, libDir: String): ByteArray
+    private external fun nativeChat(path: String, prompt: ByteArray, maxTokens: Int, temperature: Float, timeout: Long, request: Long, accelerator: Int, threads: Int, libDir: String, grammar: ByteArray?): ByteArray
     private external fun nativeCancel(request: Long)
     private external fun nativeDevices(libDir: String): String
     private external fun nativeStats(): String
@@ -47,7 +47,11 @@ object LocalChat {
         when (type) { "gpu" -> "GPU · $description"; "accel" -> "Accelerator · $description"; "cpu" -> null; "info" -> "CPU · $description"; else -> "$name · $description" }
     }.ifEmpty { listOf("CPU") }
 
-    fun reset() { if (lock.tryLock()) try { nativeReset() } finally { lock.unlock() } }
+    fun reset() { if (lock.tryLock()) try { nativeReset(); loaded = null } finally { lock.unlock() } }
+    /** The bundle in memory now (null when none is). */
+    @Volatile var loaded: String? = null; private set
+    /** True while a request is running or waiting. */
+    fun busy() = lock.isLocked
 
     /** Special-token look-alikes in message text become plain text, so a message can't end its own turn or start a new one. */
     private val SPECIAL = Regex("<\\|[^<>|\\s]{1,40}\\|>|<\\|turn>|<turn\\|>|<(?:start|end)_of_turn>|<\\|(?:start|end)_header_id\\|>|\\[/?INST]")
@@ -76,7 +80,8 @@ object LocalChat {
     private fun tidy(reply: String) = reply.replace(Regex("(?s)<think>.*?</think>"), "").replace(Regex("(?s)^.*</think>"), "")
         .replace(Regex("(?s)<\\|channel>thought.*?<channel\\|>"), "").substringBefore("<turn|>").substringBefore("<|im_end|>").substringBefore("<|eot_id|>").substringBefore("<|end|>").trim()
 
-    fun chat(context: Context, messages: List<Map<String, String>>, maxTokens: Int, temperature: Double, cancelled: () -> Boolean, deadline: Long, bundle: String = "chat"): String {
+    /** grammar: optional GBNF (rule "root") the reply must follow. */
+    fun chat(context: Context, messages: List<Map<String, String>>, maxTokens: Int, temperature: Double, cancelled: () -> Boolean, deadline: Long, bundle: String = "chat", grammar: String? = null): String {
         val model = LocalModels.byBundle(context, bundle)
         check(ModelFiles.ready(context, bundle)) { "Download ${model?.title ?: "the local chat model"} in Settings → AI models" }
         while (!lock.tryLock(50, TimeUnit.MILLISECONDS)) check(!cancelled() && System.nanoTime() < deadline) { "AI request cancelled or timed out while queued" }
@@ -86,12 +91,17 @@ object LocalChat {
             val path = LocalModels.file(context, bundle).absolutePath
             val prompt = format(path, messages, accelerator(context), threads(), libDir(context))
             val reply = tidy(nativeChat(path, prompt.toByteArray(Charsets.UTF_8), maxTokens, temperature.toFloat(),
-                ((deadline - System.nanoTime()) / 1000000).coerceAtLeast(1), id, accelerator(context), threads(), libDir(context)).toString(Charsets.UTF_8))
-            lastBackend = stats().backend
+                ((deadline - System.nanoTime()) / 1000000).coerceAtLeast(1), id, accelerator(context), threads(), libDir(context), grammar?.toByteArray(Charsets.UTF_8)).toString(Charsets.UTF_8))
+            lastBackend = stats().backend; loaded = bundle
             check(reply.isNotBlank()) { "Local model returned no reply" }
             return reply
-        } finally { task.cancel(false); watchdog.shutdownNow(); lock.unlock() }
+        } finally { task.cancel(false); watchdog.shutdownNow(); lock.unlock(); unloadLater() }
     }
+
+    /** The model leaves memory a few minutes after its last request, so it doesn't hold RAM or wake the CPU between uses. */
+    private val idle = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "autom8-ai-idle").apply { isDaemon = true } }
+    @Volatile private var unload: java.util.concurrent.ScheduledFuture<*>? = null
+    private fun unloadLater() { unload?.cancel(false); unload = idle.schedule({ reset() }, 3, TimeUnit.MINUTES) }
 
     fun stats(): Stats = nativeStats().split('\t').let { Stats(it.getOrElse(0) { "" }, it.getOrElse(1) { "0" }.toInt(), it.getOrElse(2) { "0" }.toDouble(), it.getOrElse(3) { "0" }.toInt(), it.getOrElse(4) { "0" }.toDouble()) }
 

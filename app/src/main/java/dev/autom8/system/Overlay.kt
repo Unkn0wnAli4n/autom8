@@ -200,6 +200,13 @@ object Overlay {
                         val area = if (w <= 0 || h <= 0) null else android.graphics.Region((x * d).toInt(), (y * d).toInt(), ((x + w) * d).toInt(), ((y + h) * d).toInt())
                         view.rootSurfaceControl?.setTouchableRegion(area)
                     }.onFailure { android.util.Log.w("Autom8Overlay", "$id: region failed: ${it.message}") } } }
+                    /** A touch overlay stops (false) or starts again (true) taking touches anywhere in its window, for while it shows nothing to touch. Any Android version. */
+                    @JavascriptInterface fun touchable(on: Boolean) { main.post { runCatching {
+                        if (!touch || entry.closed) return@post
+                        val p = view.layoutParams as WindowManager.LayoutParams
+                        val flags = if (on) p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv() else p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        if (flags != p.flags) { p.flags = flags; wm.updateViewLayout(view, p) }
+                    }.onFailure { android.util.Log.w("Autom8Overlay", "$id: touchable failed: ${it.message}") } } }
                     /** A small touch of feedback from the phone's own haptics (follows the phone's touch-feedback setting): tick, click, heavy, ok, no. */
                     @JavascriptInterface fun haptic(kind: String) { main.post { runCatching {
                         if (entry.closed) return@post

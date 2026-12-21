@@ -267,7 +267,7 @@ internal val Triggers = listOf(
     TriggerInfo("steps.goal", "Step goal reached", "Once a day, when your steps pass a number.", Icons.Outlined.DirectionsWalk, "Physical activity"),
     TriggerInfo("call.ringing", "Phone ringing", "When a call comes in.", Icons.Outlined.RingVolume, "Phone"),
     TriggerInfo("call.answered", "Call answered", "When you answer a call.", Icons.Outlined.Call, "Phone"),
-    TriggerInfo("call.ended", "Call ended", "When a call ends (event.missed says if it was missed).", Icons.Outlined.CallEnd, "Phone"),
+    TriggerInfo("call.ended", "Call ended", "When a call ends. event.missed says if it was missed, and event.number and event.name who it was.", Icons.Outlined.CallEnd, "Phone"),
     TriggerInfo("device.boot", "Device restarts", "After the phone finishes booting.", Icons.Outlined.RestartAlt),
     TriggerInfo("notification.received", "Notification arrives", "When an app posts a notification (optionally only one app's, or ones with certain words).", Icons.Outlined.NotificationsActive, "Notification access", group = "Apps & screen"),
     TriggerInfo("notification.removed", "Notification goes away", "When a notification is swiped away or its app takes it down: a timer that finished, a download that completed, a call that ended.", Icons.Outlined.NotificationsOff, "Notification access", group = "Apps & screen"),

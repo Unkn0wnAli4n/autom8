@@ -98,8 +98,9 @@ class RuntimeService: Service() {
         val notification=NotificationCompat.Builder(this,"engine").setSmallIcon(R.drawable.ic_autom8).setContentTitle("Autom8 is watching your triggers").setSilent(true).setPriority(NotificationCompat.PRIORITY_MIN).setOngoing(false).setContentIntent(open).addAction(0,"Pause engine",stop).addAction(0,"Hide",hide).build()
         if(Build.VERSION.SDK_INT>=34)startForeground(40,notification,ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(40,notification)
         running=true;lastError=null
-        // What they switch by hand (for suggested automations).
-        ContextCompat.registerReceiver(this,receiver,IntentFilter().apply {addAction(Intent.ACTION_POWER_CONNECTED);addAction(Intent.ACTION_POWER_DISCONNECTED);addAction(Intent.ACTION_BATTERY_CHANGED);addAction(Intent.ACTION_SCREEN_ON);addAction(Intent.ACTION_SCREEN_OFF)},ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Device events, and what is switched by hand (for suggested automations).
+        ContextCompat.registerReceiver(this,receiver,IntentFilter().apply {addAction(Intent.ACTION_POWER_CONNECTED);addAction(Intent.ACTION_POWER_DISCONNECTED);addAction(Intent.ACTION_BATTERY_CHANGED);addAction(Intent.ACTION_SCREEN_ON);addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);addAction(android.media.AudioManager.RINGER_MODE_CHANGED_ACTION)},ContextCompat.RECEIVER_NOT_EXPORTED)
         val callback=object: ConnectivityManager.NetworkCallback(if(Build.VERSION.SDK_INT>=31) FLAG_INCLUDE_LOCATION_INFO else 0) {
             override fun onAvailable(network: Network) {Scheduler.dispatch(this@RuntimeService,"connectivity.changed")}
             override fun onLost(network: Network) {Scheduler.dispatch(this@RuntimeService,"connectivity.changed");lastSsid?.let {Scheduler.dispatch(this@RuntimeService,"wifi.disconnected",mapOf("ssid" to it))};lastSsid=null}

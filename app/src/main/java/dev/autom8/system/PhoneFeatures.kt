@@ -243,6 +243,7 @@ object PhoneFeatures {
     // ------------------------------------------------------------ Do Not Disturb, alarms, state
 
     fun dnd(context: Context, mode: String): Map<String, Any?> {
+        Habits.ours()
         val filter = when (mode) { "off" -> NotificationManager.INTERRUPTION_FILTER_ALL; "priority" -> NotificationManager.INTERRUPTION_FILTER_PRIORITY; "alarms" -> NotificationManager.INTERRUPTION_FILTER_ALARMS; "silent", "total" -> NotificationManager.INTERRUPTION_FILTER_NONE; else -> error("mode is off, priority, alarms or silent") }
         val nm = context.getSystemService(NotificationManager::class.java)
         val listener = dev.autom8.messaging.MessageNotificationAccess.current

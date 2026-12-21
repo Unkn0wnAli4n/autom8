@@ -178,7 +178,7 @@ private fun shift(blocks: List<Block>, id: String, delta: Int): List<Block> {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable internal fun BlueprintScreen(app: Autom8App, id: String, source: String, trigger: String, onTrigger: () -> Unit, onTest: (String, String) -> Unit, onSource: (String) -> Unit) {
     val blocks = remember(source) { Workflow.parse(source) }
-    val ctx = remember(source, trigger) { FlowContext(app, trigger, Variables.declared(source), Functions.defined(source)) }
+    val ctx = remember(source, trigger) { FlowContext(app, trigger, Variables.declared(source), Functions.defined(source), source) }
     val plan = remember(blocks) { layout(blocks) }
     val density = LocalDensity.current
     var scale by remember { mutableFloatStateOf(1f) }
