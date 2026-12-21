@@ -159,10 +159,36 @@ class BlockToolsTest {
         val off = Workflow.disable(b[0])
         assertTrue(Workflow.isDisabled(off))
         val src = Workflow.source(listOf(off, b[1]))
-        assertEquals("--~ if a then\n  --~ log.info(1)\n--~ end\nlog.info(2)\n", src)
+        assertEquals("--[[~ off\nif a then\n  log.info(1)\nend\n]]\nlog.info(2)\n", src)
         val reparsed = Workflow.parse(src)
         assertEquals(2, reparsed.size); assertTrue(Workflow.isDisabled(reparsed[0]))
         assertEquals("if a then\n  log.info(1)\nend\n", Workflow.source(Workflow.enable(reparsed[0])))
+    }
+    @Test fun adjacentDisabledStepsStaySeparate() {
+        val b = Workflow.parse("log.info(1)\nlog.info(2)\n")
+        val src = Workflow.source(listOf(Workflow.disable(b[0]), Workflow.disable(b[1])))
+        val reparsed = Workflow.parse(src)
+        assertEquals(2, reparsed.size); assertTrue(reparsed.all { Workflow.isDisabled(it) })
+        assertEquals("log.info(1)\n", Workflow.source(Workflow.enable(reparsed[0])))
+        assertEquals("log.info(2)\n", Workflow.source(Workflow.enable(reparsed[1])))
+    }
+    @Test fun disabledStepHoldingLongBracketsUsesALevel() {
+        val b = Workflow.parse("local s = [[a]]\n")
+        val off = Workflow.disable(b[0])
+        assertTrue(off.code.startsWith("--[=[~"))
+        val reparsed = Workflow.parse(Workflow.source(listOf(off)))
+        assertEquals(1, reparsed.size); assertEquals("local s = [[a]]\n", Workflow.source(Workflow.enable(reparsed[0])))
+    }
+    @Test fun olderDisabledLinesStillEnable() {
+        val b = Workflow.parse("--~ log.info(1)\n")
+        assertTrue(Workflow.isDisabled(b[0])); assertEquals("log.info(1)\n", Workflow.source(Workflow.enable(b[0])))
+    }
+    @Test fun twoNotesInARowStayTwo() {
+        val notes = listOf(dev.autom8.workflow.Block(kind = dev.autom8.workflow.BlockKind.Comment, code = "-- one\n"), dev.autom8.workflow.Block(kind = dev.autom8.workflow.BlockKind.Comment, code = "-- two\n"))
+        val src = Workflow.source(notes)
+        assertEquals("-- one\n\n-- two\n", src)
+        assertEquals(2, Workflow.parse(src).size)
+        assertEquals(src, Workflow.source(Workflow.parse(src)))
     }
     @Test fun disabledStepsDoNotMergeWithNotes() {
         val b = Workflow.parse("-- a note\n--~ log.info(1)\n")

@@ -352,7 +352,7 @@ private val starters = listOf(
 )
 
 /** Palette sheet, then the chosen block's editor; the block is only added when the editor is applied. */
-@Composable private fun AddStepFlow(app: Autom8App, ctx: FlowContext, onDismiss: () -> Unit, onAdd: (Block) -> Unit) {
+@Composable internal fun AddStepFlow(app: Autom8App, ctx: FlowContext, onDismiss: () -> Unit, onAdd: (Block) -> Unit) {
     var pending by remember { mutableStateOf<Block?>(null) }
     if (pending == null) StepPalette(app, onDismiss) { b -> if (b.kind == BlockKind.Lua && b.code.startsWith("do return")) onAdd(b) else pending = b }
     pending?.let { b -> BlockEditor(app, b, ctx, onDismiss = { pending = null; onDismiss() }) { onAdd(it) } }

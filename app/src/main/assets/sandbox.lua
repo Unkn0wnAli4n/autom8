@@ -239,6 +239,8 @@ env.Random={new=function(seed)
   function r:Shuffle(list) for i=#list,2,-1 do local j=self:NextInteger(1,i);list[i],list[j]=list[j],list[i] end;return list end
   return r
 end}
+-- The screen agent's controls and guardrails (see system/AgentControls.kt and safety/Guard.kt).
+env.__agent=function(args) return invoke('__agent',args or {}) end
 -- Built-in Lua libraries (assets/lib/*.lua) replace their registered stubs, e.g. agent.run.
 for name,code in pairs(libraries or {}) do
   local chunk,err=load(code,'@'..name,'t',env);assert(chunk,err)

@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -107,7 +108,7 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
     LaunchedEffect(name, HomeLayout.changed.intValue) {
         layout = withContext(Dispatchers.IO) {
             HomeLayout.load(app, name) ?: HomeLayout.fresh(app, num("columns", 4, 1, 8), num("rows", 5, 3, 12), start["panel"] != false,
-                (start["apps"] as? List<*>).orEmpty().map { it.toString() }, ((start["panel_rows"] as? Number)?.toInt() ?: 2), options["dock"] != false).also { HomeLayout.save(app, name, it) }
+                (start["apps"] as? List<*>).orEmpty().map { it.toString() }, ((start["panel_rows"] as? Number)?.toInt() ?: 2), options["dock"] != false, num("dock_columns", num("columns", 4, 1, 8), 1, 8)).also { HomeLayout.save(app, name, it) }
         }
     }
     DisposableEffect(name) { HomeLayout.showing = name; onDispose { if (HomeLayout.showing == name) HomeLayout.showing = null } }
@@ -125,6 +126,11 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
     val dockOn = own("dock") != false
     val dockBackground = own("dock_background") != false
     val drawerColumns = ((own("drawer_columns") as? Number)?.toInt() ?: columns).coerceIn(1, 8)
+    val dockColumns = ((own("dock_columns") as? Number)?.toInt() ?: columns).coerceIn(1, 8)
+    val look = HomeLook(mono = own("icon_style") == "mono" || own("icon_style") == "line", plainFolders = own("folder_style") == "plain", line = own("icon_style") == "line")
+    val panelCentered = own("panel_align") == "center"
+    // A plain colour in place of the wallpaper: "#rrggbb".
+    val backdrop = (own("background") as? String)?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
     val hidden = remember(l.own["hidden"]) { listOf(l.own["hidden"]).flatMap { v -> when (v) { is List<*> -> v.map { it.toString() }; is org.json.JSONArray -> (0 until v.length()).map { v.optString(it) }; else -> emptyList() } }.toSet() }
     val installed = remember(all) { all.associateBy { it.pkg + "/" + it.activity } }
     fun appOf(i: Item) = installed[i.app] ?: all.firstOrNull { it.pkg == i.pkg }
@@ -132,6 +138,8 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
     val items = remember(l, all) { if (all.isEmpty()) l.items else l.items.filter { i -> when (i.kind) { "app" -> appOf(i) != null; "folder" -> i.apps.any { a -> installed[a] != null || all.any { a.startsWith(it.pkg + "/") } }; else -> true } } }
     val badges by produceState(emptyMap<String, Int>(), options["badges"]) { if (options["badges"] != false) while (true) { value = withContext(Dispatchers.IO) { Home.badges() }; delay(5_000) } }
 
+    // When the launcher's own grid changes (its settings, not the home screen's), what no longer fits moves to a free spot.
+    LaunchedEffect(columns, rows, dockColumns) { val g = "$columns/$rows/$dockColumns"; if (l.own["grid"] != g) update { reflow(it, columns, rows, dockColumns).let { r -> r.copy(own = r.own + ("grid" to g)) } } }
     val pager = rememberPagerState { l.pages }
     var drawer by remember { mutableStateOf(false) }
     var searchFirst by remember { mutableStateOf(false) }
@@ -203,7 +211,7 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
         val target: Pair<Int, Int>; val targetPage: Int
         if (inDock) {
             if (dropped.w > 1 || dropped.h > 1 || dropped.kind in setOf("widget", "panel")) { say("Only apps, folders and shortcuts fit in the dock"); return }
-            targetPage = -1; target = ((p.x - dockAt.x) / (dockPx.first / columns)).toInt().coerceIn(0, columns - 1) to 0
+            targetPage = -1; target = ((p.x - dockAt.x) / (dockPx.first / dockColumns)).toInt().coerceIn(0, dockColumns - 1) to 0
         } else {
             targetPage = page
             target = if (dropped.w == 1 && dropped.h == 1) ((p.x - gridAt.x) / cellW).toInt().coerceIn(0, columns - 1) to ((p.y - gridAt.y) / cellH).toInt().coerceIn(0, rows - 1)
@@ -216,7 +224,7 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
             if (there.kind == "folder") { update { it.copy(items = it.items.filter { x -> x.id != dropped.id }.map { x -> if (x.id == there.id) x.copy(apps = (x.apps + dropped.app).distinct()) else x }) }; return }
         }
         val moved2 = dropped.copy(page = targetPage, x = target.first, y = target.second)
-        if (HomeLayout.fits(l, targetPage, target.first, target.second, dropped.w, dropped.h, columns, rows, dropped.id)) {
+        if (HomeLayout.fits(l, targetPage, target.first, target.second, dropped.w, dropped.h, if (targetPage < 0) dockColumns else columns, rows, dropped.id)) {
             update { it.copy(items = it.items.filter { x -> x.id != dropped.id } + moved2) }
         } else if (!inLayout) {
             val spot = place(dropped, page) ?: run { say("No room on this page"); return }
@@ -290,7 +298,7 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
         when (i.kind) {
             "widget" -> WidgetView(i, m.alpha(if (held) 0.3f else 1f), onHold = { at -> startRef.value(cur.value, coords, at, false) })
             "panel" -> Box(m.alpha(if (held) 0.3f else 1f).pointerInput(i.id) { detectTapGestures(onLongPress = { at -> startRef.value(cur.value, coords, at, false) }) }) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp, if (panelCentered) Alignment.CenterVertically else Alignment.Top)) {
                     panel.forEach { e -> AddonElement(e, act) }
                     note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.8f)) }
                 }
@@ -312,7 +320,8 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
         }
     }
 
-    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+    CompositionLocalProvider(LocalHomeLook provides look) {
+    Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.background(backdrop) else Modifier).pointerInput(Unit) {
         // While something is held, every move goes to it (even as pages turn under it), and letting go drops it.
         awaitPointerEventScope { while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)
@@ -352,19 +361,19 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
             if (dockOn) BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(if (icons) iconSize.dp + 24.dp else (textSize + 32).dp).clip(RoundedCornerShape(3.dp))
                 .then(if (dockBackground) Modifier.background(Color.White.copy(alpha = 0.14f)) else Modifier)
                 .onGloballyPositioned { dockAt = it.positionInRoot(); dockPx = it.size.width.toFloat() to it.size.height.toFloat() }) {
-                val sw = maxWidth / columns
-                items.filter { it.page == -1 && it.x < columns }.forEach { i -> key(i.id) { ItemView(i, Modifier.offset(sw * i.x, 0.dp).size(sw, maxHeight), true) } }
+                val sw = maxWidth / dockColumns
+                items.filter { it.page == -1 && it.x < dockColumns }.forEach { i -> key(i.id) { ItemView(i, Modifier.offset(sw * i.x, 0.dp).size(sw, maxHeight), true) } }
             }
         }
 
         // Every app, by name. Touch and hold one to place it on the home screen.
         AnimatedVisibility(drawer, enter = slideInVertically { it / 3 } + fadeIn(), exit = slideOutVertically { it / 3 } + fadeOut()) {
-            Drawer(all, hidden, options["drawer_list"] != false, drawerColumns, iconSize, labels, if (icons) null else textSize to centered, badges, searchFirst, onClose = { drawer = false },
+            Drawer(all, hidden, options["drawer_list"] != false, drawerColumns, iconSize, (own("drawer_labels") ?: labels) != false, if (icons) null else textSize to centered, backdrop, badges, searchFirst, onClose = { drawer = false },
                 onOpen = { a -> drawer = false; Home.launch(context, a) },
                 onHold = { a, coords, at -> startRef.value(Item(kind = "app", page = pager.currentPage, x = 0, y = 0, pkg = a.pkg, activity = a.activity), coords, at, true) })
         }
         folder?.let { id -> items.firstOrNull { it.id == id }?.let { f ->
-            FolderView(f, all, iconSize, labels, if (icons) null else textSize, onClose = { folder = null }, onOpen = { a -> folder = null; Home.launch(context, a) },
+            FolderView(f, all, iconSize, (own("drawer_labels") ?: labels) != false, if (icons) null else textSize, onClose = { folder = null }, onOpen = { a -> folder = null; Home.launch(context, a) },
                 onHold = { a, coords, at ->
                     val rest = f.apps - (a.pkg + "/" + a.activity)
                     update { it.copy(items = it.items.mapNotNull { x -> if (x.id != f.id) x else if (rest.size > 1) x.copy(apps = rest) else rest.firstOrNull()?.let { r -> x.copy(kind = "app", pkg = r.substringBefore('/'), activity = r.substringAfter('/'), apps = emptyList(), label = "") } }) }
@@ -381,6 +390,7 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
         }
     }
 
+    }
     menu?.let { i -> ItemMenu(app, i, "$panelName cards", inLayout = l.items.any { it.id == i.id }, isHidden = i.app in hidden, onDismiss = { menu = null },
         onAdd = { place(i.copy(page = pager.currentPage), pager.currentPage)?.let { s -> update { it.copy(items = it.items + s) } } ?: say("No room on this page") },
         onRemove = { if (i.kind == "widget") HomeLayout.dropWidget(context, i.widget); update { it.copy(items = it.items.filter { x -> x.id != i.id }) } },
@@ -401,9 +411,9 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
         })
     } }
 
-    if (editing) EditSheet(app, l, columns, rows, iconSize, labels, icons, textSize, centered, dockOn, dockBackground, drawerColumns, hasPanel = panel.isNotEmpty() || note != null, panelPlaced = l.items.any { it.kind == "panel" }, panelName = panelName,
+    if (editing) EditSheet(app, l, columns, rows, iconSize, labels, icons, textSize, centered, look.mono, backdrop != null, dockColumns, dockOn, dockBackground, drawerColumns, hasPanel = panel.isNotEmpty() || note != null, panelPlaced = l.items.any { it.kind == "panel" }, panelName = panelName,
         pageEmpty = l.items.none { it.page == pager.currentPage }, gestureOf = { g -> l.own["gesture.$g"] ?: (options["gestures"] as? Map<*, *>)?.get(g) ?: GestureDefaults[g] },
-        onDismiss = { editing = false }, onSet = { k, v -> update { it.copy(own = it.own + (k to v)) }; if (k == "columns" || k == "rows") update { reflow(it, (it.own["columns"] as? Number)?.toInt() ?: columns, (it.own["rows"] as? Number)?.toInt() ?: rows) } },
+        onDismiss = { editing = false }, onSet = { k, v -> update { it.copy(own = it.own + (k to v)) }; if (k == "columns" || k == "rows" || k == "dock_columns") update { reflow(it, (it.own["columns"] as? Number)?.toInt() ?: columns, (it.own["rows"] as? Number)?.toInt() ?: rows, ((it.own["dock_columns"] ?: options["dock_columns"]) as? Number)?.toInt() ?: (it.own["columns"] as? Number)?.toInt() ?: columns) } },
         onPick = { editing = false; picking = it },
         onAddPage = { editing = false; update { it.copy(pages = (it.pages + 1).coerceAtMost(12)) }; scope.launch { delay(50); pager.animateScrollToPage(l.pages) } },
         onRemovePage = { val p = pager.currentPage; editing = false; update { lay -> lay.copy(pages = (lay.pages - 1).coerceAtLeast(1), items = lay.items.map { if (it.page > p) it.copy(page = it.page - 1) else it }) } },
@@ -417,8 +427,8 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
 }
 
 /** After the grid changes size: whatever no longer fits moves to the first free spot, on a new page if it must. */
-private fun reflow(l: Layout, columns: Int, rows: Int): Layout {
-    var out = l.copy(items = l.items.filter { i -> if (i.page < 0) i.x < columns else i.x + i.w <= columns && i.y + i.h <= rows })
+private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = columns): Layout {
+    var out = l.copy(items = l.items.filter { i -> if (i.page < 0) i.x < dockColumns else i.x + i.w <= columns && i.y + i.h <= rows })
     l.items.filter { it !in out.items }.forEach { i0 ->
         val i = if (i0.page < 0) i0.copy(page = 0) else i0.copy(w = i0.w.coerceAtMost(columns), h = i0.h.coerceAtMost(rows))
         val spot = (0 until out.pages).firstNotNullOfOrNull { p -> HomeLayout.free(out, p, i.w, i.h, columns, rows)?.let { p to it } }
@@ -454,10 +464,16 @@ private fun reflow(l: Layout, columns: Int, rows: Int): Layout {
             val bitmap by produceState<ImageBitmap?>(HomeLayout.cachedShortcutIcon(i.pkg, i.ref), i.pkg, i.ref) { value = HomeLayout.cachedShortcutIcon(i.pkg, i.ref) ?: withContext(Dispatchers.IO) { HomeLayout.shortcutIcon(context, i.pkg, i.ref) } }
             Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) { bitmap?.let { Image(it, i.label, Modifier.fillMaxSize()) } ?: Icon(Icons.Outlined.Link, null) }
         }
-        "automation" -> Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+        "automation" -> if (LocalHomeLook.current.mono) Box(Modifier.size(size.dp).border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Bolt, i.label, Modifier.size((size * 0.5f).dp), tint = Color.White)
+        } else Box(Modifier.size(size.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
             Icon(Icons.Outlined.Bolt, i.label, Modifier.size((size * 0.5f).dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
         }
-        "folder" -> Box(Modifier.size(size.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.22f)).padding((size / 10).dp)) {
+        // Plain: up to nine small icons in a square, with nothing behind them.
+        "folder" -> if (LocalHomeLook.current.plainFolders) Box(Modifier.size((size * 1.15f).dp), contentAlignment = Alignment.Center) {
+            val apps = i.apps.take(9).mapNotNull { a -> all.firstOrNull { it.pkg + "/" + it.activity == a } ?: all.firstOrNull { a.startsWith(it.pkg + "/") } }
+            Column(verticalArrangement = Arrangement.spacedBy((size / 14).dp)) { apps.chunked(3).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy((size / 14).dp)) { r.forEach { AppIcon(it, (size * 0.32f).toInt()) } } } }
+        } else Box(Modifier.size(size.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.22f)).padding((size / 10).dp)) {
             val apps = i.apps.take(4).mapNotNull { a -> all.firstOrNull { it.pkg + "/" + it.activity == a } ?: all.firstOrNull { a.startsWith(it.pkg + "/") } }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { apps.chunked(2).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { r.forEach { AppIcon(it, (size * 0.36f).toInt()) } } } }
         }
@@ -493,7 +509,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int): Layout {
     }
 }
 
-@Composable private fun Drawer(all: List<Home.App>, hidden: Set<String>, list: Boolean, columns: Int, iconSize: Int, labels: Boolean, names: Pair<Int, Boolean>?, badges: Map<String, Int>, searchFirst: Boolean,
+@Composable private fun Drawer(all: List<Home.App>, hidden: Set<String>, list: Boolean, columns: Int, iconSize: Int, labels: Boolean, names: Pair<Int, Boolean>?, backdrop: Color?, badges: Map<String, Int>, searchFirst: Boolean,
                                onClose: () -> Unit, onOpen: (Home.App) -> Unit, onHold: (Home.App, LayoutCoordinates?, Offset) -> Unit) {
     var query by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
@@ -508,7 +524,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int): Layout {
     val pull = remember { object : NestedScrollConnection { var pulled = 0f
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset { if (available.y > 0) { pulled += available.y; if (pulled > 220) { pulled = 0f; onClose() } } else pulled = 0f; return Offset.Zero }
     } }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (names != null) 0.97f else 0.9f))) {
+    Box(Modifier.fillMaxSize().background(backdrop ?: Color.Black.copy(alpha = if (names != null) 0.97f else 0.9f))) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemBars).imePadding().padding(horizontal = 12.dp)) {
             Box(Modifier.fillMaxWidth().height(28.dp).pointerInput(Unit) { var dy = 0f; detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = { if (dy > 80) onClose() }) { _, d -> dy += d } }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(36.dp, 4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.5f)))
@@ -536,7 +552,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int): Layout {
 @Composable private fun FolderView(f: Item, all: List<Home.App>, iconSize: Int, labels: Boolean, names: Int?, onClose: () -> Unit, onOpen: (Home.App) -> Unit, onHold: (Home.App, LayoutCoordinates?, Offset) -> Unit) {
     val apps = f.apps.mapNotNull { a -> all.firstOrNull { it.pkg + "/" + it.activity == a } ?: all.firstOrNull { a.startsWith(it.pkg + "/") } }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) }, contentAlignment = Alignment.Center) {
-        Surface(Modifier.fillMaxWidth(0.86f).pointerInput(Unit) { detectTapGestures { } }, shape = RoundedCornerShape(3.dp), color = Color(0xEE202124), contentColor = Color.White) {
+        Surface(Modifier.fillMaxWidth(0.86f).pointerInput(Unit) { detectTapGestures { } }, shape = RoundedCornerShape(3.dp), color = Color(0xFF1C1D20), contentColor = Color.White) {
             Column(Modifier.padding(16.dp)) {
                 Text(f.label.ifBlank { "Folder" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp))
                 if (names != null) apps.forEach { a -> var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -600,7 +616,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int): Layout {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun EditSheet(app: Autom8App, l: Layout, columns: Int, rows: Int, iconSize: Int, labels: Boolean, icons: Boolean, textSize: Int, centered: Boolean, dock: Boolean, dockBackground: Boolean, drawerColumns: Int,
+@Composable private fun EditSheet(app: Autom8App, l: Layout, columns: Int, rows: Int, iconSize: Int, labels: Boolean, icons: Boolean, textSize: Int, centered: Boolean, mono: Boolean, plainBackground: Boolean, dockColumns: Int, dock: Boolean, dockBackground: Boolean, drawerColumns: Int,
                                   hasPanel: Boolean, panelPlaced: Boolean, panelName: String, pageEmpty: Boolean, gestureOf: (String) -> Any?,
                                   onDismiss: () -> Unit, onSet: (String, Any?) -> Unit, onPick: (String) -> Unit, onAddPage: () -> Unit, onRemovePage: () -> Unit, onPanel: () -> Unit) {
     val context = LocalContext.current
@@ -622,6 +638,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int): Layout {
             Stepper("Columns in all apps", drawerColumns, 1, 8) { onSet("drawer_columns", it) }
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text("App icons", Modifier.weight(1f)); Switch(icons, { onSet("icons", it) }) }
             if (icons) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text("Line icons", Modifier.weight(1f)); Switch(mono, { onSet("icon_style", if (it) "line" else "normal") }) }
                 Text("Icon size: $iconSize", Modifier.padding(top = 8.dp))
                 Slider(iconSize.toFloat(), { onSet("size", it.toInt()) }, valueRange = 32f..80f)
             } else {
@@ -632,6 +649,8 @@ private fun reflow(l: Layout, columns: Int, rows: Int): Layout {
             listOf(Triple("labels", "App names", labels).takeIf { icons }, Triple("dock", "Dock", dock), Triple("dock_background", "Dock background", dockBackground).takeIf { dock }).filterNotNull().forEach { (k, t, v) ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text(t, Modifier.weight(1f)); Switch(v, { onSet(k, it) }) }
             }
+            if (dock) Stepper("Apps in the dock", dockColumns, 1, 8) { onSet("dock_columns", it) }
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) { Text("Black background", Modifier.weight(1f)); Switch(plainBackground, { onSet("background", if (it) "#000000" else "wallpaper") }) }
             SectionHeader("Gestures")
             Gestures.forEach { (g, title) ->
                 var open by remember { mutableStateOf(false) }

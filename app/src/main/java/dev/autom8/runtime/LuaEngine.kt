@@ -36,7 +36,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
         val outer=RunContext.run.get()
         val outerAutomation=RunContext.automation.get()
         RunContext.run.set(run);RunContext.automation.set(a.id)
-        try { runLua(a,run,event,cancelled,deadline,::check) } finally { if(outer!=null) RunContext.run.set(outer) else RunContext.run.remove();if(outerAutomation!=null) RunContext.automation.set(outerAutomation) else RunContext.automation.remove(); dev.autom8.system.HiddenScreen.finishRun(context,run);dev.autom8.system.Overlay.finishRun(run) }
+        try { runLua(a,run,event,cancelled,deadline,::check) } finally { if(outer!=null) RunContext.run.set(outer) else RunContext.run.remove();if(outerAutomation!=null) RunContext.automation.set(outerAutomation) else RunContext.automation.remove(); dev.autom8.system.HiddenScreen.finishRun(context,run);dev.autom8.system.Overlay.finishRun(run);if(outer==null) dev.autom8.system.AgentControls.end(context,a.id) }
     }
     private var debugger: Debugger?=null
     /** Set for a try: calls with an effect are written down and answered here instead of done, storage writes stay in it. */
@@ -72,6 +72,14 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                     val value=when(name) {
                         "__check" -> null
                         "__ai" -> {aiTask=args["task"]?.toString().orEmpty();null}
+                        "__agent" -> if(t!=null) null else when(args["op"]) {
+                            "begin" -> {dev.autom8.system.AgentControls.begin(context,a.id,who,args["task"]?.toString().orEmpty());null}
+                            "end" -> {dev.autom8.system.AgentControls.end(context,a.id);null}
+                            "wait" -> {dev.autom8.system.AgentControls.awaitControl(check);dev.autom8.system.AgentControls.refresh(context);null}
+                            "rails" -> dev.autom8.safety.Guard.railsOn(context)
+                            "check" -> dev.autom8.safety.Guard.screenCheck(context,useOwner,who,args["task"]?.toString().orEmpty(),args["action"]?.toString().orEmpty(),args["label"]?.toString().orEmpty(),args["text"] as? String,check)
+                            else -> error("Unknown agent operation")
+                        }
                         "__debug" -> {@Suppress("UNCHECKED_CAST") debugger?.pause((args["line"] as Number).toInt(),(args["locals"] as? Map<String,Any?>).orEmpty()) ?: "continue"}
                         "__result" -> {capture?.invoke(args["value"].toString()) ?: db.log(run,"RESULT",secrets.redact(args["value"].toString()));null}
                         "__addon_emit" -> if(t!=null) {t.effects.record("addons.emit",args["event"].toString());0} else dev.autom8.data.UserAddons.emit(context,args["name"].toString(),args["event"].toString(),args["data"],(event["addonHops"] as? Number)?.toInt() ?: 0)
@@ -211,7 +219,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                             }
                         }
                     }
-                    l.push(mapOf("value" to value),Lua.Conversion.FULL);1
+                    l.push(mapOf("value" to (if(t!=null && !name.startsWith("__")) t.read(name,value) else value)),Lua.Conversion.FULL);1
                 } catch(e: Exception) {l.push(mapOf("error" to secrets.redact(e.message ?: e.javaClass.simpleName)),Lua.Conversion.FULL);1}
             });lua.setGlobal("__host")
             val config=mapOf("symbols" to registry.symbols().map {mapOf("path" to it.path,"canonical" to it.canonical,"available" to it.available,"aliases" to it.aliases)},"addons" to dev.autom8.data.UserAddons.namespaces(db),"addonApi" to dev.autom8.data.UserAddons.API,"addonOwner" to addonOwner,"capabilities" to registry.capabilities().filter {it.addon==null}.map {mapOf("path" to it.path,"positional" to it.positional,"parameters" to it.parameters.map {p->mapOf("name" to p.name,"type" to p.type)})})

@@ -53,12 +53,12 @@ object HomeLayout {
     }
 
     /** A first layout: the launcher's cards across the top, the apps it names below them, and the phone, messages, browser and camera in the dock. */
-    fun fresh(c: Context, columns: Int, rows: Int, panel: Boolean, start: List<String>, panelRows: Int = 2, dockOn: Boolean = true): Layout {
+    fun fresh(c: Context, columns: Int, rows: Int, panel: Boolean, start: List<String>, panelRows: Int = 2, dockOn: Boolean = true, dockColumns: Int = columns): Layout {
         val items = mutableListOf<Item>()
         val ph = panelRows.coerceIn(1, rows - 1)
         if (panel) items += Item(kind = "panel", page = 0, x = 0, y = 0, w = columns, h = ph)
         // Without a dock the everyday apps go on the first page instead.
-        val dock = if (dockOn) defaultApps(c).take(columns) else emptyList()
+        val dock = if (dockOn) defaultApps(c).take(dockColumns) else emptyList()
         val first = if (dockOn) start else defaultApps(c).map { it.pkg } + start
         dock.forEachIndexed { i, a -> items += Item(kind = "app", page = -1, x = i, y = 0, pkg = a.pkg, activity = a.activity) }
         var spot = if (panel) ph * columns else 0
@@ -71,7 +71,8 @@ object HomeLayout {
     private fun defaultApps(c: Context): List<Home.App> {
         val pm = c.packageManager
         val wanted = listOf(Intent(Intent.ACTION_DIAL), Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MESSAGING),
-            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER), Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER), Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_EMAIL))
         return wanted.mapNotNull { runCatching { pm.resolveActivity(it, 0)?.activityInfo?.packageName }.getOrNull() }.filter { it != "android" }.distinct().mapNotNull { Home.find(c, it) }
     }
 

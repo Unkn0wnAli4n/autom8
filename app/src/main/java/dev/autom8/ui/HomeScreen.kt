@@ -47,9 +47,14 @@ internal val homeAppsChanged = mutableIntStateOf(0)
     return apps
 }
 
+/** How a home screen draws its icons and folders, set by its launcher. */
+internal data class HomeLook(val mono: Boolean = false, val plainFolders: Boolean = false, val line: Boolean = false)
+internal val LocalHomeLook = androidx.compose.runtime.staticCompositionLocalOf { HomeLook() }
+
 @Composable internal fun AppIcon(app: Home.App, size: Int) {
     val context = LocalContext.current
-    val bitmap by produceState<ImageBitmap?>(Home.cachedIcon(app), app) { value = Home.cachedIcon(app) ?: withContext(Dispatchers.IO) { Home.icon(context, app) } }
+    val mono = LocalHomeLook.current.mono; val line = LocalHomeLook.current.line
+    val bitmap by produceState(if (mono) Home.cachedMono(app, line) else Home.cachedIcon(app), app, mono, line) { value = withContext(Dispatchers.IO) { if (mono) Home.monoIcon(context, app, line = line) else Home.cachedIcon(app) ?: Home.icon(context, app) } }
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) { bitmap?.let { Image(it, app.label, Modifier.fillMaxSize()) } }
 }
 
@@ -114,16 +119,21 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
 
 /** The `clock` element: {time = "HH:mm", date = "EEEE d MMMM" (or false), size = "large" | "medium", align = "start" | "center"}. Ticks by itself. */
 @Composable internal fun ClockElement(e: UserAddons.Element) {
-    val timeFormat = e.text("time", 20).ifBlank { if (android.text.format.DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm" }
+    val timeFormat = e.text("time", 20).ifBlank { (if (android.text.format.DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm") + if (e.data["seconds"] == true) ":ss" else "" }
     val dateFormat = if (e.data["date"] == false) null else e.text("date", 30).takeIf { it.isNotBlank() && it != "true" } ?: "EEEE d MMMM"
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val seconds = 's' in timeFormat
     LaunchedEffect(seconds) { while (true) { val step = if (seconds) 1000L else 60_000L; delay(step - System.currentTimeMillis() % step + 20); now = System.currentTimeMillis() } }
     val fmt = { p: String -> runCatching { java.text.SimpleDateFormat(p, java.util.Locale.getDefault()).format(java.util.Date(now)) }.getOrDefault("") }
     val center = e.text("align") == "center"
+    val size = (e.data["size"] as? Number)?.toFloat()?.coerceIn(24f, 120f) ?: if (e.text("size") == "medium") 40f else 72f
+    val weight = when (e.text("weight")) { "bold" -> FontWeight.Bold; "medium" -> FontWeight.Medium; "regular" -> FontWeight.Normal; else -> FontWeight.Light }
+    @Composable fun date() = dateFormat?.let { f -> val t = fmt(f); Text(if (e.text("date_case") == "upper") t.uppercase() else t, style = MaterialTheme.typography.titleMedium.copy(shadow = LocalTextStyle.current.shadow),
+        color = LocalContentColor.current.copy(alpha = 0.85f), letterSpacing = if (e.text("date_case") == "upper") 1.sp else androidx.compose.ui.unit.TextUnit.Unspecified) }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = if (center) Alignment.CenterHorizontally else Alignment.Start) {
-        Text(fmt(timeFormat), style = LocalTextStyle.current, fontSize = if (e.text("size") == "medium") 40.sp else 72.sp, fontWeight = FontWeight.Light, lineHeight = if (e.text("size") == "medium") 44.sp else 76.sp)
-        dateFormat?.let { Text(fmt(it), style = MaterialTheme.typography.titleMedium.copy(shadow = LocalTextStyle.current.shadow), color = LocalContentColor.current.copy(alpha = 0.85f)) }
+        if (e.data["date_above"] == true) { date(); Spacer(Modifier.height((size / 4).dp)) }
+        Text(fmt(timeFormat), style = LocalTextStyle.current, fontSize = size.sp, fontWeight = weight, lineHeight = (size * 1.06f).sp, maxLines = 1, softWrap = false)
+        if (e.data["date_above"] != true) date()
     }
 }
 
@@ -150,11 +160,13 @@ private val lastHome = mutableMapOf<String, UserAddons.Page>()
     val key = launcher?.let { "${it.addon}/${it.page}" }
     var tick by remember { mutableIntStateOf(0) }
     var failed by remember(key) { mutableStateOf<String?>(null) }
-    val page by produceState(key?.let { lastHome[it] }, key, shown, tick, AddonNav.changes.intValue) {
-        val l = launcher ?: run { value = null; return@produceState }
+    // Each answer is kept with the launcher it came from, so after a switch the new launcher never draws with the old one's page.
+    val answer by produceState<Pair<String?, UserAddons.Page?>>(key to key?.let { lastHome[it] }, key, shown, tick, AddonNav.changes.intValue) {
+        val l = launcher ?: run { value = null to null; return@produceState }
         val r = withContext(Dispatchers.IO) { runCatching { UserAddons.page(app, l.addon, l.page, mapOf("home" to true)) } }
-        r.onSuccess { lastHome[key!!] = it; value = it; failed = null }.onFailure { failed = dev.autom8.runtime.friendlyError(it.message ?: "It didn't answer"); if (lastHome[key!!] == null) value = null }
+        r.onSuccess { lastHome[key!!] = it; value = key to it; failed = null }.onFailure { failed = dev.autom8.runtime.friendlyError(it.message ?: "It didn't answer"); if (lastHome[key!!] == null) value = key to null }
     }
+    val page = answer.takeIf { it.first == key }?.second ?: key?.let { lastHome[it] }
     (page?.refreshSeconds ?: 0).takeIf { it > 0 }?.let { every -> Polling(every * 1000L) { tick++ } }
     // Pages a launcher opens show in Autom8; everything else it asks for happens here.
     val act: (UserAddons.Element, Any?, Map<String, Any?>) -> Unit = { e, action, extra ->
@@ -196,6 +208,61 @@ private val lastHome = mutableMapOf<String, UserAddons.Page>()
     if (text != null) LaunchedEffect(text) { delay(2500); if (AddonNav.message.value == text) AddonNav.message.value = null }
     if (text != null) Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(24.dp), contentAlignment = Alignment.BottomCenter) {
         Surface(shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface) { Text(text, Modifier.padding(14.dp, 10.dp)) }
+    }
+}
+
+/** Makes a launcher the home screen: picks it, offers Autom8 as a home app and asks Android, then goes home once it is. */
+@Composable internal fun rememberUseLauncher(app: Autom8App, onChange: () -> Unit = {}): (Home.Launcher) -> Unit {
+    val context = LocalContext.current
+    fun goHome() { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { onChange(); if (Home.isDefault(app)) goHome() }
+    return { launcher ->
+        Home.setOn(app, true); Home.choose(app, launcher); onChange()
+        if (Home.isDefault(app)) goHome()
+        else {
+            val role = if (android.os.Build.VERSION.SDK_INT >= 29) app.getSystemService(android.app.role.RoleManager::class.java)?.takeIf { it.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME) && !it.isRoleHeld(android.app.role.RoleManager.ROLE_HOME) } else null
+            runCatching { if (role != null) ask.launch(role.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME)) else context.startActivity(Home.pickerIntent()) }
+        }
+    }
+}
+
+/** Whether [launcher] is what the Home button shows now. */
+private fun isLive(app: Autom8App, launcher: Home.Launcher) = Home.isDefault(app) && Home.chosen(app)?.let { it.addon == launcher.addon && it.page == launcher.page } == true
+
+/** Asks once a launcher add-on is switched on whether to make it the home screen. */
+@Composable internal fun LauncherOffer(app: Autom8App) {
+    // Kept outside the question so Android's answer still comes back after it closes.
+    val use = rememberUseLauncher(app)
+    val l = Home.offer.value ?: return
+    if (remember(l) { isLive(app, l) }) { Home.offer.value = null; return }
+    // Only one launcher is on at a time: with another on, this asks to switch, and not switching turns this one back off.
+    val others = remember(l) { Home.launchers(app).filter { it.addon != l.addon }.distinctBy { it.addon } }
+    fun off(id: String) = UserAddons.get(app.db, id)?.let { runCatching { UserAddons.setOn(app, it, false) { emptySet() } } }
+    if (others.isEmpty()) ConfirmDialog("Use ${l.name} as your home screen?", "It takes the place of your phone's home screen. Android asks which home app to use; choose Autom8. You can switch back at any time in Settings, Home screen.",
+        "Use it", destructive = false, onDismiss = { Home.offer.value = null }) { Home.offer.value = null; use(l) }
+    else ConfirmDialog("Switch to ${l.name}?", "${others.joinToString(" and ") { it.name }} is on as your launcher. Only one launcher can be on at a time, so switching turns ${if (others.size == 1) "it" else "them"} off.",
+        "Switch", destructive = false, onDismiss = { Home.offer.value = null; off(l.addon); addonChanges.intValue++ }) {
+        Home.offer.value = null; Home.choose(app, l); others.forEach { off(it.addon) }; addonChanges.intValue++; use(l)
+    }
+}
+
+/** A launcher add-on's page opened in the app: it says the launcher is a home screen and makes it one. */
+@Composable internal fun LauncherIntro(app: Autom8App, modifier: Modifier, launcher: Home.Launcher) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    val owner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(owner) { val o = androidx.lifecycle.LifecycleEventObserver { _, ev -> if (ev == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++ }; owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) } }
+    val use = rememberUseLauncher(app) { tick++ }
+    val live by produceState(false, tick) { value = withContext(Dispatchers.IO) { isLive(app, launcher) } }
+    Column(modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Outlined.Home, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(if (live) "${launcher.name} is your home screen" else "${launcher.name} is a home screen", style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
+        Text(if (live) "Press Home to see it. To go back to your phone's own home screen, switch \"Use Autom8 as home screen\" off in Settings, Home screen."
+            else "It takes the place of your phone's home screen. Android asks once which home app to use; choose Autom8. You can switch back at any time in Settings, Home screen.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 8.dp, bottom = 24.dp))
+        Button(onClick = { if (live) runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } else use(launcher) }) {
+            Text(if (live) "Go to the home screen" else "Use as home screen")
+        }
     }
 }
 

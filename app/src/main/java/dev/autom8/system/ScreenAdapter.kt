@@ -74,7 +74,8 @@ class ScreenAdapter: AccessibilityService() {
     }
     override fun onInterrupt() {}
     /** PNG of the current screen (Android 11+). */
-    fun screenshot(): ByteArray {
+    fun screenshot(): ByteArray = AgentControls.outOfShot(this) { shot() }
+    private fun shot(): ByteArray {
         check(Build.VERSION.SDK_INT>=30) {"Screenshots need Android 11 or newer"}
         val done=CountDownLatch(1);var png:ByteArray?=null;var failure:String?=null
         takeScreenshot(android.view.Display.DEFAULT_DISPLAY,mainExecutor,object:TakeScreenshotCallback {
@@ -115,7 +116,8 @@ class ScreenAdapter: AccessibilityService() {
         check(node?.performAction(AccessibilityNodeInfo.ACTION_CLICK)==true) {"Matching element does not accept clicks"}
         return mapOf("performed" to true)
     }
-    fun tap(x: Int,y: Int): Map<String,Any?> {
+    fun tap(x: Int,y: Int): Map<String,Any?> = AgentControls.passThrough { tapAt(x,y) }
+    private fun tapAt(x: Int,y: Int): Map<String,Any?> {
         val metrics=resources.displayMetrics;require(x in 0 until metrics.widthPixels && y in 0 until metrics.heightPixels) {"Coordinates are outside the display"}
         val done=CountDownLatch(1);var completed=false;var accepted=false
         Handler(Looper.getMainLooper()).post {
@@ -320,7 +322,9 @@ class ScreenAdapter: AccessibilityService() {
 
     fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long, display: Int? = null) = gesture(x1, y1, x2, y2, ms, display)
 
-    private fun gesture(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long, display: Int? = null): Map<String, Any?> {
+    private fun gesture(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long, display: Int? = null): Map<String, Any?> =
+        if (display == null) AgentControls.passThrough { stroke(x1, y1, x2, y2, ms, null) } else stroke(x1, y1, x2, y2, ms, display)
+    private fun stroke(x1: Int, y1: Int, x2: Int, y2: Int, ms: Long, display: Int?): Map<String, Any?> {
         val m = resources.displayMetrics
         listOf(x1, x2).forEach { require(it in 0 until m.widthPixels) { "x is outside the screen" } }; listOf(y1, y2).forEach { require(it in 0 until m.heightPixels) { "y is outside the screen" } }
         val done = CountDownLatch(1); var completed = false; var accepted = false

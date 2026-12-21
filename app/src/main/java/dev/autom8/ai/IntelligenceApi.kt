@@ -65,12 +65,27 @@ class IntelligenceApi(private val context:Context,private val registry:Registry,
             val voiceArg=if(engine=="elevenlabs") (args["voice"] as? String)?.let {v->runCatching {dev.autom8.speech.ElevenLabs.voices(context).firstOrNull {it.second.equals(v,true) || it.first==v}?.first}.getOrNull() ?: v} else args["voice"]?.let {symbol(it)}
             val synthesis=SpeechBackend.synthesize(context,args["text"].toString(),engine,voiceArg,(args["rate"] as? Number)?.toDouble() ?: 1.0,cancelled,deadline,live);if(live)synthesis else if(name=="tts.speak")synthesis+SpeechBackend.play(context,synthesis.getValue("artifact").toString(),cancelled,deadline) else synthesis}
         "tts.cloneVoice"->{
+            val cloner=dev.autom8.speech.VoiceCloners.get(args["engine"] as? String)
+            dev.autom8.speech.VoiceCloners.missing(context,cloner).takeIf {it.isNotEmpty()}?.let {error("${cloner.title} needs its download first (tts.downloadCloner, or the Voice cloning add-on)")}
             val a=app.assets.resolve(registry,args["asset"]);require(a.kind=="audio" || a.kind=="video") {"${a.name} is not a sound"}
-            val name=(args["name"] as? String) ?: a.name
-            require(registry.symbols().none {it.path=="tts.voices.$name" && !it.canonical.startsWith("audio8:"+dev.autom8.speech.VoiceClone.PREFIX)}) {"$name is a built-in voice name"}
-            val transcript=(args["transcript"] as? String)?.takeIf {it.isNotBlank()} ?: dev.autom8.speech.VoiceClone.transcribe(context,app.assets.file(a)) ?: error(if(dev.autom8.speech.Transcriber.ready(context))"No words were heard in the clip. Pass transcript = \"what is said\"." else "Download a transcription model (Settings → Speech → Transcription) or pass transcript = \"what is said\".")
-            dev.autom8.speech.VoiceClone.clone(context,app.assets.file(a),transcript,name);app.refreshRegistry()
-            mapOf("voice" to name,"transcript" to transcript)
+            val name=(args["name"] as? String)?.trim()?.replace(Regex("[^A-Za-z0-9_]+"),"_")?.trim('_')?.takeIf {it.isNotEmpty()} ?: a.name.replace(Regex("[^A-Za-z0-9_]+"),"_").trim('_')
+            require(registry.symbols().none {it.path=="tts.voices.$name" && !it.canonical.startsWith(cloner.speaks+":"+dev.autom8.speech.VoiceClone.PREFIX)}) {"$name is a built-in voice name"}
+            val transcript=(args["transcript"] as? String)?.takeIf {it.isNotBlank()} ?: (if(cloner.needsTranscript) dev.autom8.speech.VoiceClone.transcribe(context,app.assets.file(a)) ?: error(if(dev.autom8.speech.Transcriber.ready(context))"No words were heard in the clip. Pass transcript = \"what is said\"." else "Download a transcription model (Settings → Speech → Transcription) or pass transcript = \"what is said\".") else "")
+            cloner.clone(context,app.assets.file(a),transcript,name);app.refreshRegistry()
+            mapOf("voice" to name,"transcript" to transcript,"engine" to cloner.id,"speaks" to cloner.speaks)
+        }
+        "tts.cloners"->dev.autom8.speech.VoiceCloners.all.map {dev.autom8.speech.VoiceCloners.describe(context,it)}
+        "tts.clonedVoices"->dev.autom8.speech.VoiceCloners.all.filter {e->args["engine"]==null || e.id==args["engine"]}.flatMap {c->
+            runCatching {c.voices(context)}.getOrDefault(emptyList()).map {v->mapOf("name" to v.name,"engine" to c.id,"speaks" to c.speaks,"transcript" to v.transcript,"created" to v.created)}}
+        "tts.deleteVoice"->{
+            val cloner=dev.autom8.speech.VoiceCloners.get(args["engine"] as? String);val n=args["name"].toString()
+            val had=cloner.voices(context).any {it.name==n};if(had){cloner.delete(context,n);app.refreshRegistry()};mapOf("deleted" to had)
+        }
+        "tts.downloadCloner"->mapOf("started" to dev.autom8.speech.VoiceCloners.download(context,dev.autom8.speech.VoiceCloners.get(args["engine"] as? String)))
+        "tts.voiceSample"->{
+            val cloner=dev.autom8.speech.VoiceCloners.get(args["engine"] as? String)
+            val f=cloner.sample(context,args["name"].toString()) ?: error("No voice called ${args["name"]}")
+            mapOf("artifact" to SpeechBackend.importArtifact(context,f))
         }
         "tts.play"->SpeechBackend.play(context,args["artifact"].toString(),cancelled,deadline)
         else->error("Unknown intelligence capability: $name")

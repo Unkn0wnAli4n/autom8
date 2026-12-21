@@ -180,6 +180,7 @@ internal sealed interface Overlay {
         if (watching) AgentViewer(app) { watching = false }
         // An add-on's page, when one is open, covers the app.
         Surface(color = MaterialTheme.colorScheme.background) { AddonPageHost(app) { message = it } }
+        LauncherOffer(app)
         dev.autom8.system.InAppInputHost()
         // The shared library (browse, sign in, share), over everything while it is open.
         LibraryHost(app) { message = it }
@@ -202,8 +203,9 @@ internal sealed interface Overlay {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
         LazyColumnSheet {
             Text("New automation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Text("Every automation has a trigger and steps. You can switch between Blocks and Lua at any time.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+            Text("Every automation has a trigger and steps. You can switch between Blocks, Blueprint and Lua at any time.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
             ActionCard("Start with blocks", "Pick a trigger, then add steps visually.", Icons.Outlined.Widgets, Accent.Logic) { val a = Automation(name = "New automation", source = ""); app.db.save(a); onCreated(a) }
+            ActionCard("Start with a blueprint", "Lay out the steps as a map, joined by wires.", Icons.Outlined.AccountTree, Accent.Logic) { val a = Automation(name = "New automation", source = ""); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "blueprint"); onCreated(a) }
             ActionCard("Start with Lua", "Open the code editor with a starter script.", Icons.Outlined.Code, Accent.Lua) { val a = Automation(name = "New script", source = "-- Runs when the trigger fires.\nlog.info(\"Hello from Autom8\")\n"); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
             ActionCard("New module", "Shared functions other automations load with require(\"Name\").", Icons.Outlined.Extension, Accent.Lua) { val a = Automation(name = "MyModule", trigger = dev.autom8.runtime.Modules.TRIGGER, source = dev.autom8.runtime.Modules.STARTER.replace("NAME", "MyModule")); app.db.save(a); app.db.set("settings", "editorMode.${a.id}", "lua"); onCreated(a) }
             ActionCard("Describe it to AI", "Get a paused draft you can review first.", Icons.Outlined.AutoAwesome, Accent.Ai, onAi)

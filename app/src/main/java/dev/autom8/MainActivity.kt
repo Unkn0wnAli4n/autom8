@@ -25,6 +25,6 @@ class MainActivity: ComponentActivity() {
     override fun onStart() {super.onStart();if(dev.autom8.runtime.RuntimeService.enabled(this))dev.autom8.runtime.RuntimeService.start(this)}
     override fun onCreate(savedInstanceState: Bundle?) {super.onCreate(savedInstanceState);enableEdgeToEdge();setContent {Autom8UI(autom8)};if(savedInstanceState==null)file(intent);if(intent?.getBooleanExtra("agent",false)==true)dev.autom8.system.HiddenScreen.watchRequest.intValue++}
     override fun onNewIntent(intent: android.content.Intent) {super.onNewIntent(intent);file(intent);testCrash(intent);if(intent.getBooleanExtra("agent",false))dev.autom8.system.HiddenScreen.watchRequest.intValue++}
-    override fun onResume() {super.onResume();dev.autom8.system.InputRequests.foreground++;dev.autom8.system.AccessibilityKeeper.ensure(this)}
-    override fun onPause() {dev.autom8.system.InputRequests.foreground=(dev.autom8.system.InputRequests.foreground-1).coerceAtLeast(0);super.onPause()}
+    override fun onResume() {super.onResume();dev.autom8.system.InputRequests.foreground++;dev.autom8.system.AccessibilityKeeper.ensure(this);dev.autom8.system.AgentControls.refresh(this)}
+    override fun onPause() {dev.autom8.system.InputRequests.foreground=(dev.autom8.system.InputRequests.foreground-1).coerceAtLeast(0);dev.autom8.system.AgentControls.refresh(this);super.onPause()}
 }

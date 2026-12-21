@@ -94,7 +94,7 @@ object AddonNav {
 
 private val ElementIcons: Map<String, ImageVector> = mapOf("payments" to Icons.Outlined.Payments, "chart" to Icons.Outlined.Insights, "bolt" to Icons.Outlined.Bolt, "star" to Icons.Outlined.StarOutline, "time" to Icons.Outlined.Schedule,
     "check" to Icons.Outlined.CheckCircleOutline, "warning" to Icons.Outlined.WarningAmber, "heart" to Icons.Outlined.FavoriteBorder, "message" to Icons.Outlined.ChatBubbleOutline, "sparkle" to Icons.Outlined.AutoAwesome,
-    "mic" to Icons.Outlined.Mic, "sensors" to Icons.Outlined.Sensors, "delete" to Icons.Outlined.DeleteOutline, "settings" to Icons.Outlined.Settings, "person" to Icons.Outlined.PersonOutline, "note" to Icons.Outlined.StickyNote2, "play" to Icons.Outlined.PlayArrow,
+    "mic" to Icons.Outlined.Mic, "download" to Icons.Outlined.Download, "history" to Icons.Outlined.History, "record" to Icons.Outlined.FiberManualRecord, "sensors" to Icons.Outlined.Sensors, "delete" to Icons.Outlined.DeleteOutline, "settings" to Icons.Outlined.Settings, "person" to Icons.Outlined.PersonOutline, "note" to Icons.Outlined.StickyNote2, "play" to Icons.Outlined.PlayArrow,
     "add" to Icons.Outlined.Add, "info" to Icons.Outlined.Info, "memory" to Icons.Outlined.Psychology, "open" to Icons.Outlined.OpenInNew,
     "watch" to Icons.Outlined.Watch, "vibration" to Icons.Outlined.Vibration, "camera" to Icons.Outlined.PhotoCamera, "home" to Icons.Outlined.Home, "notifications" to Icons.Outlined.NotificationsNone,
     "phone" to Icons.Outlined.Smartphone, "music" to Icons.Outlined.MusicNote, "place" to Icons.Outlined.Place, "calendar" to Icons.Outlined.CalendarMonth, "mail" to Icons.Outlined.MailOutline, "battery" to Icons.Outlined.BatteryStd,
@@ -312,6 +312,8 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
             when {
                 loaded == null -> Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 page == null -> EmptyState(Icons.Outlined.ErrorOutline, "This page couldn't open", dev.autom8.runtime.friendlyError(loaded?.exceptionOrNull()?.message ?: "The add-on didn't answer."), Modifier.padding(padding), action = "Try again", onAction = { tick++ })
+                // A launcher's home page opened inside the app: what it is, and one tap to make it the home screen.
+                page.elements.any { it.kind == "desktop" } -> LauncherIntro(app, Modifier.padding(padding), dev.autom8.system.Home.Launcher(request.addon, request.page, UserAddons.get(app.db, request.addon)?.name.orEmpty()))
                 else -> {
                     val list = rememberLazyListState()
                     // A conversation stays at its newest message.

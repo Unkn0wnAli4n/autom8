@@ -236,6 +236,13 @@ object SpeechBackend {
             return result
         } finally {lock.unlock()}
     }
+    /** Copies a WAV file into the speech artifacts so tts.play can play it. */
+    fun importArtifact(context:Context,wav:File):String {
+        val id=java.util.UUID.randomUUID().toString();val dir=File(context.filesDir,"speech").apply {mkdirs()}
+        wav.copyTo(File(dir,"$id.wav"),overwrite=true)
+        dir.listFiles().orEmpty().filter {it.extension=="wav"}.sortedByDescending {it.lastModified()}.drop(30).forEach {it.delete()}
+        return id
+    }
     fun play(context:Context,artifact:String,cancelled:()->Boolean={false},deadline:Long=System.nanoTime()+180_000_000_000L):Map<String,Any?> {
         require(artifact.matches(Regex("[A-Fa-f0-9-]{36}"))) {"Invalid speech artifact"}
         val file=File(context.filesDir,"speech/$artifact.wav");require(file.isFile) {"Speech artifact is missing"}

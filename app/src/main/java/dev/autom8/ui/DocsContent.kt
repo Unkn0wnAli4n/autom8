@@ -122,15 +122,34 @@ internal val DocTopics: List<DocTopic> = listOf(
         )
     ), related = listOf("phone", "graphics")),
 
+    DocTopic("blueprints", "Building", "Blueprints", "See a flow as a map of steps and wires", Icons.Outlined.AccountTree, Accent.Logic, listOf(
+        p("**Blueprint** is a third view of the same automation, next to **Blocks** and **Lua**. It draws the flow as a map: the trigger at the top, then each step as a card joined to the next by a wire. Changes in any view show in the other two."),
+        h("Reading a blueprint"),
+        bullets(
+            "**Start** is the trigger. Tap it to change what starts the automation.",
+            "An **If** splits into two wires: **Yes** runs down, **Otherwise** runs to the right. Without an otherwise, the **No** wire skips past the steps inside.",
+            "A **loop** hangs its steps below it with an **Each time** wire, and a dashed **Again** wire goes back to the loop. **Then** carries on once it is done.",
+            "**Sections**, **functions** and **event handlers** are drawn as framed groups around their steps.",
+            "Steps that are switched off are faded and marked **OFF**."
+        ),
+        h("Editing"),
+        bullets(
+            "**Tap** a card to edit it, with the same editors as Blocks.",
+            "**Tap +** on any wire to add a step there, including inside an If, a loop or a section.",
+            "**Press and hold** a card for its options: run it on its own or from it, duplicate, move up or down, put in a section, switch off or on, delete.",
+            "**Pinch** to zoom and **drag** to move around. The buttons at the bottom right zoom in, zoom out and fit the whole flow on screen.",
+            "The view you last used is remembered for each automation."
+        )
+    ), related = listOf("blocks", "lua")),
     DocTopic("blocks", "Building", "Block editor", "Build flows visually, step by step", Icons.Outlined.Widgets, Accent.Logic, listOf(
-        p("Blocks are a visual view of the same Lua script. Switch between **Blocks** and **Lua** at any time: every change in one shows in the other."),
+        p("Blocks are a visual view of the same Lua script. Switch between **Blocks**, **Blueprint** and **Lua** at any time: every change in one shows in the others."),
         h("Working with blocks"),
         bullets(
             "**Tap** a block to edit it. Editors open as a sheet from the bottom; code fields in them work exactly like the Lua view.",
             "**Long flows:** group steps into **Sections** (Basics → Section, or a step's menu → Put in a section) and fold them away; use **Compact**, **Collapse all** and **Outline** (jump to any step) at the top. Folding is remembered.",
             "**Press and hold** a block (or tap **⋮**) for its options: run it on its own, run from it or up to it, add a step above or below, copy and paste, duplicate, move, disable or delete.",
             "**Groups**: press and hold an automation → **Add to group…** (or its settings → Group). Groups collapse, and their ⋮ menu turns every automation in them on or off at once.",
-            "**Disable step** keeps a step in the flow but skips it (it becomes a `--~` comment in Lua). **Enable step** brings it back exactly as it was.",
+            "**Disable step** keeps a step in the flow but skips it (in Lua it becomes one `--[[~ off … ]]` comment, so steps switched off next to each other stay separate). **Enable step** brings it back exactly as it was.",
             "**Copy** a step, then **Paste** it below another step or at the end, even in a different automation.",
             "**Variables** (the chip above the flow) lists every variable and what it starts as. Rename one to update every step that uses it, change its starting value, add new ones, and see or edit the values this automation has remembered and the shared values it uses.",
             "**Long-press the ⠿ grip** and drag to move a block. Drop it on a highlighted gap, including inside an If or a loop.",
@@ -403,6 +422,8 @@ internal val DocTopics: List<DocTopic> = listOf(
             "Record & replay" to "Settings → Screen agent → Record a task: do it once yourself, then agent.replay(\"name\") repeats it in the background without the AI (fast and free). Give task = \"…\" so the AI takes over if the app changed.",
             "Skills & memory" to "After a successful run the agent remembers the path that worked (per app and task) and follows it next time. It can also save notes with its remember action; see them in Settings → Screen agent, or use agent.memory.add(apps.X, \"tip\").",
             "agent.check({task, …})" to "Runs a task and notifies you only when the answer changes. Pair it with an Every… trigger (e.g. every 6 hours) for scheduled checks. agent.changed(key, value) does the comparison for any value.",
+            "Guardrails" to "On by default (Settings → Screen agent → Guardrails). Before a tap or typing that falls under payments and purchases, accounts and security, or personal details, the agent asks you first, every time. Messages and posts, deleting and calls ask only when the task didn't ask for them. Nobody answering counts as no. Each one can be switched off, or all of them; with them off the agent decides by itself, so only do that for tasks you trust.",
+            "Stop and Take over" to "While the agent works, a small bar with Stop and Take over is drawn over other apps (not inside Autom8, which has its own controls). Take over pauses it so you can use the screen; Hand back lets it carry on. By default the bar is left out of the agent's screenshots and its taps pass through it; Settings → Screen agent → On-screen buttons changes that and where it sits.",
             "Screen-off runs" to "If the phone is asleep when a background run starts, it stays dark and locked while the agent works (ui.background({screenOff = false}) to wake it instead).",
             "agent.help(question) · ui.askForHelp({question})" to "Ask you for help and wait. When stuck (or needing a sign-in or a decision) the agent does this by itself: a notification opens the live view, you take over, then hand back with an optional note. `help = false` turns it off.",
             "Sign-in checks" to "Android only lets the app in front on your real screen use the fingerprint sensor (it cancels checks from apps out of sight). So when one is needed, the agent brings the app to your screen just for the check, re-opens the prompt and tells you; as soon as it succeeds the app goes back to the background and the agent carries on (nothing to press). For fully hands-free runs, switch the app to password sign-in and give the agent `secrets = {\"work.password\"}`: it types it with type_secret and the AI only ever sees the name",

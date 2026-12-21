@@ -5,7 +5,7 @@ import java.util.UUID
 /** Lossless block projection: anything outside the recognised grammar stays editable Lua. */
 enum class BlockKind { Action, Event, Condition, Loop, Function, Section, Variable, Lua, Comment }
 data class Block(val id:String=UUID.randomUUID().toString(),val kind:BlockKind=BlockKind.Lua,val code:String="",val header:String="",val footer:String="",val children:List<Block>?=null,val elseHeader:String="",val otherwise:List<Block> = emptyList()) {
-    fun source():String = if(children==null)code else header+children.joinToString("") {it.source()}+elseHeader+otherwise.joinToString("") {it.source()}+footer
+    fun source():String = if(children==null)code else header+Workflow.join(children)+elseHeader+Workflow.join(otherwise)+footer
     fun title():String=when(kind) {
         BlockKind.Action->Regex("([A-Za-z_][\\w.]*)\\s*\\(").find(code)?.groupValues?.get(1) ?: "Action"
         BlockKind.Event->Regex("events\\.types\\.[\\w]+").find(header)?.value?.substringAfterLast('.') ?: "Event handler"
@@ -206,7 +206,9 @@ object Workflow {
                 if(!complex) {
                     val bodyStart=if(code.getOrNull(open.end)=='\n')open.end+1 else open.end
                     val bodyEnd=elseToken?.start ?: close.start
-                    return Block(kind=if(first=="if")BlockKind.Condition else BlockKind.Loop,header=code.substring(0,bodyStart),children=parse(code.substring(bodyStart,bodyEnd),depth+1),elseHeader=elseToken?.let {code.substring(it.start,it.end)}.orEmpty(),otherwise=elseToken?.let {parse(code.substring(it.end,close.start),depth+1)}.orEmpty(),footer=code.substring(close.start))
+                    // The line break after "else" belongs to it, as the one after "then" belongs to the header.
+                    fun elseEnd(e:Int)=if(code.getOrNull(e)=='\n' && e+1<=close.start)e+1 else e
+                    return Block(kind=if(first=="if")BlockKind.Condition else BlockKind.Loop,header=code.substring(0,bodyStart),children=parse(code.substring(bodyStart,bodyEnd),depth+1),elseHeader=elseToken?.let {code.substring(it.start,elseEnd(it.end))}.orEmpty(),otherwise=elseToken?.let {parse(code.substring(elseEnd(it.end),close.start),depth+1)}.orEmpty(),footer=code.substring(close.start))
                 }
             }
         }
@@ -218,7 +220,16 @@ object Workflow {
         }
         return Block(kind=kind,code=code)
     }
-    fun source(blocks:List<Block>)=blocks.joinToString("") {it.source()}
+    fun source(blocks:List<Block>)=join(blocks)
+    private fun note(b:Block)=b.kind==BlockKind.Comment && !isDisabled(b) && !Sections.isStart(b.code) && !Sections.isEnd(b.code)
+    /** Joins steps; two notes in a row get a blank line between them so they read back as two notes. */
+    fun join(blocks:List<Block>):String=buildString {
+        blocks.forEachIndexed {i,b->
+            val s=b.source()
+            if(i>0 && note(b) && note(blocks[i-1]) && !endsWith("\n\n") && !s.startsWith("\n") && s.lineSequence().firstOrNull()?.isNotBlank()==true)append('\n')
+            append(s)
+        }
+    }
 
     /** Re-indents a block to `depth` levels (two spaces each). Blocks containing long strings are left untouched. */
     fun reindent(block:Block,depth:Int):Block {
@@ -281,15 +292,30 @@ object Workflow {
     private fun continuesComment(current:String,rest:String):Boolean {
         val next=rest.trimStart(' ','\t')
         if(!next.startsWith("--"))return false
+        // A long comment (`--[[ … ]]`) is always a step of its own.
+        if(LONG_OPEN.containsMatchIn(next.substringBefore('\n')) || current.contains(LONG_ANY))return false
         val last=current.trimEnd('\n').substringAfterLast('\n').trim()
         return last.startsWith(DISABLED)==next.startsWith(DISABLED)
     }
     const val DISABLED="--~ "
-    fun isDisabled(b:Block)=b.kind==BlockKind.Comment && b.code.lines().filter {it.isNotBlank()}.let {l->l.isNotEmpty() && l.all {it.trimStart().startsWith(DISABLED.trim())}}
-    /** Turns a step into a disabled comment, keeping indentation so enabling restores it exactly. */
-    fun disable(b:Block):Block=Block(kind=BlockKind.Comment,code=terminated(b).source().lines().dropLastWhile {it.isEmpty()}.joinToString("") {line->
-        val pad=line.takeWhile {it==' ' || it=='\t'};"$pad$DISABLED${line.drop(pad.length)}\n"})
-    fun enable(b:Block):List<Block> =parse(b.code.lines().joinToString("\n") {line->val pad=line.takeWhile {it==' ' || it=='\t'};val rest=line.drop(pad.length);pad+if(rest.startsWith(DISABLED))rest.drop(DISABLED.length) else rest.removePrefix(DISABLED.trim())})
+    private val LONG_OPEN=Regex("^--\\[=*\\[")
+    private val LONG_ANY=Regex("--\\[=*\\[")
+    /** A step switched off: `--[[~` … `]]` (any level of `=`), or the older `--~ ` prefix on every line. */
+    private val OFF=Regex("^([ \\t]*)--\\[(=*)\\[~[^\\n]*\\n([\\s\\S]*?)\\n?[ \\t]*\\]\\2\\][ \\t]*\\n?$")
+    fun isDisabled(b:Block)=b.kind==BlockKind.Comment && (OFF.matches(b.code.trim('\n')+"\n") || b.code.lines().filter {it.isNotBlank()}.let {l->l.isNotEmpty() && l.all {it.trimStart().startsWith(DISABLED.trim())}})
+    /** Turns a step into one long comment, keeping its text exactly so enabling restores it. */
+    fun disable(b:Block):Block {
+        val src=terminated(b).source()
+        val pad=src.lines().firstOrNull {it.isNotBlank()}?.takeWhile {it==' ' || it=='\t'}.orEmpty()
+        var level=0
+        while(src.contains("]"+"=".repeat(level)+"]") || src.contains("--[" + "=".repeat(level) + "[")) level++
+        val eq="=".repeat(level)
+        return Block(kind=BlockKind.Comment,code="$pad--[$eq[~ off\n$src$pad]$eq]\n")
+    }
+    fun enable(b:Block):List<Block> {
+        OFF.matchEntire(b.code.trim('\n')+"\n")?.let {m->return parse(m.groupValues[3].let {if(it.isEmpty() || it.endsWith('\n'))it else it+"\n"})}
+        return parse(b.code.lines().joinToString("\n") {line->val pad=line.takeWhile {it==' ' || it=='\t'};val rest=line.drop(pad.length);pad+if(rest.startsWith(DISABLED))rest.drop(DISABLED.length) else rest.removePrefix(DISABLED.trim())})
+    }
     /** Replaces one block anywhere in the tree. */
     fun replace(blocks:List<Block>,id:String,with:List<Block>):List<Block> =blocks.flatMap {b->if(b.id==id)with else listOf(b.copy(children=b.children?.let {replace(it,id,with)},otherwise=replace(b.otherwise,id,with)))}
     fun all(blocks:List<Block>):List<Block> =blocks.flatMap {listOf(it)+all(it.children.orEmpty())+all(it.otherwise)}

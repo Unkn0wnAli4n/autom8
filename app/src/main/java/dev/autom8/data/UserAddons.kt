@@ -326,6 +326,15 @@ object UserAddons {
         if (on) missing(db, a).let { check(it.isEmpty()) { "${a.name} needs ${it.joinToString(" and ")}. Install ${if (it.size == 1) "it" else "them"} and switch ${if (it.size == 1) "it" else "them"} on first." } }
         if (on && !a.on) dev.autom8.billing.Plan.claim(context, db, a) { old -> setOn(context, old, false, grantsFor) }
         val next = a.copy(on = on); save(db, next)
+        // A launcher being switched on asks to become the home screen; the one in use being switched off gives the phone's own home screen back.
+        if (on && !a.on) a.pages.firstOrNull { it.home }?.let { dev.autom8.system.Home.offer.value = dev.autom8.system.Home.Launcher(a.id, it.id, a.name) }
+        if (!on && a.on && a.pages.any { it.home } && db.get("settings", "home.launcher").toString().substringBefore('/') == a.id) {
+            dev.autom8.system.Home.choose(context, null)
+            if (dev.autom8.system.Home.on(context)) {
+                dev.autom8.system.Home.setOn(context, false)
+                android.os.Handler(android.os.Looper.getMainLooper()).post { android.widget.Toast.makeText(context, "Your phone's own home screen is back", android.widget.Toast.LENGTH_SHORT).show() }
+            }
+        }
         // The watch shows what it can talk to (a live page), so it hears about the change.
         if (a.pages.any { "watch" in it.opensOn || "assist" in it.opensOn }) Thread { runCatching { dev.autom8.watch.Watch.sync(context) } }.start()
         a.automations.mapNotNull { db.automation(it) }.forEach { x ->

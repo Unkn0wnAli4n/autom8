@@ -207,7 +207,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     var shelves by remember { mutableStateOf<Result<Pair<List<Library.Shelf>, Int>>?>(null) }
     LaunchedEffect(kind, page, again) { if (kind == "collections") { shelves = null; shelves = withContext(Dispatchers.IO) { runCatching { Library.collections(app, page) } } } }
     val inbox = Library.inbox.value
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp)) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 32.dp)) {
         // Updates are in the bell at the top.
         if (inbox.isNotEmpty()) item("inbox") {
             SectionHeader("Sent to this phone", Modifier.testTag("library_inbox"))

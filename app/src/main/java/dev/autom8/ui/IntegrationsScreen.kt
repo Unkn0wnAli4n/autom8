@@ -829,6 +829,32 @@ internal fun lineDiff(old: String, new: String): List<Pair<Char, String>> {
 
 // ---------------------------------------------------------------- Screen agent
 
+/** The screen agent's guardrails: all on by default; turning them off is the person's call, after a warning. */
+@Composable private fun AgentGuardrails(app: Autom8App) {
+    var on by remember { mutableStateOf(dev.autom8.safety.Guard.railsOn(app)) }
+    var warning by remember { mutableStateOf(false) }
+    var tick by remember { mutableIntStateOf(0) }
+    SectionHeader("Guardrails")
+    Text("Before the agent does any of these, it stops and asks you. Nobody answering counts as no.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+    RowGroup {
+        ToggleRow("Guardrails", if (on) "On: it asks before sensitive steps" else "Off: the agent decides everything by itself", on, Icons.Outlined.Shield, if (on) Accent.Ai else MaterialTheme.colorScheme.error) {
+            if (it) { on = true; app.db.set("settings", "agent.guard", true) } else warning = true
+        }
+        if (on) dev.autom8.safety.Guard.Rail.entries.forEach { r ->
+            key(r, tick) {
+                RowDivider()
+                val v = dev.autom8.safety.Guard.railOn(app, r)
+                ToggleRow(r.title, r.detail, v, null, Accent.Ai) { app.db.set("settings", "agent.guard.${r.key}", it); tick++ }
+            }
+        }
+    }
+    if (!on) Callout("Guardrails are off. The agent can pay, buy, send, post, delete, call and change account settings without asking, based only on what it reads on screen, and a page or message could trick it. You're responsible for what it does.", Modifier.padding(top = 10.dp), icon = Icons.Outlined.WarningAmber, color = MaterialTheme.colorScheme.error)
+    if (warning) AppDialog(onDismissRequest = { warning = false }, title = { Text("Turn off guardrails?") },
+        text = { Text("The agent will no longer ask before payments, purchases, messages, posts, deletions, calls, account changes or typing personal details. It acts on what it reads on screen, and text on a page or in a message can mislead it. Anything it does is done in your name and may not be reversible.") },
+        confirmButton = { TextButton(onClick = { warning = false; on = false; app.db.set("settings", "agent.guard", false) }) { Text("Turn off", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { warning = false }) { Text("Keep them on") } })
+}
+
 @Composable private fun ScreenAgentSettings(modifier: Modifier, app: Autom8App, onMessage: (String) -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     val recording = dev.autom8.system.Recorder.recording.value
@@ -839,6 +865,20 @@ internal fun lineDiff(old: String, new: String): List<Pair<Char, String>> {
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     Page(modifier) {
         Text("The screen agent can use apps for you. Record a task once and it can replay it (fast, no AI), learn paths from successful runs, and keep notes about apps.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        AgentGuardrails(app)
+        SectionHeader("On-screen buttons")
+        var controls by remember { mutableStateOf(dev.autom8.system.AgentControls.enabled(app)) }
+        var hidden by remember { mutableStateOf(dev.autom8.system.AgentControls.hiddenFromAgent(app)) }
+        var bottom by remember { mutableStateOf(app.db.get("settings", "agent.controls.where") == "bottom") }
+        RowGroup {
+            ToggleRow("Stop and Take over buttons", "Shown over other apps while the agent works, on your screen or the background one", controls, Icons.Outlined.PanTool, Accent.Ai) { controls = it; app.db.set("settings", "agent.controls", it) }
+            if (controls) {
+                RowDivider()
+                ToggleRow("Hide the buttons from the agent", "Left out of its screenshots, and its taps go through them", hidden, Icons.Outlined.VisibilityOff, Accent.Ai) { hidden = it; app.db.set("settings", "agent.controls.hidden", it) }
+                RowDivider()
+                ToggleRow("At the bottom of the screen", "Otherwise near the top", bottom, Icons.Outlined.VerticalAlignBottom, Accent.Ai) { bottom = it; app.db.set("settings", "agent.controls.where", if (it) "bottom" else null) }
+            }
+        }
         SectionHeader("AI for the screen agent")
         val profiles = remember(tick) { app.integrations.profiles().filter { it.enabled } }
         var chosen by remember(tick) { mutableStateOf(app.db.get("settings", "agent.profile") as? String) }

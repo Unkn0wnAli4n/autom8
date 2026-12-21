@@ -31,6 +31,8 @@ object Home {
 
     /** A launcher: an add-on's page marked as a home page. */
     data class Launcher(val addon: String, val page: String, val name: String)
+    /** A launcher that was just switched on, waiting to be offered as the home screen. */
+    val offer = androidx.compose.runtime.mutableStateOf<Launcher?>(null)
     fun launchers(c: Context): List<Launcher> = UserAddons.all(c.autom8.db).filter { it.on }.flatMap { a -> a.pages.filter { it.home }.map { Launcher(a.id, it.id, a.name) } }
     /** The picked launcher, or null for the plain grid (also when the picked one was removed or switched off). */
     fun chosen(c: Context): Launcher? {
@@ -60,6 +62,50 @@ object Home {
         d.setBounds(0, 0, px, px); d.draw(android.graphics.Canvas(b))
         b.asImageBitmap().also { icons.put(a.pkg + "/" + a.activity, it) }
     }.getOrNull()
+
+    /**
+     * An app's icon as a white line drawing: the one-colour glyph Android 13+ apps give for themed icons, or else a thin ring
+     * with the app's first letter. [line] traces the glyph's edges so it is drawn in thin lines. Drawn once at [px] and kept. Call off the main thread.
+     */
+    fun monoIcon(c: Context, a: App, px: Int = 144, line: Boolean = false): ImageBitmap? = icons.get(a.pkg + "/" + a.activity + if (line) "#line" else "#mono") ?: runCatching {
+        val b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(b)
+        val d = c.packageManager.getActivityIcon(ComponentName(a.pkg, a.activity))
+        val glyph = if (android.os.Build.VERSION.SDK_INT >= 33) (d as? android.graphics.drawable.AdaptiveIconDrawable)?.monochrome else null
+        if (glyph != null) {
+            // The glyph sits in a 108-unit square of which the middle 72 show; that middle fills the bitmap.
+            val pad = px / 4
+            glyph.setBounds(-pad, -pad, px + pad, px + pad)
+            glyph.colorFilter = android.graphics.PorterDuffColorFilter(android.graphics.Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+            glyph.draw(canvas)
+            if (line) outline(b, (px / 48).coerceAtLeast(2))
+        } else {
+            val stroke = px / 40f
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; style = android.graphics.Paint.Style.STROKE; strokeWidth = stroke }
+            canvas.drawCircle(px / 2f, px / 2f, px * 0.32f, p)
+            p.style = android.graphics.Paint.Style.FILL; p.textSize = px * 0.3f; p.textAlign = android.graphics.Paint.Align.CENTER
+            p.typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
+            val letter = a.label.trim().take(1).uppercase()
+            canvas.drawText(letter, px / 2f, px / 2f - (p.descent() + p.ascent()) / 2, p)
+        }
+        b.asImageBitmap().also { icons.put(a.pkg + "/" + a.activity + if (line) "#line" else "#mono", it) }
+    }.getOrNull()
+    fun cachedMono(a: App, line: Boolean): ImageBitmap? = icons.get(a.pkg + "/" + a.activity + if (line) "#line" else "#mono")
+
+    /** Keeps only the rim of each shape in [b], [w] pixels wide, so filled shapes become line drawings. */
+    private fun outline(b: android.graphics.Bitmap, w: Int) {
+        val n = b.width; val h = b.height
+        val src = IntArray(n * h); b.getPixels(src, 0, n, 0, 0, n, h)
+        fun inside(x: Int, y: Int) = x in 0 until n && y in 0 until h && (src[y * n + x] ushr 24) > 127
+        val out = IntArray(n * h)
+        for (y in 0 until h) for (x in 0 until n) {
+            if (!inside(x, y)) continue
+            var edge = false
+            loop@ for (dy in -w..w) for (dx in -w..w) if (dx * dx + dy * dy <= w * w && !inside(x + dx, y + dy)) { edge = true; break@loop }
+            if (edge) out[y * n + x] = src[y * n + x]
+        }
+        b.setPixels(out, 0, n, 0, 0, n, h)
+    }
 
     /** How many notifications each app has showing (needs Notification access; empty without it). */
     fun badges(): Map<String, Int> = runCatching {

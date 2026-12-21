@@ -35,7 +35,7 @@ import kotlinx.coroutines.*
 internal val SettingsKeywords = mapOf(
     "safety" to "security privacy backup restore export password links", "places" to "location home work geofence",
     "messaging" to "whatsapp discord telegram sms contacts people conversations", "ai" to "models gemini openai key api local gguf download nano needle spend cost", "speech" to "tts voices elevenlabs clone audio8",
-    "agent" to "screen automation background hidden skills recordings animations", "developer" to "secrets http endpoints lua modules aliases", "battery" to "power drain energy usage warning", "home" to "launcher home screen apps grid wallpaper", "permissions" to "accessibility shizuku notification access usage location microphone battery optimisation optimization background reliable reliability sleeping apps standby alarms reminders engine closed stopped killed")
+    "agent" to "screen automation background hidden skills recordings animations guardrails payments purchases safety stop take over buttons", "developer" to "secrets http endpoints lua modules aliases", "battery" to "power drain energy usage warning", "home" to "launcher home screen apps grid wallpaper", "permissions" to "accessibility shizuku notification access usage location microphone battery optimisation optimization background reliable reliability sleeping apps standby alarms reminders engine closed stopped killed")
 
 @Composable internal fun SettingsScreen(
     app: Autom8App, initialPage: String?, theme: String, setTheme: (String) -> Unit, dynamic: Boolean, setDynamic: (Boolean) -> Unit,

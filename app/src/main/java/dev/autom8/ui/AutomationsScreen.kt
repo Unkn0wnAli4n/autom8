@@ -61,7 +61,7 @@ import kotlinx.coroutines.launch
     }
     val fromAddons = addonElements(app, dev.autom8.data.Places.HOME, emptyMap(), refresh = runs.firstOrNull()?.id)
     fun LazyGridScope.wide(key: Any, content: @Composable LazyGridItemScope.() -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }, content = content)
-    LazyVerticalGrid(if (view == "tiles") GridCells.Adaptive(158.dp) else GridCells.Fixed(1), modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 104.dp),
+    LazyVerticalGrid(if (view == "tiles") GridCells.Adaptive(158.dp) else GridCells.Fixed(1), modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 104.dp),
         verticalArrangement = Arrangement.spacedBy(if (view == "compact") 6.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // Only what needs saying right now: the engine when it's off (its switch lives in Settings), what's running, what just ran.
         // Banners and search in one column: one with nothing to say takes no room, so search sits right under the title.

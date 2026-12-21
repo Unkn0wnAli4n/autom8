@@ -66,6 +66,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     var group by rememberSaveable(original.id) { mutableStateOf(original.group) }
     var groupPicker by remember { mutableStateOf(false) }
     var codeMode by rememberSaveable(original.id) { mutableStateOf(app.db.get("settings", "editorMode.${original.id}") == "lua") }
+    var blueprint by rememberSaveable(original.id) { mutableStateOf(app.db.get("settings", "editorMode.${original.id}") == "blueprint") }
     var status by remember { mutableStateOf("Saved") }
     var error by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -114,7 +115,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     DisposableEffect(original.id) { onDispose { if (!deleted && !app.db.isDeleted(original.id)) app.db.save(latest); editor.release() } }
     LaunchedEffect(name, source, trigger, enabled, grants, timeout, group) { status = "Saving…"; delay(400); save() }
     LaunchedEffect(source) { delay(300); findings = withContext(Dispatchers.Default) { Diagnostics(registry).check(source) }; editor.invalidateDiagnostics() }
-    LaunchedEffect(codeMode) { app.db.set("settings", "editorMode.${original.id}", if (codeMode) "lua" else "blocks") }
+    LaunchedEffect(codeMode, blueprint) { app.db.set("settings", "editorMode.${original.id}", if (codeMode) "lua" else if (blueprint) "blueprint" else "blocks") }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launch { try { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)!!.bufferedWriter().use { it.write(app.db.export(current())) } }; status = "Exported" } catch (e: Exception) { error = e.message } }
     }
@@ -167,7 +168,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                             AppMenuItem("Debug (step through)", Icons.Outlined.BugReport, onClick = { menu = false; if (save()) debug = true })
                             AppMenuItem("Run history", Icons.Outlined.ReceiptLong, onClick = { menu = false; if (save()) onActivity() })
                             if (remember { app.db.liveKeys(current().id).isNotEmpty() }) AppMenuItem("Saved values", Icons.Outlined.DataObject, onClick = { menu = false; if (save()) { DataFocus.value = current().id; dev.autom8.MainActivity.tab.value = DATA_TAB } })
-                            AppMenuItem("Help", Icons.AutoMirrored.Outlined.HelpOutline, onClick = { menu = false; onDocs(if (codeMode) "lua" else "blocks") })
+                            AppMenuItem("Help", Icons.AutoMirrored.Outlined.HelpOutline, onClick = { menu = false; onDocs(if (codeMode) "lua" else if (blueprint) "blueprints" else "blocks") })
                             HorizontalDivider()
                             AppMenuItem("Delete automation", Icons.Outlined.Delete, onClick = { menu = false; deleting = true })
                         }
@@ -175,8 +176,9 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                 })
             if (!landscape) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 SingleChoiceSegmentedButtonRow(Modifier.weight(1f)) {
-                    SegmentedButton(!codeMode, { codeMode = false }, segShape(0, 2), icon = { Icon(Icons.Outlined.Widgets, null, Modifier.size(16.dp)) }) { Text("Blocks") }
-                    SegmentedButton(codeMode, { codeMode = true }, segShape(1, 2), icon = { Icon(Icons.Outlined.Code, null, Modifier.size(16.dp)) }) { Text("Lua") }
+                    SegmentedButton(!codeMode && !blueprint, { codeMode = false; blueprint = false }, segShape(0, 3), icon = {}) { Text("Blocks", maxLines = 1, softWrap = false) }
+                    SegmentedButton(!codeMode && blueprint, { codeMode = false; blueprint = true }, segShape(1, 3), icon = {}) { Text("Blueprint", maxLines = 1, softWrap = false) }
+                    SegmentedButton(codeMode, { codeMode = true }, segShape(2, 3), icon = {}) { Text("Lua", maxLines = 1, softWrap = false) }
                 }
                 Spacer(Modifier.width(12.dp))
                 Text(if (enabled) "On" else "Off", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 6.dp))
@@ -226,6 +228,9 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
             if (codeMode) AndroidView(factory = { editor }, modifier = Modifier.fillMaxSize(), update = {
                 if (it.text.toString() != source) { changingEditor = true; it.setText(source); changingEditor = false }
             })
+            else if (blueprint) BlueprintScreen(app, source, trigger, onTrigger = { triggerSheet = true }, onTest = { src, label -> runTest(src, label) }) { next ->
+                if (next != source) { app.db.set("source_history", original.id + "." + System.currentTimeMillis(), source); changeSource(next) }
+            }
             else BlocksScreen(app, original.id, source, trigger, onTrigger = { triggerSheet = true }, onTriggerOptions = { triggerOptions = trigger }, onTest = { src, label -> runTest(src, label) }) { next ->
                 if (next != source) { app.db.set("source_history", original.id + "." + System.currentTimeMillis(), source); changeSource(next) }
             }
@@ -288,53 +293,101 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
         dismissButton = { TextButton(enabled = find.isNotEmpty(), onClick = { onFind(find); onDismiss() }) { Text("Find") } })
 }
 
-/** Trigger, time limit and access for one automation. */
+/** One automation's settings: a short overview, each topic on its own page. */
 @Composable private fun AutomationSettingsSheet(
     app: Autom8App, id: String, trigger: String, timeout: Int, grants: Set<String>, needed: Set<String>, group: String, onGroup: () -> Unit,
     onDismiss: () -> Unit, onTrigger: () -> Unit, onTimeout: (Int) -> Unit, onGrants: (Set<String>) -> Unit
 ) {
+    var section by remember { mutableStateOf<String?>(null) }
+    BackHandler(section != null) { section = null }
+    var policy by remember { mutableStateOf(dev.autom8.runtime.RunPolicy.get(app, id)) }
+    fun update(p: dev.autom8.runtime.RunPolicy.Policy) { policy = p; dev.autom8.runtime.RunPolicy.set(app, id, p) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
         Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-            Text("Automation settings", style = MaterialTheme.typography.titleLarge)
-            SectionHeader("Trigger")
-            RowGroup { ListRow(triggerInfo(trigger).label, triggerInfo(trigger).description, triggerInfo(trigger).icon, Accent.Trigger, onClick = onTrigger) }
-            ExtraTriggers(app, id)
-            ConditionsEditor(app, id)
-            SectionHeader("What it does")
-            var description by remember { mutableStateOf(app.db.get("settings", "description.$id") as? String ?: "") }
-            OutlinedTextField(description, { description = it.take(300); app.db.set("settings", "description.$id", description.trim().ifEmpty { null }) }, Modifier.fillMaxWidth(), minLines = 2)
-            QuickTileSection(app, id)
-            SectionHeader("Group")
-            RowGroup { ListRow(group.ifEmpty { "No group" }, "Bundle related automations together on the home screen", Icons.Outlined.Folder, onClick = onGroup) }
-            SectionHeader("Reliability & limits")
-            var policy by remember { mutableStateOf(dev.autom8.runtime.RunPolicy.get(app, id)) }
-            fun update(p: dev.autom8.runtime.RunPolicy.Policy) { policy = p; dev.autom8.runtime.RunPolicy.set(app, id, p) }
-            val usage = remember { dev.autom8.runtime.RunPolicy.usage(app, id) }
-            RowGroup {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("If it fails, try again", style = MaterialTheme.typography.bodyLarge)
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf(0, 1, 2, 3, 5).forEachIndexed { i, n -> SegmentedButton(policy.retries == n, { update(policy.copy(retries = n)) }, segShape(i, 5)) { Text(if (n == 0) "Never" else "${n}×") } }
-                    }
-                    if (policy.retries > 0) {
-                        Text("First retry after ${policy.retryDelay} s, then twice as long each time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Slider(policy.retryDelay.toFloat(), { update(policy.copy(retryDelay = it.toInt())) }, valueRange = 10f..600f)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text("Notify me when it fails", Modifier.weight(1f)); Switch(policy.notifyOnFailure, { update(policy.copy(notifyOnFailure = it)) }) }
-                    HorizontalDivider()
-                    Text("Only run automatically when…", style = MaterialTheme.typography.bodyLarge)
-                    Text(if (policy.minBattery == 0) "Any battery level" else "Battery is at least ${policy.minBattery}% (or charging)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Slider(policy.minBattery.toFloat(), { update(policy.copy(minBattery = (it / 5).toInt() * 5)) }, valueRange = 0f..90f)
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text("The phone is charging", Modifier.weight(1f)); Switch(policy.chargingOnly, { update(policy.copy(chargingOnly = it)) }) }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Text("On Wi-Fi (not mobile data)", Modifier.weight(1f)); Switch(policy.wifiOnly, { update(policy.copy(wifiOnly = it)) }) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(if (policy.maxRunsPerDay == 0) "" else policy.maxRunsPerDay.toString(), { update(policy.copy(maxRunsPerDay = it.filter { c -> c.isDigit() }.take(5).toIntOrNull() ?: 0)) }, Modifier.weight(1f), label = { Text("Max runs/day") }, placeholder = { Text("No limit") }, singleLine = true)
-                        OutlinedTextField(if (policy.maxDataMb == 0.0) "" else policy.maxDataMb.toString().removeSuffix(".0"), { update(policy.copy(maxDataMb = it.filter { c -> c.isDigit() || c == '.' }.toDoubleOrNull() ?: 0.0)) }, Modifier.weight(1f), label = { Text("Max data MB/day") }, placeholder = { Text("No limit") }, singleLine = true)
-                    }
-                    Text("Today: ${usage.runs} run${if (usage.runs == 1) "" else "s"} · ${"%.1f".format(usage.bytes / 1e6)} MB. Runs you start yourself aren't limited.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            val titles = mapOf("when" to "When it runs", "fails" to "If it fails", "limits" to "Limits and AI budget", "access" to "Access", "tile" to "Quick Settings tile", "insights" to "Insights")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (section != null) IconButton(onClick = { section = null }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                Text(section?.let { titles[it] } ?: "Automation settings", style = MaterialTheme.typography.titleLarge)
             }
-            SectionHeader("AI budget")
+            when (section) {
+                null -> {
+                    SectionHeader("What it does")
+                    var description by remember { mutableStateOf(app.db.get("settings", "description.$id") as? String ?: "") }
+                    OutlinedTextField(description, { description = it.take(300); app.db.set("settings", "description.$id", description.trim().ifEmpty { null }) }, Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("A line about what it's for") })
+                    Spacer(Modifier.height(14.dp))
+                    val only = listOfNotNull(if (policy.minBattery > 0) "battery ${policy.minBattery}%+" else null, if (policy.chargingOnly) "charging" else null, if (policy.wifiOnly) "on Wi-Fi" else null)
+                    val limits = listOfNotNull(if (policy.maxRunsPerDay > 0) "${policy.maxRunsPerDay} runs a day" else null, if (policy.maxDataMb > 0) "${policy.maxDataMb.toString().removeSuffix(".0")} MB a day" else null,
+                        if (policy.maxUsdDay > 0) "$${policy.maxUsdDay.toString().removeSuffix(".0")} AI a day" else null, if (policy.maxUsdMonth > 0) "$${policy.maxUsdMonth.toString().removeSuffix(".0")} AI a month" else null)
+                    val slot = remember(section) { dev.autom8.system.QuickTiles.slotOf(app, id) }
+                    val missing = needed.count { it !in grants }
+                    RowGroup {
+                        ListRow("When it runs", triggerInfo(trigger).label + if (only.isEmpty()) "" else " · only when ${only.joinToString(", ")}", triggerInfo(trigger).icon, Accent.Trigger, onClick = { section = "when" })
+                        RowDivider()
+                        ListRow("If it fails", (if (policy.retries == 0) "No retries" else "Tries again ${policy.retries}×") + " · stops after ${timeout} s", Icons.Outlined.Replay, onClick = { section = "fails" })
+                        RowDivider()
+                        ListRow("Limits and AI budget", if (limits.isEmpty()) "No limits" else limits.joinToString(" · "), Icons.Outlined.Speed, onClick = { section = "limits" })
+                        RowDivider()
+                        ListRow("Access", if (needed.isEmpty()) "Needs nothing special" else if (missing > 0) "$missing of ${needed.size} needed not allowed" else "${needed.size} allowed", Icons.Outlined.AdminPanelSettings,
+                            if (missing > 0) Accent.Trigger else MaterialTheme.colorScheme.primary, onClick = { section = "access" })
+                        RowDivider()
+                        ListRow("Group", group.ifEmpty { "No group" }, Icons.Outlined.Folder, onClick = onGroup)
+                        RowDivider()
+                        ListRow("Quick Settings tile", if (slot == null) "Not on a tile" else "On tile ${slot.index}", Icons.Outlined.Widgets, onClick = { section = "tile" })
+                        RowDivider()
+                        ListRow("Insights", "Runs, success rate and time taken", Icons.Outlined.Insights, onClick = { section = "insights" })
+                    }
+                }
+                "when" -> {
+                    SectionHeader("Trigger")
+                    RowGroup { ListRow(triggerInfo(trigger).label, triggerInfo(trigger).description, triggerInfo(trigger).icon, Accent.Trigger, onClick = onTrigger) }
+                    ExtraTriggers(app, id)
+                    ConditionsEditor(app, id)
+                    SectionHeader("Only run automatically when")
+                    RowGroup {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(if (policy.minBattery == 0) "Any battery level" else "Battery is at least ${policy.minBattery}% (or charging)", style = MaterialTheme.typography.bodyLarge)
+                            Slider(policy.minBattery.toFloat(), { update(policy.copy(minBattery = (it / 5).toInt() * 5)) }, valueRange = 0f..90f)
+                            Row(verticalAlignment = Alignment.CenterVertically) { Text("The phone is charging", Modifier.weight(1f)); Switch(policy.chargingOnly, { update(policy.copy(chargingOnly = it)) }) }
+                            Row(verticalAlignment = Alignment.CenterVertically) { Text("On Wi-Fi (not mobile data)", Modifier.weight(1f)); Switch(policy.wifiOnly, { update(policy.copy(wifiOnly = it)) }) }
+                        }
+                    }
+                }
+                "fails" -> {
+                    SectionHeader("Try again")
+                    RowGroup {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                listOf(0, 1, 2, 3, 5).forEachIndexed { i, n -> SegmentedButton(policy.retries == n, { update(policy.copy(retries = n)) }, segShape(i, 5)) { Text(if (n == 0) "Never" else "${n}×") } }
+                            }
+                            if (policy.retries > 0) {
+                                Text("First retry after ${policy.retryDelay} s, then twice as long each time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Slider(policy.retryDelay.toFloat(), { update(policy.copy(retryDelay = it.toInt())) }, valueRange = 10f..600f)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) { Text("Notify me when it fails", Modifier.weight(1f)); Switch(policy.notifyOnFailure, { update(policy.copy(notifyOnFailure = it)) }) }
+                        }
+                    }
+                    SectionHeader("Time limit")
+                    RowGroup {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("Stop a run after $timeout seconds", style = MaterialTheme.typography.bodyLarge)
+                            Slider(timeout.toFloat(), { onTimeout(it.toInt().coerceIn(1, 600)) }, valueRange = 5f..600f)
+                            Text("Covers waits and web requests. Up to 10 minutes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                "limits" -> {
+                    val usage = remember { dev.autom8.runtime.RunPolicy.usage(app, id) }
+                    SectionHeader("Each day")
+                    RowGroup {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(if (policy.maxRunsPerDay == 0) "" else policy.maxRunsPerDay.toString(), { update(policy.copy(maxRunsPerDay = it.filter { c -> c.isDigit() }.take(5).toIntOrNull() ?: 0)) }, Modifier.weight(1f), label = { Text("Max runs/day") }, placeholder = { Text("No limit") }, singleLine = true)
+                                OutlinedTextField(if (policy.maxDataMb == 0.0) "" else policy.maxDataMb.toString().removeSuffix(".0"), { update(policy.copy(maxDataMb = it.filter { c -> c.isDigit() || c == '.' }.toDoubleOrNull() ?: 0.0)) }, Modifier.weight(1f), label = { Text("Max data MB/day") }, placeholder = { Text("No limit") }, singleLine = true)
+                            }
+                            Text("Today: ${usage.runs} run${if (usage.runs == 1) "" else "s"} · ${"%.1f".format(usage.bytes / 1e6)} MB. Runs you start yourself aren't limited.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    SectionHeader("AI budget")
             RowGroup {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val spentToday = remember { dev.autom8.ai.Spend.day(app, id) }; val spentMonth = remember { dev.autom8.ai.Spend.month(app, id) }
@@ -354,33 +407,36 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                     Text("Estimated from list prices; on-device models and the Gemini app are free. Applies to runs you start yourself too.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            AutomationInsights(app, id)
-            SectionHeader("Time limit")
-            RowGroup {
-                Column(Modifier.padding(16.dp)) {
-                    Text("Stop a run after $timeout seconds", style = MaterialTheme.typography.bodyLarge)
-                    Slider(timeout.toFloat(), { onTimeout(it.toInt().coerceIn(1, 600)) }, valueRange = 5f..600f)
-                    Text("Covers waits and web requests. Up to 10 minutes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-            }
-            SectionHeader("Access")
-            Text("Turn on only what this automation needs. Items marked “used” are required by its steps.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
-            val ordered = AccessNames.keys.sortedByDescending { it in needed }
-            RowGroup {
-                ordered.forEachIndexed { i, key ->
-                    if (i > 0) RowDivider()
-                    ListRow(AccessNames.getValue(key), if (key in needed) (if (key in grants) "Used by this automation" else "Used by this automation · not allowed") else null, accessIcon(key),
-                        if (key in needed && key !in grants) Accent.Trigger else MaterialTheme.colorScheme.primary,
-                        trailing = { Switch(key in grants, { v -> onGrants(if (v) grants + key else grants - key) }) })
+                "access" -> {
+                    Text("Turn on only what this automation needs.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
+                    var others by remember { mutableStateOf(false) }
+                    val used = AccessNames.keys.filter { it in needed || it in grants }
+                    val rest = AccessNames.keys.filter { it !in used }
+                    @Composable fun rows(keys: List<String>) = RowGroup {
+                        keys.forEachIndexed { i, key ->
+                            if (i > 0) RowDivider()
+                            ListRow(AccessNames.getValue(key), if (key in needed) (if (key in grants) "Used by this automation" else "Used by this automation · not allowed") else "Allowed, not used by its steps".takeIf { key in grants }, accessIcon(key),
+                                if (key in needed && key !in grants) Accent.Trigger else MaterialTheme.colorScheme.primary,
+                                trailing = { Switch(key in grants, { v -> onGrants(if (v) grants + key else grants - key) }) })
+                        }
+                    }
+                    if (used.isEmpty()) Text("Its steps don't need any special access.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 8.dp)) else rows(used)
+                    if (rest.isNotEmpty()) {
+                        SectionHeader(if (others) "Other access" else "Other access · ${rest.size}", action = if (others) "Hide" else "Show", onAction = { others = !others })
+                        if (others) rows(rest)
+                    }
+                    if (trigger == "messages.received" || "messagesRead" in grants || "messagesSend" in grants) {
+                        SectionHeader("Approved conversations")
+                        var targets by remember { mutableStateOf(app.integrations.targets(id)) }
+                        RowGroup { Column(Modifier.padding(8.dp)) { ContactTargets(app, targets) { targets = it; app.integrations.setTargets(id, it); Scheduler.cancel(app, id) } } }
+                    }
+                    Text("Android permissions (like notification access) are set up separately in Settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
+                    RecentUse(app, dev.autom8.runtime.PermissionUse.ownerOf(id, null), null)
                 }
+                "tile" -> QuickTileSection(app, id)
+                "insights" -> AutomationInsights(app, id)
             }
-            if (trigger == "messages.received" || "messagesRead" in grants || "messagesSend" in grants) {
-                SectionHeader("Approved conversations")
-                var targets by remember { mutableStateOf(app.integrations.targets(id)) }
-                RowGroup { Column(Modifier.padding(8.dp)) { ContactTargets(app, targets) { targets = it; app.integrations.setTargets(id, it); Scheduler.cancel(app, id) } } }
-            }
-            Text("Android permissions (like notification access) are set up separately in Settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
-            RecentUse(app, dev.autom8.runtime.PermissionUse.ownerOf(id, null), null)
         }
     }
 }
@@ -492,7 +548,6 @@ internal fun snippet(c: Capability, registry: Registry): String {
 @Composable private fun QuickTileSection(app: Autom8App, id: String) {
     val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
     var slot by remember { mutableStateOf(dev.autom8.system.QuickTiles.slotOf(app, id)) }
-    SectionHeader("Quick Settings tile")
     RowGroup {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(if (slot == null) "Add it to the pull-down Quick Settings panel" else "On Autom8 tile ${slot!!.index}", style = MaterialTheme.typography.bodyLarge)

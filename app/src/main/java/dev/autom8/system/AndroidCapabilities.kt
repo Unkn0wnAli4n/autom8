@@ -24,7 +24,10 @@ class AndroidCapabilities(private val context: Context,private val db: Database,
     private fun volume(id: Int): Map<String,Any?> {val max=audio.getStreamMaxVolume(id);val value=audio.getStreamVolume(id);return mapOf("value" to value,"max" to max,"percent" to if(max>0)value*100/max else 0)}
     /** The background screen's display if this automation opened one; waits while the person has taken over. */
     private fun hidden(automation: Automation): Int? {
-        val s=HiddenScreen.active()?.takeIf {it.automationId==automation.id} ?: return null
+        val s=HiddenScreen.active()?.takeIf {it.automationId==automation.id} ?: run {
+            if(AgentControls.active.value?.automationId==automation.id) AgentControls.awaitControl {check(dev.autom8.runtime.RuntimeControl.active[automation.id]?.get()!=true) {"Execution cancelled"}}
+            return null
+        }
         HiddenScreen.awaitControl {check(HiddenScreen.active()!=null) {"The background screen was closed"}}
         return s.displayId
     }

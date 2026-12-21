@@ -406,7 +406,17 @@ local function newGuard(task)
   local ok, recent = pcall(storage.get, SENT_KEY)
   if not again and ok and type(recent) == "table" then for t, at in pairs(recent) do if time.now() - (tonumber(at) or 0) < 300000 then g.sent[t] = true end end end
   local lowTask = string.lower(task)
+  local okR, railsOn = pcall(__agent, {op = "rails"})
+  g.rails = not okR or railsOn ~= false
   function g.check(a, target)
+    -- Waits here while the person has taken over the real screen.
+    pcall(__agent, {op = "wait"})
+    -- Guardrails (Settings → Screen agent): payments, sending, deleting, calls, accounts and personal details ask the person first.
+    local name = target and (target.text or target.label) or a.label
+    if (a.action == "tap" or a.action == "long_press" or a.action == "tap_point" or a.action == "type") and name and name ~= "" then
+      local refused = __agent({op = "check", task = task, action = a.action == "type" and "type" or "tap", label = name, text = a.text})
+      if refused then return refused end
+    end
     if a.action == "type" and a.text and a.text ~= "" then
       local t = norm(a.text)
       if g.sent[t] then
@@ -414,7 +424,7 @@ local function newGuard(task)
         return "refused: this exact message was already typed and sent (in this task or one a moment ago; it shows in the conversation, not in the text box). Never send it twice: finish with done now, saying it was sent."
       end
     end
-    if (a.action == "tap" or a.action == "long_press") and target and target.text then
+    if g.rails and (a.action == "tap" or a.action == "long_press") and target and target.text then
       local label = string.lower(target.text)
       for _, w in ipairs(UPSELL) do
         if string.find(label, w, 1, true) and not string.find(lowTask, w, 1, true) then
@@ -445,6 +455,9 @@ local function newGuard(task)
   return g
 end
 
+-- Guardrails off (the person's choice, Settings → Screen agent): the agent weighs buying, deleting and sending itself.
+agent.FREE_RULES = (agent.RULES:gsub("Never buy, delete or send anything the task didn't ask for, and never tap upsells %(Nitro, Gift, Upgrade, Subscribe%)%.",
+  "You may buy, delete or send when it serves the task; decide yourself, and say in the result what you did."))
 -- Reading tasks ("summarize the chat", "what did X say", "check my rota"): everything read on the way is collected, and
 -- the answer is written from all of it, not just the last screen.
 local READ_WORDS = {"summar", "read", "what did", "what does", "what's in", "what is in", "messages", "chat", "find out", "tell me", "list ", "history", "check", "report", "look up", "how much", "when is", "rota", "balance"}
@@ -487,8 +500,17 @@ local function isRisky(text)
   return false
 end
 
+local runTask
 function agent.run(opts)
   assert(type(opts) == "table" and type(opts.task) == "string" and opts.task ~= "", "agent.run needs task = \"what to do\" (if it came from input.ask, the question was dismissed or left empty)")
+  -- Stop / Take over buttons over other apps while it works.
+  pcall(__agent, {op = "begin", task = opts.task})
+  local ok, result = pcall(runTask, opts)
+  pcall(__agent, {op = "end"})
+  if not ok then error(result, 0) end
+  return result
+end
+runTask = function(opts)
   local app, maxSteps, delay = opts.app, opts.maxSteps or 25, opts.delay or 1
   local profile = opts.profile or defaultProfile()
   -- Without UI automation nothing below can work: say so once instead of letting the AI try.
@@ -853,7 +875,7 @@ function agent.run(opts)
     seeks, lastSeek = 0, nil
     aiCalls = aiCalls + 1
     local a, raw = agent.decide({task = opts.task, screen = screen, history = history, profile = profile, step = step, maxSteps = maxSteps, maxTokens = onDevice and 420 or nil,
-      rules = opts.rules, extraRules = (autonomous and ((opts.extraRules and (opts.extraRules .. "\n") or "") .. agent.AUTONOMOUS_RULES) or opts.extraRules or "") .. (onDevice and ("\n" .. agent.LOCAL_RULES) or ""), background = background, appList = appList, secretList = secretList, hints = hints ~= "" and hints or nil, toolList = toolText})
+      rules = opts.rules or (not guard.rails and agent.FREE_RULES or nil), extraRules = (autonomous and ((opts.extraRules and (opts.extraRules .. "\n") or "") .. agent.AUTONOMOUS_RULES) or opts.extraRules or "") .. (onDevice and ("\n" .. agent.LOCAL_RULES) or ""), background = background, appList = appList, secretList = secretList, hints = hints ~= "" and hints or nil, toolList = toolText})
     if onDevice and not replaying and a and type(a.next) == "table" and a.action ~= "done" and a.action ~= "fail" and a.action ~= "ask_user" then
       todo = {}
       for i, st in ipairs(a.next) do if i <= 6 and type(st) == "table" and st.action then todo[#todo + 1] = st end end
@@ -940,6 +962,13 @@ function agent.run(opts)
       log.info(`Step {step}: {a.action} {a.id or a.app or a.direction or ""} {a.text or ""} - {a.thought or ""}`)
       if opts.onStep and opts.onStep(step, a, screen) == false then return nil end
       local target = a.id and screen.elements[a.id]
+      if not target and a.action == "tap_point" and a.x and a.y then
+        -- What sits under the point, so a tap by position is checked like a tap on that element.
+        for _, el in ipairs(screen.elements or {}) do
+          local b = el.bounds
+          if b and a.x >= b[1] and a.x <= b[3] and a.y >= b[2] and a.y <= b[4] and (not target or ((b[3] - b[1]) * (b[4] - b[2]) < (target.bounds[3] - target.bounds[1]) * (target.bounds[4] - target.bounds[2]))) then target = el end
+        end
+      end
       local refused = guard.check(a, target)
       if refused and guard.refusals >= 2 then
         -- It keeps trying to send the same message again: it was sent; stop here.

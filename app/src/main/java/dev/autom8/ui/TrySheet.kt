@@ -26,6 +26,10 @@ import kotlinx.coroutines.withContext
             list.isEmpty() -> Text("There is nothing here that runs by itself.", style = MaterialTheme.typography.bodyMedium)
             else -> {
                 Text("Nothing was done for real: nothing was sent, changed or saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (simShows(list)) {
+                    PhoneSim(remember(list) { simPreview(list) }, title)
+                    Text("What it would look like, played with sample data. Tap the phone to look around.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 list.forEach { o -> TryOutcome(o, showName = list.size > 1) }
             }
         }
