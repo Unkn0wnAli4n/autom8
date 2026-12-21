@@ -6,7 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
@@ -114,7 +116,29 @@ internal sealed interface Overlay {
                     SettingsScreen(app, settings.orEmpty().ifBlank { null }, theme, { theme = it; app.db.set("settings", "theme", it) }, dynamic, { dynamic = it; app.db.set("settings", "dynamicColor", it) },
                         onBack = { settings = null }, onDocs = openDocs, onMessage = { message = it }, onOpen = { settings = null; editing = it.id })
                 }
-                else -> { BackHandler(trail.isNotEmpty() || page != AUTOMATIONS_TAB) { goingBack = true; page = if (trail.isNotEmpty()) trail.removeAt(trail.lastIndex) else AUTOMATIONS_TAB }; Scaffold(
+                else -> { BackHandler(trail.isNotEmpty() || page != AUTOMATIONS_TAB) { goingBack = true; page = if (trail.isNotEmpty()) trail.removeAt(trail.lastIndex) else AUTOMATIONS_TAB }
+                // A wide window (a phone turned sideways, a tablet): the tabs move to a rail on the side, so the height is left for the content.
+                val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+                Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                if (wide) {
+                    // The page's main action sits at the top of the rail, where it covers nothing.
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.background, header = {
+                        when (page) {
+                            AUTOMATIONS_TAB -> SmallFloatingActionButton(onClick = { creating = true }, shape = Square, modifier = Modifier.padding(top = 4.dp)) { Icon(Icons.Outlined.Add, "New automation") }
+                            ADDONS_TAB -> SmallFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, shape = Square, modifier = Modifier.padding(top = 4.dp)) { Icon(Icons.Outlined.FileOpen, "Import an add-on") }
+                        }
+                    }, modifier = Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))) {
+                        Spacer(Modifier.weight(1f))
+                        destinations.forEachIndexed { i, d ->
+                            NavigationRailItem(page == i, { page = i }, alwaysShowLabel = !shortScreen(), icon = { BadgedBox(badge = { if (i == LIBRARY_TAB && dev.autom8.system.Library.inbox.value.isNotEmpty()) Badge { Text("${dev.autom8.system.Library.inbox.value.size}") } }) { Icon(if (page == i) d.selectedIcon else d.icon, d.label) } },
+                                label = { Text(d.label, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified), fontWeight = if (page == i) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false) },
+                                colors = NavigationRailItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .12f), selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
+                        }
+                        Spacer(Modifier.weight(1f))
+                    }
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                Scaffold(
                     topBar = {
                         Column { TopAppBar(
                             title = { Text(destinations[page].label, style = MaterialTheme.typography.titleLarge) },
@@ -127,7 +151,7 @@ internal sealed interface Overlay {
                             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
                         ); HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
                     },
-                    bottomBar = {
+                    bottomBar = { if (!wide) {
                         Column { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                             destinations.forEachIndexed { i, d ->
@@ -136,22 +160,24 @@ internal sealed interface Overlay {
                                     colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
                             }
                         } }
-                    },
-                    floatingActionButton = {
+                    } },
+                    floatingActionButton = { if (!wide) {
                         androidx.compose.animation.AnimatedVisibility(page == AUTOMATIONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
                             ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.pressScale(), shape = Square)
                         }
                         androidx.compose.animation.AnimatedVisibility(page == ADDONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
                             ExtendedFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, icon = { Icon(Icons.Outlined.FileOpen, null) }, text = { Text("Import") }, modifier = Modifier.pressScale(), shape = Square)
                         }
-                    },
+                    } },
                     snackbarHost = { SnackbarHost(snack) },
                     containerColor = MaterialTheme.colorScheme.background
                 ) { padding ->
-                    val m = Modifier.padding(padding)
+                    // Lines stay a readable length on wide screens: the content is centred, at most 840 dp wide.
+                    val m = Modifier.padding(padding).widthIn(max = 840.dp)
                     androidx.compose.animation.AnimatedContent(page, label = "tab", transitionSpec = {
                         (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
                     }) { tab ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     when (tab) {
                         AUTOMATIONS_TAB -> AutomationsScreen(m, app, listed, runs, onOpen = { editing = it.id }, onCreate = { creating = true }, onChanged = { revision++ }, onMessage = { message = it }, onSettings = { settings = "" })
                         ACTIVITY_TAB -> Column(m) {
@@ -169,7 +195,9 @@ internal sealed interface Overlay {
                         ADDONS_TAB -> AddonsScreen(m, app, onMessage = { message = it })
                     }
                     }
+                    }
                 } }
+                }
             }
             }
         }
@@ -200,7 +228,7 @@ internal sealed interface Overlay {
 }
 
 @Composable private fun CreateAutomationSheet(app: Autom8App, onDismiss: () -> Unit, onCreated: (Automation) -> Unit, onAi: () -> Unit, onImport: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
         LazyColumnSheet {
             Text("New automation", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text("Every automation has a trigger and steps. You can switch between Blocks, Blueprint and Lua at any time.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))

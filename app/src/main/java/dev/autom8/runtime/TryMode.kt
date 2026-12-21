@@ -107,6 +107,8 @@ class TryLayer {
     /** Access the code used that it hasn't been given yet. */
     val needs = LinkedHashSet<String>()
     var result: String? = null
+    /** Calls answered with a stand-in instead of a real answer, in order: a script can trip over one where it would not for real. */
+    val pretended = ArrayList<String>()
     /** The trigger and sample event this try is "as if": reads about the same thing agree with it. */
     var asIf: Pair<String, Map<String, Any?>>? = null
 
@@ -147,7 +149,7 @@ class TryLayer {
                     "data.set" -> { shared[sym(args["key"])] = args["value"]; null }
                     "data.increment" -> { val k = sym(args["key"]); val now = ((if (shared.containsKey(k)) shared[k] else read("data.get", mapOf("key" to args["key"]))) as? Number)?.toDouble() ?: 0.0
                         (now + ((args["amount"] as? Number)?.toDouble() ?: 0.0)).also { shared[k] = it } }
-                    else -> Effects.stub(path, cap.returns, args)
+                    else -> { pretended += path; Effects.stub(path, cap.returns, args) }
                 }
             }
         }
@@ -246,22 +248,45 @@ object TryMode {
     data class Outcome(val name: String, val trigger: String, val event: Map<String, Any?>, val effects: List<Pair<String, String>>, val more: Int,
                        val logs: List<String>, val needs: Set<String>, val result: String?, val error: String?,
                        /** What the code can also do (it calls these somewhere) that this try didn't reach: a notification only when the battery is low, say. */
-                       val could: List<String> = emptyList(), val scene: TryScene? = null)
+                       val could: List<String> = emptyList(), val scene: TryScene? = null,
+                       /** Set instead of [error] when the try stopped for a reason of its own (a stand-in answer, its time limit), not a fault in the script. */
+                       val cut: String? = null)
 
-    fun run(context: Context, a: Automation, type: String, payload: Map<String, Any?>, timeoutMillis: Long = 30_000, library: String = ""): Outcome {
+    /** Lua errors from using a value that isn't what the code expected: what a stand-in answer causes. */
+    private val MISUSE = Regex("attempt to (index|call|compare|perform arithmetic on|concatenate|get length of|perform bitwise operation on)|bad argument|number has no integer representation")
+    private const val TRY_LIMIT = 30_000L
+
+    fun run(context: Context, a: Automation, type: String, payload: Map<String, Any?>, timeoutMillis: Long = TRY_LIMIT, library: String = ""): Outcome {
         val app = context.autom8
         val registry = app.refreshRegistry()
         val event = Scheduler.event(context, type, payload)
         val layer = TryLayer().also { it.asIf = type to payload }
         val engine = LuaEngine(context, app.db, registry, app.secrets).also { it.trial = layer; it.capture = { r -> layer.result = r } }
-        val error = try { engine.execute(a, "try-" + java.util.UUID.randomUUID(), event, timeoutMillis = minOf(timeoutMillis, a.timeoutSeconds * 1000L)); null }
-            catch (e: Exception) { friendlyError(app.secrets.redact(e.message ?: e.javaClass.simpleName)) }
+        val limit = minOf(timeoutMillis, a.timeoutSeconds * 1000L)
+        var raw: String? = null
+        var error = try { engine.execute(a, "try-" + java.util.UUID.randomUUID(), event, timeoutMillis = limit); null }
+            catch (e: Exception) { raw = e.message ?: e.javaClass.simpleName; friendlyError(app.secrets.redact(raw)) }
+        var cut: String? = null
+        if (error != null) {
+            val line = Regex("Line (\\d+)").find(error)?.groupValues?.get(1)
+            val at = line?.let { " (line $it)" }.orEmpty()
+            when {
+                // Stopped by the try's own limit, shorter than the script's: for real it has longer.
+                raw!!.contains("Execution timeout") && limit < a.timeoutSeconds * 1000L ->
+                    cut = "The test stops after ${limit / 1000} seconds, and it was still going$at. For real it can run for up to ${a.timeoutSeconds} seconds."
+                MISUSE.containsMatchIn(raw!!) && layer.pretended.isNotEmpty() -> {
+                    val what = dev.autom8.ui.RunStory.todo(layer.pretended.last(), "")
+                    cut = "The test went as far as it could$at. It doesn't really $what, so it only had a stand-in answer to work with. For real it gets the actual answer and carries on."
+                }
+            }
+            if (cut != null) error = null
+        }
         val done = layer.effects.calls.map { it.first }.toSet(); val source = a.source + "\n" + library
         // Only plain actions (sending, showing, changing, opening…): not reads the read-only list doesn't know, nor add-on functions.
         val addons = UserAddons.all(app.db).map { it.id }.toSet()
         val could = registry.capabilities().map { it.path }.filter { p -> p != "events.on" && p.substringBefore('.') !in addons && Effects.hasEffect(p) && p !in Effects.LAYERED && p !in done &&
             ACTION.matches(p.substringAfterLast('.')) && dev.autom8.ui.uses(source, p) }.take(8)
-        return Outcome(a.name, type, payload, layer.effects.calls.toList(), layer.effects.more, layer.logs.toList(), layer.needs.toSet(), layer.result, error, could, layer.scene)
+        return Outcome(a.name, type, payload, layer.effects.calls.toList(), layer.effects.more, layer.logs.toList(), layer.needs.toSet(), layer.result, error, could, layer.scene, cut)
     }
 
     /** An add-on: its start function, then each script it runs by itself, each with a sample event ([payload]). */

@@ -184,21 +184,24 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
                 Text(if (enabled) "On" else "Off", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 6.dp))
                 Switch(enabled, { enabled = it; if (!it) Scheduler.cancel(app, original.id) })
             }
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                androidx.compose.animation.AnimatedVisibility(missing.isNotEmpty(), enter = AppearEnter, exit = AppearExit) { Callout("Needs access: " + missing.joinToString { AccessNames[it] ?: it }, Modifier.padding(top = 6.dp), icon = Icons.Outlined.Shield, color = Accent.Trigger, action = "Allow") { grants = grants + missing; Scheduler.cancel(app, original.id) } }
+            // Notices above the steps: stacked on a tall screen, two to a row on a short (sideways) one so the steps keep their room.
+            val notices: @Composable (Modifier) -> Unit = { cell ->
+                androidx.compose.animation.AnimatedVisibility(missing.isNotEmpty(), cell, enter = AppearEnter, exit = AppearExit) { Callout("Needs access: " + missing.joinToString { AccessNames[it] ?: it }, Modifier.padding(top = 6.dp), icon = Icons.Outlined.Shield, color = Accent.Trigger, action = "Allow") { grants = grants + missing; Scheduler.cancel(app, original.id) } }
                 // The last run didn't make it: say so here, where it can be fixed, with the reason and the way to its log.
                 val lastBad = remember(original.id) { runCatching { app.db.runs().firstOrNull { it.automationId == original.id && it.state != "running" }?.takeIf { it.state in setOf("failed", "interrupted") && System.currentTimeMillis() - it.started < 7 * 86_400_000L } }.getOrNull() }
-                if (lastBad != null) Callout("Last run (${java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(lastBad.started))}) didn't finish: ${lastBad.error.lineSequence().firstOrNull().orEmpty().take(140).ifBlank { "no reason was recorded" }}", Modifier.padding(top = 6.dp), icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error, action = "See runs", onAction = onActivity)
+                if (lastBad != null) Callout("Last run (${java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(lastBad.started))}) didn't finish: ${lastBad.error.lineSequence().firstOrNull().orEmpty().take(140).ifBlank { "no reason was recorded" }}", cell.padding(top = 6.dp), icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error, action = "See runs", onAction = onActivity)
                 if (codeMode) ChainLinks(app, original.id, trigger)
                 val held by produceState(false, enabled) { value = enabled && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.runtime.BatterySaver.waitingNow(app, original.id, false) }.getOrDefault(false) } }
-                if (held) Callout("Waiting for the charger: the battery saver is holding it back while the battery is low. It is still on and runs when you plug in.", Modifier.padding(top = 6.dp))
+                if (held) Callout("Waiting for the charger: the battery saver is holding it back while the battery is low. It is still on and runs when you plug in.", cell.padding(top = 6.dp))
                 val namesake = remember(name) { app.db.automations().any { it.id != original.id && it.name.trim().equals(name.trim(), true) } }
-                if (namesake) Callout("Another automation is also called “$name”. Anything that asks for it by name (a script, an add-on button, the assistant) can get the wrong one.", Modifier.padding(top = 6.dp), action = "Rename", onAction = { rename = true })
+                if (namesake) Callout("Another automation is also called “$name”. Anything that asks for it by name (a script, an add-on button, the assistant) can get the wrong one.", cell.padding(top = 6.dp), action = "Rename", onAction = { rename = true })
                 // What it's likely to cost, before it's switched on (and measured once it has run).
                 val cost by produceState<String?>(null, trigger, source.length / 200) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.runtime.Energy.estimate(app, current()) }.getOrNull() } }
-                cost?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp)) }
-                androidx.compose.animation.AnimatedVisibility(enabled && trigger in EngineTriggers && !RuntimeService.running, enter = AppearEnter, exit = AppearExit) { Callout("The background engine is off, so this trigger won't fire.", icon = Icons.Outlined.PauseCircle, color = Accent.Trigger, action = "Turn on") { RuntimeService.start(app) } }
+                if (!landscape) cost?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp)) }
+                androidx.compose.animation.AnimatedVisibility(enabled && trigger in EngineTriggers && !RuntimeService.running, cell, enter = AppearEnter, exit = AppearExit) { Callout("The background engine is off, so this trigger won't fire.", icon = Icons.Outlined.PauseCircle, color = Accent.Trigger, action = "Turn on") { RuntimeService.start(app) } }
             }
+            if (shortScreen()) FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 2) { notices(Modifier.weight(1f)) }
+            else Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { notices(Modifier.fillMaxWidth()) }
         }
     }, bottomBar = {
         Surface(tonalElevation = 3.dp) {
@@ -228,7 +231,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
             if (codeMode) AndroidView(factory = { editor }, modifier = Modifier.fillMaxSize(), update = {
                 if (it.text.toString() != source) { changingEditor = true; it.setText(source); changingEditor = false }
             })
-            else if (blueprint) BlueprintScreen(app, source, trigger, onTrigger = { triggerSheet = true }, onTest = { src, label -> runTest(src, label) }) { next ->
+            else if (blueprint) BlueprintScreen(app, original.id, source, trigger, onTrigger = { triggerSheet = true }, onTest = { src, label -> runTest(src, label) }) { next ->
                 if (next != source) { app.db.set("source_history", original.id + "." + System.currentTimeMillis(), source); changeSource(next) }
             }
             else BlocksScreen(app, original.id, source, trigger, onTrigger = { triggerSheet = true }, onTriggerOptions = { triggerOptions = trigger }, onTest = { src, label -> runTest(src, label) }) { next ->
@@ -302,7 +305,7 @@ internal fun requiredGrants(registry: Registry, source: String, trigger: String)
     BackHandler(section != null) { section = null }
     var policy by remember { mutableStateOf(dev.autom8.runtime.RunPolicy.get(app, id)) }
     fun update(p: dev.autom8.runtime.RunPolicy.Policy) { policy = p; dev.autom8.runtime.RunPolicy.set(app, id, p) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
         Column(Modifier.padding(horizontal = 16.dp).verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
             val titles = mapOf("when" to "When it runs", "fails" to "If it fails", "limits" to "Limits and AI budget", "access" to "Access", "tile" to "Quick Settings tile", "insights" to "Insights")
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -458,7 +461,7 @@ private fun accessIcon(key: String) = when (key) {
             delay(500)
         }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
         Column(Modifier.fillMaxHeight(.75f)) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

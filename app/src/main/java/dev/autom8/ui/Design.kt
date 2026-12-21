@@ -403,10 +403,12 @@ internal fun runLabel(state: String) = state.replaceFirstChar { it.uppercase() }
 /** Hint shown above content; tinted, with an optional action. */
 @Composable internal fun Callout(text: String, modifier: Modifier = Modifier, icon: ImageVector = Icons.Outlined.Info, color: Color = MaterialTheme.colorScheme.primary, action: String? = null, onAction: () -> Unit = {}) {
     Surface(modifier.fillMaxWidth(), shape = Square, color = color.copy(alpha = .07f), border = androidx.compose.foundation.BorderStroke(1.dp, color.copy(alpha = .45f))) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Slimmer on a short screen (a phone turned sideways), where height is scarce.
+        val short = shortScreen()
+        Row(Modifier.padding(horizontal = 12.dp, vertical = if (short) 2.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = color, modifier = Modifier.size(18.dp))
-            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-            action?.let { TextButton(onClick = onAction) { Text(it) } }
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = if (short) 6.dp else 0.dp))
+            action?.let { TextButton(onClick = onAction, contentPadding = if (short) PaddingValues(horizontal = 10.dp, vertical = 0.dp) else ButtonDefaults.TextButtonContentPadding, modifier = if (short) Modifier.heightIn(min = 36.dp) else Modifier) { Text(it) } }
         }
     }
 }
@@ -494,16 +496,24 @@ internal fun runLabel(state: String) = state.replaceFirstChar { it.uppercase() }
  * Bottom sheet used for editing: coloured header with icon, scrollable body, sticky actions.
  * Works with the keyboard and in landscape, where a centred dialog would be cramped.
  */
+/** A sheet's state: on a short screen (a phone turned sideways) it opens all the way, since half of it would hardly show anything. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun sheetState() = rememberModalBottomSheetState(skipPartiallyExpanded = shortScreen())
+
+/** A short window: a phone turned sideways. */
+@Composable internal fun shortScreen() = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 500
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun EditSheet(
     title: String, onDismiss: () -> Unit, icon: ImageVector? = null, color: Color = MaterialTheme.colorScheme.primary, subtitle: String? = null,
     primary: String = "Apply", onPrimary: (() -> Unit)? = null, secondary: (@Composable RowScope.() -> Unit)? = null, error: String? = null, dismissLabel: String = "Cancel",
     content: @Composable ColumnScope.() -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = color.copy(alpha = .6f)) }) {
+    val short = shortScreen()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = if (short) null else ({ BottomSheetDefaults.DragHandle(color = color.copy(alpha = .6f)) })) {
         Column(Modifier.fillMaxWidth().widthIn(max = 720.dp).align(Alignment.CenterHorizontally).imePadding()) {
-            Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                icon?.let { IconBadge(it, color, 44); Spacer(Modifier.width(14.dp)) }
+            Row(Modifier.padding(horizontal = 20.dp).padding(top = if (short) 12.dp else 0.dp, bottom = if (short) 8.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                icon?.let { IconBadge(it, color, if (short) 32 else 44); Spacer(Modifier.width(14.dp)) }
                 Column(Modifier.weight(1f)) {
                     subtitle?.let { Text(it.uppercase(), style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.SemiBold) }
                     Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)

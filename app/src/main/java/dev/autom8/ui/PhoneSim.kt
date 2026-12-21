@@ -46,19 +46,22 @@ private fun css(c: Color) = "#%06x".format(c.toArgb() and 0xFFFFFF)
  * played step by step. Pages an item draws run shut in their own frames, with no network and nothing of the app.
  */
 @SuppressLint("SetJavaScriptEnabled")
-@Composable internal fun PhoneSim(preview: Map<String, Any?>, name: String, modifier: Modifier = Modifier) {
+@Composable internal fun PhoneSim(preview: Map<String, Any?>, name: String, modifier: Modifier = Modifier, beside: Boolean = false) {
     val context = LocalContext.current
     var height by remember { mutableIntStateOf(640) }
     val scheme = MaterialTheme.colorScheme
-    val page = remember(preview, name) {
+    // beside: the phone sits small on the left with the step and controls next to it, so both fit a short (sideways) screen.
+    val layout = if (beside) ".sim-row{flex-wrap:nowrap;align-items:center}.sim-devices{zoom:.36}.sim-side{min-width:0;flex:1}.sim-ctl{flex-wrap:wrap}"
+        else ".sim-side{order:-1;min-width:100%}"
+    val page = remember(preview, name, beside) {
         val data = Json.encode(preview).replace("<", "\\u003c")
-        val opts = Json.encode(mapOf("name" to name, "compact" to true)).replace("<", "\\u003c")
+        val opts = Json.encode(mapOf("name" to name, "compact" to true, "speed" to 1.4)).replace("<", "\\u003c")
         """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src $SIM_HOST 'unsafe-inline'; style-src $SIM_HOST 'unsafe-inline'; img-src $SIM_HOST data: blob:; font-src data:; frame-src about: blob: data:">
         <link rel="stylesheet" href="$SIM_HOST/sim.css"><style>
         :root{--ink:${css(scheme.onSurface)};--dim:${css(scheme.onSurfaceVariant)};--line:${css(scheme.outlineVariant)};--bg:${css(scheme.surfaceContainerLow)};--mono:ui-monospace,monospace}
         html,body{margin:0;background:transparent;color:var(--ink);font:14px/1.4 system-ui,sans-serif}
-        .sim-row{justify-content:center;gap:16px}.sim-devices{zoom:.8}.sim-devices{justify-content:center}.sim-side{max-width:none;min-width:100%}.sim-chips{justify-content:center}.sim-ctl{justify-content:center}.sim-when{text-align:center}
+        .sim-row{justify-content:center;gap:10px 16px}.sim-devices{zoom:.8}.sim-devices{justify-content:center}.sim-side{max-width:none}$layout.sim-chips{justify-content:center}.sim-ctl{justify-content:center}.sim-when{text-align:center}
         </style></head><body><div id="sim"></div>
         <script src="$SIM_HOST/sim.js"></script>
         <script>Autom8Sim.mount(document.getElementById('sim'), $data, $opts);

@@ -15,8 +15,8 @@ android {
         applicationId = "dev.autom8"
         minSdk = 26
         targetSdk = 37
-        versionCode = 32
-        versionName = "0.10.15"
+        versionCode = 33
+        versionName = "0.10.16"
         buildConfigField("String","LITERT_VERSION","\"2.3.2\"")
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }

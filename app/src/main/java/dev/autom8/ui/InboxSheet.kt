@@ -42,7 +42,7 @@ internal sealed interface InboxTarget { data class Tab(val tab: Int) : InboxTarg
     val updates = Library.updates.value
     // Seen once the sheet is open.
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { runCatching { Library.check(app, now = true) }; runCatching { Inbox.markRead(app) } } }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Notifications", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))

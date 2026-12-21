@@ -163,7 +163,7 @@ import kotlinx.coroutines.withContext
             }
         }
         // The whole question, with room to answer.
-        if (askOpen && question != null) ModalBottomSheet(onDismissRequest = { askOpen = false }) {
+        if (askOpen && question != null) ModalBottomSheet(sheetState = sheetState(), onDismissRequest = { askOpen = false }) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("The agent needs your help", style = MaterialTheme.typography.titleMedium)
                 Text(question, style = MaterialTheme.typography.bodyMedium)
@@ -174,7 +174,7 @@ import kotlinx.coroutines.withContext
                 }
             }
         }
-        if (showLog) ModalBottomSheet(onDismissRequest = { showLog = false }) {
+        if (showLog) ModalBottomSheet(sheetState = sheetState(), onDismissRequest = { showLog = false }) {
             Text("What it's done", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp))
             LazyColumn(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).heightIn(max = 420.dp)) { items(logs) { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 3.dp)) } }
             Spacer(Modifier.height(20.dp))

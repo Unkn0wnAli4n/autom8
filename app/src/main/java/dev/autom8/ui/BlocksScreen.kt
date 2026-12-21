@@ -121,7 +121,7 @@ private val LocalTopPositions = compositionLocalOf<(Int, Float) -> Unit> { { _, 
 
 /** Every top-level step, section and function, to jump straight to one. */
 @Composable private fun OutlineSheet(blocks: List<Block>, onDismiss: () -> Unit, onJump: (Int) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, dragHandle = { BottomSheetDefaults.DragHandle(color = MaterialTheme.colorScheme.primary.copy(alpha = .5f)) }) {
         Text("Outline", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
         LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 32.dp)) {
             itemsIndexed(blocks) { i, b ->
@@ -158,7 +158,7 @@ private val LocalTopPositions = compositionLocalOf<(Int, Float) -> Unit> { { _, 
 }
 
 @Composable internal fun TriggerSheet(current: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
         LazyColumn(Modifier.padding(horizontal = 16.dp).widthIn(max = 760.dp).align(Alignment.CenterHorizontally), contentPadding = PaddingValues(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
@@ -362,12 +362,14 @@ private val starters = listOf(
     var search by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
     val caps = remember { app.registry.capabilities().filter { it.path !in HiddenActions } }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            Text("Add a step", style = MaterialTheme.typography.titleLarge)
-            OutlinedTextField(search, { search = it }, placeholder = { Text("Search blocks") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
+    // On a short screen (sideways, keyboard up) the title folds into the search box, so the list keeps some room.
+    val short = shortScreen()
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), dragHandle = if (short) null else ({ BottomSheetDefaults.DragHandle() })) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(top = if (short) 8.dp else 0.dp)) {
+            if (!short) Text("Add a step", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(search, { search = it }, placeholder = { Text(if (short) "Add a step: search blocks" else "Search blocks") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(vertical = if (short) 4.dp else 10.dp))
         }
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().imePadding(), contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val q = search.trim()
             val basics = starters.filter { q.isEmpty() || it.title.contains(q, true) || it.body.contains(q, true) }
             if (basics.isNotEmpty()) item { SectionHeader("Basics") }

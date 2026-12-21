@@ -578,7 +578,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
     val shortcuts by produceState(emptyList<android.content.pm.ShortcutInfo>(), i.pkg) { if (i.kind == "app" && i.pkg.isNotBlank()) value = withContext(Dispatchers.IO) { HomeLayout.shortcuts(context, i.pkg) } }
     var renaming by remember { mutableStateOf(false) }
     var label by remember { mutableStateOf(i.label) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             Text(if (i.kind == "panel") panelName else itemLabel(i), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 8.dp))
             @Composable fun row(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: () -> Unit) = ListItem(headlineContent = { Text(text) }, leadingContent = { Icon(icon, null) },
@@ -621,7 +621,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
                                   onDismiss: () -> Unit, onSet: (String, Any?) -> Unit, onPick: (String) -> Unit, onAddPage: () -> Unit, onRemovePage: () -> Unit, onPanel: () -> Unit) {
     val context = LocalContext.current
     val automations by produceState(emptyList<Automation>()) { value = withContext(Dispatchers.IO) { runCatching { app.db.automations() }.getOrDefault(emptyList()) } }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
             @Composable fun row(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: () -> Unit) = ListItem(headlineContent = { Text(text) }, leadingContent = { Icon(icon, null) },
                 modifier = Modifier.clickable { onClick() }, colors = ListItemDefaults.colors(containerColor = Color.Transparent))
@@ -675,7 +675,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
     val providers by produceState<List<AppWidgetProviderInfo>?>(null) { value = withContext(Dispatchers.IO) { HomeLayout.providers(context) } }
     val pm = context.packageManager
     val byApp = remember(providers) { providers.orEmpty().groupBy { it.provider.packageName }.entries.map { (p, list) -> (runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrDefault(p)) to list }.sortedBy { it.first.lowercase() } }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss) {
         Text("Widgets", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
         if (providers == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
         else if (byApp.isEmpty()) Text("No app on this phone offers widgets", Modifier.padding(16.dp))
@@ -695,7 +695,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun AutomationPicker(app: Autom8App, onDismiss: () -> Unit, onPick: (Automation) -> Unit) {
     val automations by produceState<List<Automation>?>(null) { value = withContext(Dispatchers.IO) { runCatching { app.db.automations() }.getOrDefault(emptyList()) } }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(sheetState = sheetState(), onDismissRequest = onDismiss) {
         Text("Put an automation on the home screen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp))
         if (automations?.isEmpty() == true) Text("You don't have any automations yet", Modifier.padding(16.dp))
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 560.dp), contentPadding = PaddingValues(bottom = 24.dp)) {

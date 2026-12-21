@@ -25,14 +25,40 @@ import kotlinx.coroutines.withContext
             list == null -> { Text("Trying it…", style = MaterialTheme.typography.bodyMedium); LinearProgressIndicator(Modifier.fillMaxWidth()) }
             list.isEmpty() -> Text("There is nothing here that runs by itself.", style = MaterialTheme.typography.bodyMedium)
             else -> {
-                Text("Nothing was done for real: nothing was sent, changed or saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (simShows(list)) {
-                    PhoneSim(remember(list) { simPreview(list) }, title)
+                val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+                val phone: @Composable () -> Unit = {
+                    PhoneSim(remember(list) { simPreview(list) }, title, beside = wide)
                     Text("What it would look like, played with sample data. Tap the phone to look around.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                list.forEach { o -> TryOutcome(o, showName = list.size > 1) }
+                val words: @Composable () -> Unit = {
+                    TryResult(list)
+                    Text("Nothing was done for real: nothing was sent, changed or saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                // Wide (sideways): the phone on one side, what it did on the other, both in view at once.
+                if (wide && simShows(list)) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) { phone() }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) { words(); list.forEach { o -> TryOutcome(o, showName = list.size > 1) } }
+                } else {
+                    words()
+                    if (simShows(list)) phone()
+                    list.forEach { o -> TryOutcome(o, showName = list.size > 1) }
+                }
             }
         }
+    }
+}
+
+/** How the try went, before anything else: the steps and the end are what people look for first. */
+@Composable private fun TryResult(list: List<TryMode.Outcome>) {
+    val failed = list.firstOrNull { it.error != null }
+    val cut = list.firstOrNull { it.cut != null }
+    val steps = list.sumOf { o -> o.effects.filterIndexed { i, c -> i == 0 || c != o.effects[i - 1] }.size + o.more }
+    val things = if (steps == 1) "1 thing" else "$steps things"
+    when {
+        failed != null -> Callout("It would stop with a problem: ${failed.error}", icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error)
+        cut != null -> Callout(if (steps > 0) "It would do $things before the test had to stop. Each one is listed below, with why it stopped." else "The test had to stop before it did anything. Why is explained below.", icon = Icons.Outlined.Info, color = Accent.Trigger)
+        steps == 0 -> Callout("It runs to the end without changing anything.", icon = Icons.Outlined.CheckCircle, color = runColor("succeeded"))
+        else -> Callout("It runs to the end and would do $things. Each one is listed below.", icon = Icons.Outlined.CheckCircle, color = runColor("succeeded"))
     }
 }
 
@@ -57,6 +83,7 @@ import kotlinx.coroutines.withContext
         }
         if (o.needs.isNotEmpty()) Callout("Turning it on asks for: " + o.needs.joinToString { AccessNames[it] ?: it }, icon = Icons.Outlined.Shield, color = Accent.Trigger)
         o.error?.let { Callout("It would stop here: $it", icon = Icons.Outlined.ErrorOutline, color = MaterialTheme.colorScheme.error) }
+        o.cut?.let { Callout(it, icon = Icons.Outlined.Info, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         o.result?.takeIf { it.isNotBlank() && it != "nil" }?.let { Text("Returns: ${it.take(200)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (o.logs.isNotEmpty()) Text("Log: " + o.logs.takeLast(3).joinToString(" · ") { it.take(80) }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
