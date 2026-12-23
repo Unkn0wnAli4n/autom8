@@ -26,6 +26,8 @@ object Library {
 
     /** What the library is showing over the app: null for nothing, "" to bring up the Library tab, "@name" for a person, otherwise the id of one item. */
     val open = mutableStateOf<String?>(null)
+    /** A kind for the Library tab to show next (theme, icons), set from elsewhere in the app. */
+    val showKind = mutableStateOf<String?>(null)
     /** Something of the person's own waiting to be shared: the screen asks for a title and sends it. */
     val sharing = mutableStateOf<Share?>(null)
     /** True while the sign-in or account settings screen is showing. */
@@ -156,7 +158,10 @@ object Library {
     // ------------------------------------------------------------ What is shared
 
     fun items(c: Context, query: String, kind: String, sort: String, page: Int, device: String = ""): Page = obj(c, "GET", "/items?q=${enc(query)}&kind=${enc(kind)}&sort=${enc(sort)}&page=$page" + (if (device.isNotEmpty()) "&device=${enc(device)}" else "")).let { o ->
-        Page(list(o.optJSONArray("items"), ::item), o.optInt("total"), o.optInt("page", 1), o.optInt("pages", 1)) }
+        val all = list(o.optJSONArray("items"), ::item)
+        // A server that doesn't know the kind asked for answers with everything.
+        if (kind.isNotEmpty() && all.any { it.kind != kind }) all.filter { it.kind == kind }.let { Page(it, it.size, 1, 1) }
+        else Page(all, o.optInt("total"), o.optInt("page", 1), o.optInt("pages", 1)) }
     fun item(c: Context, id: String): Item = item(obj(c, "GET", "/items/${enc(id)}"))
     /** The file itself (the newest version unless [version] says otherwise), saved where "Open with Autom8" can read it. */
     fun download(c: Context, id: String, fileName: String, version: Int? = null): java.io.File {
@@ -229,7 +234,8 @@ object Library {
     fun check(c: Context, now: Boolean = false) {
         var mine = records(c)
         // An add-on that was removed from the phone is no longer followed.
-        mine.filter { (_, r) -> r["addonId"].toString().isNotBlank() && dev.autom8.data.UserAddons.get(c.autom8.db, r["addonId"].toString()) == null }.keys.takeIf { it.isNotEmpty() }?.let { mine = mine - it; c.autom8.db.set("settings", INSTALLED, mine) }
+        mine.filter { (_, r) -> val kind = r["kind"]?.toString(); val id = r["addonId"]?.toString().orEmpty()
+            id.isNotBlank() && if (kind == dev.autom8.data.Looks.THEME || kind == dev.autom8.data.Looks.ICONS) dev.autom8.data.Looks.get(c, kind, id) == null else dev.autom8.data.UserAddons.get(c.autom8.db, id) == null }.keys.takeIf { it.isNotEmpty() }?.let { mine = mine - it; c.autom8.db.set("settings", INSTALLED, mine) }
         if (mine.isEmpty()) { updates.value = emptyList(); return }
         val last = (c.autom8.db.get("settings", "library.checked") as? Number)?.toLong() ?: 0
         if (!now && System.currentTimeMillis() - last < 12 * 3_600_000L) return

@@ -303,11 +303,11 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
                     note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalContentColor.current.copy(alpha = 0.8f)) }
                 }
             }
-            else -> if (!icons) Box(m.alpha(if (held) 0f else 1f).clip(RoundedCornerShape(3.dp)).pointerInput(i.id, i.kind) { detectTapGestures(onTap = { openRef.value(cur.value) }, onLongPress = { at -> startRef.value(cur.value, coords, at, false) }) }.padding(horizontal = 12.dp),
+            else -> if (!icons) Box(m.alpha(if (held) 0f else 1f).clip(Rounded).pointerInput(i.id, i.kind) { detectTapGestures(onTap = { openRef.value(cur.value) }, onLongPress = { at -> startRef.value(cur.value, coords, at, false) }) }.padding(horizontal = 12.dp),
                 contentAlignment = if (centered || inDock) Alignment.Center else Alignment.CenterStart) {
                 val count = if (i.kind == "folder") i.apps.sumOf { a -> badges[a.substringBefore('/')] ?: 0 } else badges[i.pkg] ?: 0
                 NameText(itemLabel(i), if (inDock) (textSize * 0.7f).toInt() else textSize, count > 0 && i.kind != "automation")
-            } else Column(m.alpha(if (held) 0f else 1f).clip(RoundedCornerShape(3.dp)).pointerInput(i.id, i.kind) { detectTapGestures(onTap = { openRef.value(cur.value) }, onLongPress = { at -> startRef.value(cur.value, coords, at, false) }) },
+            } else Column(m.alpha(if (held) 0f else 1f).clip(Rounded).pointerInput(i.id, i.kind) { detectTapGestures(onTap = { openRef.value(cur.value) }, onLongPress = { at -> startRef.value(cur.value, coords, at, false) }) },
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Box {
                     ItemIcon(i, iconSize)
@@ -348,7 +348,7 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
                     val over = dragging.at.y < gridAt.y + zonePx
                     val left = dragging.at.x < gridAt.x + gridPx.first / 2
                     listOf(Triple(Icons.Outlined.Close, if (dragging.fromDrawer) "Cancel" else "Remove", over && left), Triple(Icons.Outlined.Info, "App info", over && !left)).forEach { (ic, t, on) ->
-                        Surface(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp), shape = RoundedCornerShape(3.dp), color = if (on) MaterialTheme.colorScheme.errorContainer else Color.Black.copy(alpha = 0.45f),
+                        Surface(Modifier.weight(1f).fillMaxHeight().padding(vertical = 8.dp), shape = Rounded, color = if (on) MaterialTheme.colorScheme.errorContainer else Color.Black.copy(alpha = 0.45f),
                             contentColor = if (on) MaterialTheme.colorScheme.onErrorContainer else Color.White) {
                             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) { Icon(ic, null, Modifier.size(18.dp)); Text(t, Modifier.padding(start = 6.dp)) }
                         }
@@ -358,7 +358,7 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
             if (l.pages > 1) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.Center) {
                 repeat(l.pages) { p -> Box(Modifier.padding(horizontal = 3.dp).size(if (p == pager.currentPage) 8.dp else 6.dp).clip(CircleShape).background(Color.White.copy(alpha = if (p == pager.currentPage) 0.95f else 0.45f))) }
             }
-            if (dockOn) BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(if (icons) iconSize.dp + 24.dp else (textSize + 32).dp).clip(RoundedCornerShape(3.dp))
+            if (dockOn) BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(if (icons) iconSize.dp + 24.dp else (textSize + 32).dp).clip(Rounded)
                 .then(if (dockBackground) Modifier.background(Color.White.copy(alpha = 0.14f)) else Modifier)
                 .onGloballyPositioned { dockAt = it.positionInRoot(); dockPx = it.size.width.toFloat() to it.size.height.toFloat() }) {
                 val sw = maxWidth / dockColumns
@@ -383,7 +383,7 @@ private class Drag(val item: Item, val fromDrawer: Boolean, val grab: Offset, va
         dragging?.let { d ->
             val (w, h) = d.sizePx
             Box(Modifier.offset { IntOffset((d.at.x - d.grab.x).toInt(), (d.at.y - d.grab.y).toInt()) }.size(with(density) { w.toDp() }, with(density) { h.toDp() }), contentAlignment = Alignment.Center) {
-                if (d.item.kind == "widget" || d.item.kind == "panel") Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(3.dp), color = Color.White.copy(alpha = 0.25f)) {}
+                if (d.item.kind == "widget" || d.item.kind == "panel") Surface(Modifier.fillMaxSize(), shape = Rounded, color = Color.White.copy(alpha = 0.25f)) {}
                 else if (!icons) NameText(itemLabel(d.item), textSize, false)
                 else ItemIcon(d.item, iconSize)
             }
@@ -473,7 +473,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
         "folder" -> if (LocalHomeLook.current.plainFolders) Box(Modifier.size((size * 1.15f).dp), contentAlignment = Alignment.Center) {
             val apps = i.apps.take(9).mapNotNull { a -> all.firstOrNull { it.pkg + "/" + it.activity == a } ?: all.firstOrNull { a.startsWith(it.pkg + "/") } }
             Column(verticalArrangement = Arrangement.spacedBy((size / 14).dp)) { apps.chunked(3).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy((size / 14).dp)) { r.forEach { AppIcon(it, (size * 0.32f).toInt()) } } } }
-        } else Box(Modifier.size(size.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.22f)).padding((size / 10).dp)) {
+        } else Box(Modifier.size(size.dp).clip(Rounded).background(Color.White.copy(alpha = 0.22f)).padding((size / 10).dp)) {
             val apps = i.apps.take(4).mapNotNull { a -> all.firstOrNull { it.pkg + "/" + it.activity == a } ?: all.firstOrNull { a.startsWith(it.pkg + "/") } }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { apps.chunked(2).forEach { r -> Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) { r.forEach { AppIcon(it, (size * 0.36f).toInt()) } } } }
         }
@@ -497,7 +497,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
             if (ended == null) onHold(down.position)
         }
     }) {
-        if (info == null) Surface(Modifier.fillMaxSize().padding(4.dp), shape = RoundedCornerShape(3.dp), color = Color.Black.copy(alpha = 0.4f), contentColor = Color.White) {
+        if (info == null) Surface(Modifier.fillMaxSize().padding(4.dp), shape = Rounded, color = Color.Black.copy(alpha = 0.4f), contentColor = Color.White) {
             Box(contentAlignment = Alignment.Center) { Text("${i.label.ifBlank { "This widget" }} isn't available. Touch and hold to remove it", style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(8.dp)) }
         } else BoxWithConstraints(Modifier.fillMaxSize()) {
             val w = maxWidth; val h = maxHeight
@@ -531,14 +531,14 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
             }
             OutlinedTextField(query, { query = it.take(60) }, Modifier.fillMaxWidth().focusRequester(ask).padding(bottom = 8.dp), placeholder = { Text("Search apps") }, singleLine = true,
                 leadingIcon = { Icon(Icons.Outlined.Search, null) }, trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; focus.clearFocus() }) { Icon(Icons.Outlined.Close, "Clear") } },
-                shape = RoundedCornerShape(3.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { shown.firstOrNull()?.let(onOpen); focus.clearFocus() }))
+                shape = Rounded, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { shown.firstOrNull()?.let(onOpen); focus.clearFocus() }))
             if (query.isNotBlank() && shown.isEmpty()) Text("No app called that", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(4.dp))
             LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxSize().nestedScroll(pull), state = grid) {
                 items(shown, key = { it.pkg + "/" + it.activity }) { a ->
                     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    if (names != null) Box(Modifier.fillMaxWidth().onGloballyPositioned { coords = it }.clip(RoundedCornerShape(3.dp)).pointerInput(a) { detectTapGestures(onTap = { onOpen(a) }, onLongPress = { at -> focus.clearFocus(); onHold(a, coords, at) }) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                    if (names != null) Box(Modifier.fillMaxWidth().onGloballyPositioned { coords = it }.clip(Rounded).pointerInput(a) { detectTapGestures(onTap = { onOpen(a) }, onLongPress = { at -> focus.clearFocus(); onHold(a, coords, at) }) }.padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = if (names.second) Alignment.Center else Alignment.CenterStart) { NameText(a.label, (names.first * 0.8f).toInt(), (badges[a.pkg] ?: 0) > 0) }
-                    else Column(Modifier.onGloballyPositioned { coords = it }.clip(RoundedCornerShape(3.dp)).pointerInput(a) { detectTapGestures(onTap = { onOpen(a) }, onLongPress = { at -> focus.clearFocus(); onHold(a, coords, at) }) }.padding(vertical = 8.dp),
+                    else Column(Modifier.onGloballyPositioned { coords = it }.clip(Rounded).pointerInput(a) { detectTapGestures(onTap = { onOpen(a) }, onLongPress = { at -> focus.clearFocus(); onHold(a, coords, at) }) }.padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Box { AppIcon(a, iconSize); if ((badges[a.pkg] ?: 0) > 0) Box(Modifier.align(Alignment.TopEnd).size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary)) }
                         if (labels) Text(a.label, style = MaterialTheme.typography.bodySmall.copy(shadow = LocalTextStyle.current.shadow), maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp))
@@ -552,7 +552,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
 @Composable private fun FolderView(f: Item, all: List<Home.App>, iconSize: Int, labels: Boolean, names: Int?, onClose: () -> Unit, onOpen: (Home.App) -> Unit, onHold: (Home.App, LayoutCoordinates?, Offset) -> Unit) {
     val apps = f.apps.mapNotNull { a -> all.firstOrNull { it.pkg + "/" + it.activity == a } ?: all.firstOrNull { a.startsWith(it.pkg + "/") } }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).pointerInput(Unit) { detectTapGestures(onTap = { onClose() }) }, contentAlignment = Alignment.Center) {
-        Surface(Modifier.fillMaxWidth(0.86f).pointerInput(Unit) { detectTapGestures { } }, shape = RoundedCornerShape(3.dp), color = Color(0xFF1C1D20), contentColor = Color.White) {
+        Surface(Modifier.fillMaxWidth(0.86f).pointerInput(Unit) { detectTapGestures { } }, shape = Rounded, color = Color(0xFF1C1D20), contentColor = Color.White) {
             Column(Modifier.padding(16.dp)) {
                 Text(f.label.ifBlank { "Folder" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 12.dp))
                 if (names != null) apps.forEach { a -> var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -591,7 +591,7 @@ private fun reflow(l: Layout, columns: Int, rows: Int, dockColumns: Int = column
             if (shortcuts.isNotEmpty()) HorizontalDivider(Modifier.padding(vertical = 4.dp))
             if (!inLayout) row(Icons.Outlined.AddCircleOutline, "Add to home screen") { onAdd(); onDismiss() }
             if (i.kind == "folder") {
-                if (renaming) OutlinedTextField(label, { label = it.take(30) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(3.dp), label = { Text("Name") },
+                if (renaming) OutlinedTextField(label, { label = it.take(30) }, Modifier.fillMaxWidth(), singleLine = true, shape = Rounded, label = { Text("Name") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { onRename(label); onDismiss() }))
                 else row(Icons.Outlined.Edit, "Rename") { renaming = true }
             }

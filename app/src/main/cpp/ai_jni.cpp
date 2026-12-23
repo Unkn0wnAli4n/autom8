@@ -1,5 +1,7 @@
 #include <jni.h>
 #include <llama.h>
+#include "mtmd.h"
+#include "mtmd-helper.h"
 #include <ggml-backend.h>
 #include <android/log.h>
 #include <algorithm>
@@ -24,6 +26,9 @@ std::vector<llama_token> cached;
 int loaded_accel = -1;
 int loaded_threads = 0;
 std::string backend_label;
+// The vision projector for the loaded model (Gemma's mmproj), loaded on the first request with a picture.
+mtmd_context* vision = nullptr;
+std::string vision_path;
 std::atomic<long long> active{0};
 std::atomic<bool> stop{false};
 std::chrono::steady_clock::time_point deadline;
@@ -61,7 +66,9 @@ std::string cpu_features() {
     return out;
 }
 
+void unload_vision() { if (vision) { mtmd_free(vision); vision = nullptr; } vision_path.clear(); }
 void unload() {
+    unload_vision();
     if (context) { llama_free(context); context = nullptr; }
     if (model) { llama_model_free(model); model = nullptr; }
     loaded_path.clear(); loaded_accel = -1; backend_label.clear(); cached.clear();
@@ -103,6 +110,41 @@ bool load(const std::string& path, int accel, int threads, std::string& error) {
     return true;
 }
 double ms_since(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
+}
+
+namespace {
+/** Samples the reply after the prompt is in memory. track: add the reply's tokens to `cached` (false after a picture,
+ *  whose positions `cached` can't describe). Called with the lock held. */
+jbyteArray reply(JNIEnv* e, int count, float temperature, jbyteArray grammar, bool track) {
+    auto finish = [&] { active.store(0); };
+    const auto* vocab = llama_model_get_vocab(model);
+    auto sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    // A grammar (GBNF) limits every token to ones that keep the reply inside its shape, so small models can't drift into invalid output.
+    if (grammar) {
+        const jsize g = e->GetArrayLength(grammar);
+        std::string rules(static_cast<size_t>(g), '\0'); e->GetByteArrayRegion(grammar, 0, g, reinterpret_cast<jbyte*>(rules.data()));
+        auto* constrained = llama_sampler_init_grammar(vocab, rules.c_str(), "root");
+        if (!constrained) { llama_sampler_free(sampler); finish(); fail(e, "Local model: the answer's shape (grammar) is invalid"); return nullptr; }
+        llama_sampler_chain_add(sampler, constrained);
+    }
+    if (temperature <= 0) llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
+    else { llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40)); llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.9, 1)); llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature)); llama_sampler_chain_add(sampler, llama_sampler_init_dist(42)); }
+    std::string answer;
+    auto t1 = std::chrono::steady_clock::now();
+    for (int i = 0; i < count; i++) {
+        if (aborted(nullptr)) { llama_sampler_free(sampler); finish(); fail(e, "Local inference cancelled or timed out"); return nullptr; }
+        llama_token token = llama_sampler_sample(sampler, context, -1); if (llama_vocab_is_eog(vocab, token)) break;
+        char buffer[1024]; int length = llama_token_to_piece(vocab, token, buffer, sizeof(buffer), 0, false);
+        if (length < 0) { llama_sampler_free(sampler); finish(); fail(e, "Local token conversion failed"); return nullptr; }
+        answer.append(buffer, static_cast<size_t>(length));
+        stats.gen_tokens++;
+        if (llama_decode(context, llama_batch_get_one(&token, 1)) != 0) { cached.clear(); llama_sampler_free(sampler); finish(); fail(e, "Local inference failed during decoding"); return nullptr; }
+        if (track) cached.push_back(token);
+    }
+    stats.gen_ms = ms_since(t1);
+    llama_sampler_free(sampler); finish();
+    jbyteArray result = e->NewByteArray(answer.size()); if (result) e->SetByteArrayRegion(result, 0, answer.size(), reinterpret_cast<const jbyte*>(answer.data())); return result;
+}
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_autom8_ai_LocalChat_nativeCancel(JNIEnv*, jobject, jlong id) { if (active.load() == id) stop.store(true); }
@@ -199,30 +241,74 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_autom8_ai_LocalChat_nativeChat(
         cached.insert(cached.end(), tokens.begin() + i, tokens.begin() + std::min(n, i + 512));
     }
     stats.prompt_ms = ms_since(t0);
-    auto sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    // A grammar (GBNF) limits every token to ones that keep the reply inside its shape, so small models can't drift into invalid output.
-    if (grammar) {
-        const jsize g = e->GetArrayLength(grammar);
-        std::string rules(static_cast<size_t>(g), '\0'); e->GetByteArrayRegion(grammar, 0, g, reinterpret_cast<jbyte*>(rules.data()));
-        auto* constrained = llama_sampler_init_grammar(vocab, rules.c_str(), "root");
-        if (!constrained) { llama_sampler_free(sampler); finish(); fail(e, "Local model: the answer's shape (grammar) is invalid"); return nullptr; }
-        llama_sampler_chain_add(sampler, constrained);
+    return reply(e, count, temperature, grammar, true);
+}
+
+/** The marker that stands for the picture in a prompt for nativeChatImage. */
+extern "C" JNIEXPORT jstring JNICALL Java_dev_autom8_ai_LocalChat_nativeMarker(JNIEnv* e, jobject) { return utf(e, mtmd_default_marker()); }
+
+/**
+ * Like nativeChat, with one picture (rgb: width*height*3 bytes) where the prompt has the marker. The model's own
+ * projector file (mmproj) turns it into tokens. The text before the picture is reused from memory like nativeChat.
+ */
+extern "C" JNIEXPORT jbyteArray JNICALL Java_dev_autom8_ai_LocalChat_nativeChatImage(JNIEnv* e, jobject, jstring path, jstring projector, jbyteArray input, jbyteArray rgb, jint width, jint height, jint count, jfloat temperature, jlong timeout, jlong request, jint accel, jint threads, jstring dir, jbyteArray grammar) {
+    std::lock_guard<std::mutex> lock(guard);
+    load_backends(string_value(e, dir));
+    active.store(request); stop.store(false); deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
+    auto finish = [&] { active.store(0); };
+    const std::string filename = string_value(e, path), mmproj = string_value(e, projector);
+    if (!model || filename != loaded_path || accel != loaded_accel || threads != loaded_threads) {
+        std::string error;
+        if (!load(filename, accel, threads, error)) { finish(); fail(e, error); return nullptr; }
     }
-    if (temperature <= 0) llama_sampler_chain_add(sampler, llama_sampler_init_greedy());
-    else { llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40)); llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.9, 1)); llama_sampler_chain_add(sampler, llama_sampler_init_temp(temperature)); llama_sampler_chain_add(sampler, llama_sampler_init_dist(42)); }
-    std::string answer;
-    auto t1 = std::chrono::steady_clock::now();
-    for (int i = 0; i < count; i++) {
-        if (aborted(nullptr)) { llama_sampler_free(sampler); finish(); fail(e, "Local inference cancelled or timed out"); return nullptr; }
-        llama_token token = llama_sampler_sample(sampler, context, -1); if (llama_vocab_is_eog(vocab, token)) break;
-        char buffer[1024]; int length = llama_token_to_piece(vocab, token, buffer, sizeof(buffer), 0, false);
-        if (length < 0) { llama_sampler_free(sampler); finish(); fail(e, "Local token conversion failed"); return nullptr; }
-        answer.append(buffer, static_cast<size_t>(length));
-        stats.gen_tokens++;
-        if (llama_decode(context, llama_batch_get_one(&token, 1)) != 0) { cached.clear(); llama_sampler_free(sampler); finish(); fail(e, "Local inference failed during decoding"); return nullptr; }
-        cached.push_back(token);
+    if (!vision || vision_path != mmproj) {
+        unload_vision();
+        auto p = mtmd_context_params_default();
+        p.use_gpu = loaded_accel != 2 && backend_label.rfind("GPU", 0) == 0;
+        p.print_timings = false; p.n_threads = threads; p.warmup = false;
+        vision = mtmd_init_from_file(mmproj.c_str(), model, p);
+        if (!vision || !mtmd_support_vision(vision)) { unload_vision(); finish(); fail(e, "Cannot load the model's vision file"); return nullptr; }
+        vision_path = mmproj;
     }
-    stats.gen_ms = ms_since(t1);
-    llama_sampler_free(sampler); finish();
-    jbyteArray result = e->NewByteArray(answer.size()); if (result) e->SetByteArrayRegion(result, 0, answer.size(), reinterpret_cast<const jbyte*>(answer.data())); return result;
+    llama_set_abort_callback(context, aborted, nullptr);
+    auto* memory = llama_get_memory(context);
+    const jsize size = e->GetArrayLength(input), pixels = e->GetArrayLength(rgb);
+    if (size < 1 || size > 65536) { finish(); fail(e, "Chat prompt is too large"); return nullptr; }
+    if (width < 8 || height < 8 || width > 4096 || height > 4096 || pixels != width * height * 3) { finish(); fail(e, "Invalid picture"); return nullptr; }
+    std::string prompt(static_cast<size_t>(size), '\0'); e->GetByteArrayRegion(input, 0, size, reinterpret_cast<jbyte*>(prompt.data()));
+    std::vector<unsigned char> data(static_cast<size_t>(pixels)); e->GetByteArrayRegion(rgb, 0, pixels, reinterpret_cast<jbyte*>(data.data()));
+    mtmd_bitmap* bitmap = mtmd_bitmap_init(width, height, data.data());
+    mtmd_input_chunks* chunks = mtmd_input_chunks_init();
+    mtmd_input_text text{prompt.c_str(), prompt.size(), true, true};
+    const mtmd_bitmap* bitmaps[] = {bitmap};
+    int32_t tokenized = mtmd_tokenize(vision, chunks, &text, bitmaps, 1);
+    mtmd_bitmap_free(bitmap);
+    auto cleanup = [&] { mtmd_input_chunks_free(chunks); };
+    if (tokenized != 0) { cleanup(); finish(); fail(e, "The prompt and picture don't fit together"); return nullptr; }
+    const size_t n_chunks = mtmd_input_chunks_size(chunks);
+    if (mtmd_helper_get_n_pos(chunks) + count > 8192) { cleanup(); finish(); fail(e, "Conversation exceeds local model context; shorten memory or message"); return nullptr; }
+    // Reuse the start of the first text part (the instructions) from memory; everything after it is processed again.
+    size_t first = 0; const llama_token* head = nullptr;
+    if (n_chunks > 0 && mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks, 0)) == MTMD_INPUT_CHUNK_TYPE_TEXT) head = mtmd_input_chunk_get_tokens_text(mtmd_input_chunks_get(chunks, 0), &first);
+    int keep = 0;
+    while (keep < (int) cached.size() && keep < (int) first - 1 && cached[keep] == head[keep]) keep++;
+    if (keep < 32 || !llama_memory_seq_rm(memory, 0, keep, -1)) { llama_memory_clear(memory, true); keep = 0; }
+    cached.assign(head ? head : nullptr, head ? head + keep : nullptr);
+    stats = Stats{}; stats.prompt_tokens = (int) mtmd_helper_get_n_tokens(chunks) - keep;
+    auto t0 = std::chrono::steady_clock::now();
+    auto broken = [&](const char* why) { cached.clear(); llama_memory_clear(memory, true); cleanup(); finish(); fail(e, why); return nullptr; };
+    for (int i = keep; i < (int) first; i += 512) {
+        if (aborted(nullptr) || llama_decode(context, llama_batch_get_one(const_cast<llama_token*>(head) + i, std::min(512, (int) first - i))) != 0) return broken("Local inference cancelled, timed out or failed during prefill");
+        cached.insert(cached.end(), head + i, head + std::min((int) first, i + 512));
+    }
+    llama_pos n_past = (llama_pos) first;
+    for (size_t c = head ? 1 : 0; c < n_chunks; c++) {
+        if (aborted(nullptr)) return broken("Local inference cancelled or timed out");
+        llama_pos next = n_past;
+        if (mtmd_helper_eval_chunk_single(vision, context, mtmd_input_chunks_get(chunks, c), n_past, 0, 512, c == n_chunks - 1, &next) != 0) return broken("Local model couldn't read the picture");
+        n_past = next;
+    }
+    stats.prompt_ms = ms_since(t0);
+    cleanup();
+    return reply(e, count, temperature, grammar, false);
 }

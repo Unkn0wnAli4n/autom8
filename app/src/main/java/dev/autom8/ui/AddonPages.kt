@@ -186,7 +186,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
             (e.data["messages"] as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }.takeLast(200).forEach { m ->
                 val mine = m["from"] == "me"
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Surface(Modifier.widthIn(max = 320.dp), shape = RoundedCornerShape(3.dp), color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Surface(Modifier.widthIn(max = 320.dp), shape = Rounded, color = if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh) {
                         Text(m["text"]?.toString()?.take(8000).orEmpty(), Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
@@ -346,7 +346,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
     LaunchedEffect(Unit) { if (voice && input["listen"] == true) speak() }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(text, { text = it.take(4000) }, placeholder = { Text(input["hint"]?.toString()?.take(60) ?: "Type here") }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(3.dp), maxLines = 4, enabled = enabled)
+            OutlinedTextField(text, { text = it.take(4000) }, placeholder = { Text(input["hint"]?.toString()?.take(60) ?: "Type here") }, modifier = Modifier.weight(1f), shape = Rounded, maxLines = 4, enabled = enabled)
             if (voice) IconButton(onClick = speak, enabled = enabled) { Icon(Icons.Outlined.Mic, "Speak") }
             IconButton(onClick = { val t = text.trim(); if (t.isNotEmpty()) { text = ""; onSend(t) } }, enabled = enabled && text.isNotBlank()) { Icon(Icons.AutoMirrored.Outlined.Send, "Send") }
         }

@@ -44,7 +44,9 @@ import kotlinx.coroutines.withContext
 private fun size(n: Long) = when { n < 1024 -> "$n B"; n < 1024 * 1024 -> "%.1f KB".format(n / 1024.0); else -> "%.1f MB".format(n / 1048576.0) }
 /** "Phone", "Watch", "Phone + watch": where an item works. */
 private fun deviceLabel(it: Library.Item): String? = it.devices.filter { d -> d in setOf("phone", "watch", "earbuds") }.joinToString(" + ").replaceFirstChar { c -> c.uppercase() }.ifBlank { null }
-private fun kindLabel(it: Library.Item) = if (it.kind == "addon") "Add-on" + (if (it.version.isNotBlank()) " ${it.version}" else "") else if (it.count > 1) "${it.count} automations" else "Automation"
+private fun kindName(kind: String, count: Int = 1) = when (kind) { "addon" -> "Add-on"; "theme" -> "Theme"; "icons" -> "Icon pack"; else -> if (count > 1) "$count automations" else "Automation" }
+private fun kindLabel(it: Library.Item) = if (it.kind == "automation") kindName(it.kind, it.count) else kindName(it.kind) + (if (it.version.isNotBlank()) " ${it.version}" else "")
+private fun libraryKindIcon(kind: String) = when (kind) { "addon" -> Icons.Outlined.Extension; "theme" -> Icons.Outlined.Palette; "icons" -> Icons.Outlined.Category; else -> Icons.Outlined.AccountTree }
 private fun rated(it: Library.Item) = it.rating?.let { r -> "%.1f of 5 (%d)".format(r, it.ratings) }
 
 /** What a namespace an item calls is, in words; Autom8's plumbing (data, time, logs…) and other add-ons are left out. */
@@ -58,7 +60,7 @@ private fun usesLabels(it: Library.Item) = it.uses.map { u -> u.substringBefore(
 private fun deviceName(d: String) = when (d) { "phone" -> "Phone"; "watch" -> "Watch"; "earbuds" -> "Earbuds"; else -> d.replaceFirstChar { it.uppercase() } }
 private fun categories(it: Library.Item) = dev.autom8.data.AddonCategories.of(it.categories, it.devices, it.uses, it.triggers, 3)
 /** Its own icon when it names one this app has, else one for what it is about. */
-@Composable private fun itemIcon(it: Library.Item) = if (hasIcon(it.icon)) icon(it.icon) else if (it.kind == "addon") categoryIcon(categories(it).firstOrNull()) else Icons.Outlined.AccountTree
+@Composable private fun itemIcon(it: Library.Item) = if (hasIcon(it.icon)) icon(it.icon) else if (it.kind == "addon") categoryIcon(categories(it).firstOrNull()) else libraryKindIcon(it.kind)
 private fun tooNew(it: Library.Item) = (it.api ?: 0) > dev.autom8.data.UserAddons.API
 private fun triggersText(it: Library.Item): String? = it.triggers.distinct().takeIf { t -> t.isNotEmpty() }?.let { t ->
     t.take(3).joinToString(", ") { x -> triggerLabel(x) } + (if (t.size > 3) " and ${t.size - 3} more" else "") }
@@ -67,8 +69,7 @@ private fun triggersText(it: Library.Item): String? = it.triggers.distinct().tak
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun Tags(it: Library.Item, have: Int?) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Tag(if (it.kind == "addon") "Add-on" else if (it.count > 1) "${it.count} automations" else "Automation", if (it.kind == "addon") Icons.Outlined.Extension else Icons.Outlined.AccountTree,
-            if (it.kind == "addon") MaterialTheme.colorScheme.primary else Accent.Trigger)
+        Tag(kindName(it.kind, it.count), libraryKindIcon(it.kind), when (it.kind) { "addon" -> MaterialTheme.colorScheme.primary; "theme", "icons" -> Accent.Logic; else -> Accent.Trigger })
         it.devices.filter { d -> d in setOf("phone", "watch", "earbuds") }.forEach { d ->
             Tag(deviceName(d), when (d) { "watch" -> Icons.Outlined.Watch; "earbuds" -> Icons.Outlined.Headphones; else -> Icons.Outlined.PhoneAndroid }) }
         categories(it).filter { c -> c != "watch" && c != "earbuds" }.forEach { c -> Tag(dev.autom8.data.AddonCategories.label(c), categoryIcon(c)) }
@@ -161,7 +162,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
         if (i > 0) RowDivider()
         val have = Library.installedVersion(context, it.id)
         Row(Modifier.fillMaxWidth().clickable { onOpen(it) }.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            IconBadge(itemIcon(it), if (it.risk >= 2) MaterialTheme.colorScheme.error else if (it.kind == "addon") Accent.Lua else Accent.Trigger, 40)
+            IconBadge(itemIcon(it), if (it.risk >= 2) MaterialTheme.colorScheme.error else when (it.kind) { "addon" -> Accent.Lua; "theme", "icons" -> Accent.Logic; else -> Accent.Trigger }, 40)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -196,6 +197,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     var page by rememberSaveable { mutableIntStateOf(1) }
     var again by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Result<Library.Page>?>(null) }
+    Library.showKind.value?.let { k -> LaunchedEffect(k) { kind = k; page = 1; Library.open.value = null; Library.showKind.value = null } }
     LaunchedEffect(query, kind, sort, device, page, again) {
         if (query.isNotEmpty()) delay(350)   // while typing
         result = null
@@ -223,7 +225,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = ""; page = 1 }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null)
             // One row: what, which device, in what order.
             Row(Modifier.padding(top = 8.dp).sideScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DropFilter(listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons", "collections" to "Collections"), kind, { kind = it; page = 1 }, title = "Show")
+                DropFilter(listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons", "theme" to "Themes", "icons" to "Icon packs", "collections" to "Collections"), kind, { kind = it; page = 1 }, title = "Show")
                 if (kind != "collections") DropFilter(listOf("" to "Any device", "phone" to "Phone", "watch" to "Watch", "earbuds" to "Earbuds"), device, { device = it; page = 1 }, title = "Device")
                 if (kind != "collections") DropFilter(listOf("new" to "Newest", "updated" to "Recently updated", "top" to "Top rated", "downloads" to "Most installed"), sort, { sort = it; page = 1 }, title = "Order")
             }
@@ -425,7 +427,8 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
         // What an automatic read of the code found. The worst first.
         it.warnings.filter { w -> w.level == "high" }.forEach { w -> Callout(w.text, Modifier.padding(top = 10.dp), icon = Icons.Outlined.WarningAmber, color = MaterialTheme.colorScheme.error) }
         it.warnings.filter { w -> w.level == "medium" }.forEach { w -> Callout(w.text, Modifier.padding(top = 10.dp), icon = Icons.Outlined.Info, color = Accent.Trigger) }
-        Callout(if (it.verified) "Checked by the Autom8 library team. It's still worth a look before you install." else "Shared by ${it.author}. Review the code before you install.", Modifier.padding(top = 10.dp), icon = if (it.verified) Icons.Outlined.VerifiedUser else Icons.Outlined.Shield)
+        if (it.kind == "theme" || it.kind == "icons") Callout("${if (it.kind == "theme") "A theme" else "An icon pack"} holds no code: it only changes how Autom8 looks. Once installed, it's in Settings, under Appearance.", Modifier.padding(top = 10.dp), icon = libraryKindIcon(it.kind))
+        else Callout(if (it.verified) "Checked by the Autom8 library team. It's still worth a look before you install." else "Shared by ${it.author}. Review the code before you install.", Modifier.padding(top = 10.dp), icon = if (it.verified) Icons.Outlined.VerifiedUser else Icons.Outlined.Shield)
 
         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(enabled = !busy, modifier = Modifier.testTag("library_install"), onClick = { install() }) {
@@ -464,7 +467,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
             SectionHeader("Requires")
             RowGroup { it.requires.forEachIndexed { i, d ->
                 if (i > 0) Thin()
-                if (d.available) ListRow(d.name, listOfNotNull(if (d.kind == "addon") "Add-on" else "Automation", d.version.takeIf { v -> v.isNotBlank() }, "by ${d.author}").joinToString(" · "), onClick = { Library.open.value = d.id })
+                if (d.available) ListRow(d.name, listOfNotNull(kindName(d.kind), d.version.takeIf { v -> v.isNotBlank() }, "by ${d.author}").joinToString(" · "), onClick = { Library.open.value = d.id })
                 else ListRow(d.name, "Not in the library")
             } }
         }

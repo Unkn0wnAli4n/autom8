@@ -88,7 +88,7 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
         if (pinnedNow.isNotEmpty() && q.isEmpty()) item("pinned") {
             SectionHeader("Pinned")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pinnedNow.take(4).forEach { p -> Surface(Modifier.weight(1f).combinedClickable(onClick = {}, onLongClick = { pin(p.pin.scope, p.pin.key) }), shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                pinnedNow.take(4).forEach { p -> Surface(Modifier.weight(1f).combinedClickable(onClick = {}, onLongClick = { pin(p.pin.scope, p.pin.key) }), shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.padding(12.dp)) {
                         Text(p.value, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(p.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -22,6 +22,9 @@ set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+# The vision projector library (tools/mtmd) on its own, for models that can see pictures.
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
+set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
   set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
@@ -55,7 +58,7 @@ target_compile_definitions(whisper PRIVATE WHISPER_VERSION="1.9.5")
 target_link_libraries(whisper PUBLIC ggml ggml-base)
 
 add_library(autom8_ai SHARED ai_jni.cpp needle_jni.cpp whisper_jni.cpp)
-target_link_libraries(autom8_ai PRIVATE llama whisper ggml ggml-base android log m dl)
+target_link_libraries(autom8_ai PRIVATE llama mtmd whisper ggml ggml-base android log m dl)
 if(ANDROID_ABI STREQUAL "arm64-v8a")
   set(NEEDLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/needle")
   add_library(needle STATIC IMPORTED)

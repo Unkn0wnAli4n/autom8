@@ -79,7 +79,7 @@ import java.util.concurrent.atomic.AtomicBoolean
                 }
             }
             // The code around the current line
-            Surface(shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(vertical = 6.dp)) {
                     val from = (line - 4).coerceAtLeast(1); val to = (line + 6).coerceAtMost(original.size).coerceAtLeast(from)
                     for (n in (if (line == 0) 1 else from)..(if (line == 0) minOf(10, original.size) else to)) {
@@ -94,13 +94,13 @@ import java.util.concurrent.atomic.AtomicBoolean
             }
             if (locals.isNotEmpty()) {
                 Text("Variables", style = MaterialTheme.typography.labelLarge)
-                Surface(shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState()).padding(10.dp)) {
                         locals.toSortedMap().forEach { (k, v) -> Text("$k = $v", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
-            if (logs.isNotEmpty()) Surface(shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            if (logs.isNotEmpty()) Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().heightIn(max = 110.dp).verticalScroll(rememberScrollState()).padding(10.dp)) { logs.takeLast(12).forEach { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) } }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

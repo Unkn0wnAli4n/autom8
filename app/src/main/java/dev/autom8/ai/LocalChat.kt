@@ -16,6 +16,8 @@ import java.util.concurrent.locks.ReentrantLock
 object LocalChat {
     init { System.loadLibrary("autom8_ai") }
     private external fun nativeChat(path: String, prompt: ByteArray, maxTokens: Int, temperature: Float, timeout: Long, request: Long, accelerator: Int, threads: Int, libDir: String, grammar: ByteArray?): ByteArray
+    private external fun nativeChatImage(path: String, projector: String, prompt: ByteArray, rgb: ByteArray, width: Int, height: Int, maxTokens: Int, temperature: Float, timeout: Long, request: Long, accelerator: Int, threads: Int, libDir: String, grammar: ByteArray?): ByteArray
+    private external fun nativeMarker(): String
     private external fun nativeCancel(request: Long)
     private external fun nativeDevices(libDir: String): String
     private external fun nativeStats(): String
@@ -80,8 +82,20 @@ object LocalChat {
     private fun tidy(reply: String) = reply.replace(Regex("(?s)<think>.*?</think>"), "").replace(Regex("(?s)^.*</think>"), "")
         .replace(Regex("(?s)<\\|channel>thought.*?<channel\\|>"), "").substringBefore("<turn|>").substringBefore("<|im_end|>").substringBefore("<|eot_id|>").substringBefore("<|end|>").trim()
 
-    /** grammar: optional GBNF (rule "root") the reply must follow. */
-    fun chat(context: Context, messages: List<Map<String, String>>, maxTokens: Int, temperature: Double, cancelled: () -> Boolean, deadline: Long, bundle: String = "chat", grammar: String? = null): String {
+    /** A picture as packed RGB, scaled so its longer side is at most [longest] pixels. */
+    private fun rgb(bytes: ByteArray, longest: Int = 896): Triple<ByteArray, Int, Int> {
+        val decoded = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("That picture couldn't be read")
+        val scale = minOf(1.0, longest.toDouble() / maxOf(decoded.width, decoded.height))
+        val bmp = if (scale < 1.0) android.graphics.Bitmap.createScaledBitmap(decoded, maxOf(8, (decoded.width * scale).toInt()), maxOf(8, (decoded.height * scale).toInt()), true) else decoded
+        val px = IntArray(bmp.width * bmp.height); bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        val out = ByteArray(px.size * 3)
+        for (i in px.indices) { val c = px[i]; out[i * 3] = (c shr 16).toByte(); out[i * 3 + 1] = (c shr 8).toByte(); out[i * 3 + 2] = c.toByte() }
+        return Triple(out, bmp.width, bmp.height)
+    }
+
+    /** grammar: optional GBNF (rule "root") the reply must follow. image: one picture (JPEG/PNG bytes) for models that can see ([LocalModels.sees]). */
+    fun chat(context: Context, messages: List<Map<String, String>>, maxTokens: Int, temperature: Double, cancelled: () -> Boolean, deadline: Long, bundle: String = "chat", grammar: String? = null, image: ByteArray? = null): String {
+        if (image != null) check(LocalModels.sees(context, bundle)) { "Download ${LocalModels.byBundle(context, bundle)?.title ?: "this model"}'s vision file in Settings → AI models so it can see pictures" }
         val model = LocalModels.byBundle(context, bundle)
         check(ModelFiles.ready(context, bundle)) { "Download ${model?.title ?: "the local chat model"} in Settings → AI models" }
         while (!lock.tryLock(50, TimeUnit.MILLISECONDS)) check(!cancelled() && System.nanoTime() < deadline) { "AI request cancelled or timed out while queued" }
@@ -89,9 +103,20 @@ object LocalChat {
         val task = watchdog.scheduleWithFixedDelay({ if (cancelled() || System.nanoTime() >= deadline) nativeCancel(id) }, 50, 50, TimeUnit.MILLISECONDS)
         try {
             val path = LocalModels.file(context, bundle).absolutePath
-            val prompt = format(path, messages, accelerator(context), threads(), libDir(context))
-            val reply = tidy(nativeChat(path, prompt.toByteArray(Charsets.UTF_8), maxTokens, temperature.toFloat(),
-                ((deadline - System.nanoTime()) / 1000000).coerceAtLeast(1), id, accelerator(context), threads(), libDir(context), grammar?.toByteArray(Charsets.UTF_8)).toString(Charsets.UTF_8))
+            val timeout = { ((deadline - System.nanoTime()) / 1000000).coerceAtLeast(1) }
+            val reply = if (image == null) {
+                val prompt = format(path, messages, accelerator(context), threads(), libDir(context))
+                tidy(nativeChat(path, prompt.toByteArray(Charsets.UTF_8), maxTokens, temperature.toFloat(), timeout(), id, accelerator(context), threads(), libDir(context), grammar?.toByteArray(Charsets.UTF_8)).toString(Charsets.UTF_8))
+            } else {
+                // The picture goes at the start of the last user message; marker look-alikes in the text are made plain.
+                val marker = nativeMarker()
+                val plain = messages.map { it + ("content" to it["content"].orEmpty().replace(marker, marker.trim('<', '>'))) }
+                val last = plain.indexOfLast { it["role"] == "user" }.takeIf { it >= 0 } ?: error("A picture needs a user message")
+                val withPicture = plain.mapIndexed { i, m -> if (i == last) m + ("content" to marker + "\n" + m["content"].orEmpty()) else m }
+                val prompt = format(path, withPicture, accelerator(context), threads(), libDir(context))
+                val (pixels, w, h) = rgb(image)
+                tidy(nativeChatImage(path, LocalModels.file(context, LocalModels.VISION.getValue(bundle)).absolutePath, prompt.toByteArray(Charsets.UTF_8), pixels, w, h, maxTokens, temperature.toFloat(), timeout(), id, accelerator(context), threads(), libDir(context), grammar?.toByteArray(Charsets.UTF_8)).toString(Charsets.UTF_8))
+            }
             lastBackend = stats().backend; loaded = bundle
             check(reply.isNotBlank()) { "Local model returned no reply" }
             return reply

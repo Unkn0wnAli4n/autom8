@@ -105,7 +105,7 @@ internal val LocalBlockActions = staticCompositionLocalOf<BlockActions> { error(
                     Spacer(Modifier.height(72.dp))
                 }
             }
-            if (drag.id != null) Surface(Modifier.align(Alignment.BottomCenter).padding(16.dp), shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+            if (drag.id != null) Surface(Modifier.align(Alignment.BottomCenter).padding(16.dp), shape = Rounded, color = MaterialTheme.colorScheme.primaryContainer) {
                 Text(if (drag.target != null) "Release to drop here" else "Drag onto a highlighted gap", Modifier.padding(14.dp), style = MaterialTheme.typography.labelLarge)
             }
         }
@@ -433,7 +433,7 @@ private val starters = listOf(
     extras.forEach { e ->
         val info = triggerInfo(e.type)
         val summary = dev.autom8.runtime.TriggerOptions.summaryFor(app, e.type, "$automationId#${e.key}")
-        Surface(shape = RoundedCornerShape(3.dp), color = Accent.Trigger.copy(alpha = .10f), border = BorderStroke(1.dp, Accent.Trigger.copy(alpha = .35f)), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Surface(shape = Rounded, color = Accent.Trigger.copy(alpha = .10f), border = BorderStroke(1.dp, Accent.Trigger.copy(alpha = .35f)), modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
             Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBadge(info.icon, Accent.Trigger, 30)
                 Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {

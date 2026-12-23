@@ -68,7 +68,7 @@ private val dayTime get() = java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.
                 if (i > 0) RowDivider()
                 val isShape = remember(g) { Gestures.shape(g.points) }
                 Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    GesturePreview(g.points, Modifier.size(52.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest), Accent.Logic)
+                    GesturePreview(g.points, Modifier.size(52.dp).clip(Rounded).background(MaterialTheme.colorScheme.surfaceContainerHighest), Accent.Logic)
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(g.name, style = MaterialTheme.typography.bodyLarge)
                         val used = remember(tick) { dev.autom8.runtime.TriggerSlots.all(app).filter { it.trigger == "gesture.drawn" && dev.autom8.runtime.TriggerOptions.text(dev.autom8.runtime.TriggerOptions.get(app, it.optionsId), "gesture").equals(g.name, true) }.map { it.name }.distinct() }
@@ -125,7 +125,7 @@ private val dayTime get() = java.text.SimpleDateFormat("EEE d MMM, HH:mm", java.
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Draw it in one stroke. The dot marks where you started.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             val color = Accent.Logic
-            Canvas(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).pointerInput(Unit) {
+            Canvas(Modifier.fillMaxWidth().height(240.dp).clip(Rounded).background(MaterialTheme.colorScheme.surfaceContainerHighest).pointerInput(Unit) {
                 detectDragGestures(onDragStart = { o -> points.clear(); points += o.x to o.y; error = null }) { change, _ -> points += change.position.x to change.position.y }
             }) {
                 if (points.size > 1) {

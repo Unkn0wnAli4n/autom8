@@ -91,7 +91,7 @@ internal fun assetIdeas(a: Asset): List<Pair<String, String>> {
                     Spacer(Modifier.weight(1f))
                     AssetSort(sort) { sort = it; app.db.set("settings", "assets.sort", it) }
                 }
-                if (assets.size >= 6) OutlinedTextField(query, { query = it }, placeholder = { Text("Search assets") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = RoundedCornerShape(3.dp), modifier = Modifier.fillMaxWidth(),
+                if (assets.size >= 6) OutlinedTextField(query, { query = it }, placeholder = { Text("Search assets") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, singleLine = true, shape = Rounded, modifier = Modifier.fillMaxWidth(),
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } })
                 if (kinds.size > 2) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { kinds.forEach { (k, l) -> FilterChip(kind == k, { kind = k }, label = { Text(l) }) } }
                 // Only offered while it would help: a pile of loose files of more than one kind.

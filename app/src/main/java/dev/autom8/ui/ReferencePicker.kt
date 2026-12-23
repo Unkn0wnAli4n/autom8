@@ -38,7 +38,7 @@ import dev.autom8.core.*
                         if(symbols.isEmpty())item {Text(if(target=="data.keys")"Create a shared value in Data to reference it here." else "No matching references",modifier=Modifier.padding(vertical=24.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)}
                         items(symbols,key={it.path}) {s->OutlinedCard(onClick={if(s.available)onSelect(s.path)},modifier=Modifier.fillMaxWidth()) {Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically) {
                             if(s.path.startsWith("apps.")) {
-                                val icon=remember(s.canonical) {runCatching {app.packageManager.getApplicationIcon(s.canonical).toBitmap(48,48).asImageBitmap()}.getOrNull()}
+                                val icon=remember(s.canonical,dev.autom8.data.Looks.changes.intValue) {runCatching {(dev.autom8.data.Looks.appBitmap(app,s.canonical,48)?:app.packageManager.getApplicationIcon(s.canonical).toBitmap(48,48)).asImageBitmap()}.getOrNull()}
                                 if(icon!=null)Image(icon,null,Modifier.size(32.dp)) else Icon(Icons.Outlined.Apps,null,Modifier.size(32.dp))
                             } else Icon(if(s.path.startsWith("data.keys."))Icons.Outlined.Storage else Icons.Outlined.Label,null)
                             Column(Modifier.padding(start=12.dp).weight(1f)) {Text(if(s.path.startsWith("apps."))s.description else s.path.substringAfterLast('.'),style=MaterialTheme.typography.titleSmall);Text(s.path,fontFamily=FontFamily.Monospace,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.primary);if(!s.available)Text("Not installed",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}

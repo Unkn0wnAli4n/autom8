@@ -475,7 +475,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
             if (live != null && glassy()) {
                 val name = page?.title?.ifBlank { null } ?: UserAddons.get(app.db, request.addon)?.name.orEmpty()
                 GlassPanel(glassOf(name, page?.elements.orEmpty(), input?.get("hint")?.toString()?.take(60) ?: "Ask $name", act, { send(it, false) }, keyboardDp))
-            } else Surface(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp + keyboardDp).navigationBarsPadding(), shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 10.dp, tonalElevation = 2.dp) {
+            } else Surface(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp + keyboardDp).navigationBarsPadding(), shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerLow, shadowElevation = 10.dp, tonalElevation = 2.dp) {
                 Column(Modifier.heightIn(max = (tall * 0.62f).dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (surface.stack.size > 1) IconButton(onClick = { surface.back() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } else Spacer(Modifier.width(if (liveOn.value) 6.dp else 14.dp))
@@ -508,7 +508,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
                         }
                     }
                     surface.message.value?.let { m ->
-                        Text(m, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).background(MaterialTheme.colorScheme.inverseSurface, RoundedCornerShape(3.dp)).padding(12.dp), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium)
+                        Text(m, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).background(MaterialTheme.colorScheme.inverseSurface, Rounded).padding(12.dp), color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.bodyMedium)
                     }
                     if (input != null || live != null) {
                         var text by remember { mutableStateOf("") }
@@ -516,7 +516,7 @@ class AddonFloat : Service(), LifecycleOwner, SavedStateRegistryOwner, ViewModel
                         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f)) {
                                 OutlinedTextField(text, { text = it.take(4000) }, placeholder = { Text(if (listening.value || (liveOn.value && heard.value.isNotBlank())) heard.value.ifBlank { "Listening…" } else input?.get("hint")?.toString()?.take(60) ?: "Type here", maxLines = 2) },
-                                    modifier = Modifier.fillMaxWidth().focusRequester(field), shape = RoundedCornerShape(3.dp), maxLines = 3, enabled = !surface.busy.value)
+                                    modifier = Modifier.fillMaxWidth().focusRequester(field), shape = Rounded, maxLines = 3, enabled = !surface.busy.value)
                                 // The window only takes the keyboard when the box is tapped.
                                 if (lp?.flags?.and(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0 || keyboard.intValue == 0) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures {
                                     focus(true); view?.requestFocus(); runCatching { field.requestFocus() }

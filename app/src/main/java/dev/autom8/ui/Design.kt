@@ -100,8 +100,8 @@ internal val Autom8Sky = Autom8Light.copy(
 )
 
 // Square, flat and ruled: corners are barely eased, panels are outlined instead of filled, labels are set in mono.
-internal val Square = RoundedCornerShape(2.dp)
-private val Autom8Shapes = Shapes(extraSmall = Square, small = Square, medium = RoundedCornerShape(3.dp), large = RoundedCornerShape(4.dp), extraLarge = RoundedCornerShape(3.dp))
+internal val Square: RoundedCornerShape get() = LookState.small
+private val Autom8Shapes = Shapes(extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(2.dp), medium = RoundedCornerShape(3.dp), large = RoundedCornerShape(4.dp), extraLarge = RoundedCornerShape(3.dp))
 private val Mono = androidx.compose.ui.text.font.FontFamily.Monospace
 private val Autom8Type = Typography().let { t ->
     fun sp(v: Float) = androidx.compose.ui.unit.TextUnit(v, androidx.compose.ui.unit.TextUnitType.Sp)
@@ -116,7 +116,7 @@ private val Autom8Type = Typography().let { t ->
         labelSmall = t.labelSmall.copy(fontFamily = Mono, letterSpacing = sp(.4f)))
 }
 /** A hairline around a panel. */
-@Composable internal fun rule() = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+@Composable internal fun rule() = androidx.compose.foundation.BorderStroke(1.dp, if (LookState.outlines) MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
 
 // Buttons, squared. These stand in for Material's own inside this package, so every screen gets the same shape.
 @Composable internal fun Button(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: androidx.compose.ui.graphics.Shape = Square, colors: ButtonColors = ButtonDefaults.buttonColors(),
@@ -145,12 +145,15 @@ internal val Themes = listOf(
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val context = LocalContext.current
     val choice = Themes.firstOrNull { it.id == theme } ?: Themes.first()
-    val wallpaper = dynamic && choice.wallpaper && Build.VERSION.SDK_INT >= 31
-    val scheme = when {
+    // A downloaded theme picked in Settings: its colours replace the picked theme's, its style is laid over either.
+    @Suppress("UNUSED_VARIABLE") val looks = dev.autom8.data.Looks.changes.intValue
+    val look = LookState.load(context)
+    val wallpaper = dynamic && choice.wallpaper && Build.VERSION.SDK_INT >= 31 && look?.spec?.full != true
+    val scheme = lookScheme(when {
         wallpaper && choice.id == "black" -> dynamicDarkColorScheme(context).onBlack()
         wallpaper -> if (choice.id == "dark" || (choice.id == "system" && systemDark)) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> choice.scheme ?: if (systemDark) Autom8Dark else Autom8Light
-    }
+    }, look)
     // Status and navigation bar icons follow the theme in use, not the phone's own light or dark mode.
     val view = androidx.compose.ui.platform.LocalView.current
     val lightBars = scheme.background.luminance() > 0.5f
@@ -158,7 +161,7 @@ internal val Themes = listOf(
         var c = view.context; while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         (c as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = lightBars; isAppearanceLightNavigationBars = lightBars } }
     }
-    MaterialTheme(colorScheme = scheme, shapes = Autom8Shapes, typography = Autom8Type, content = content)
+    MaterialTheme(colorScheme = scheme, shapes = lookShapes(Autom8Shapes, look), typography = lookType(Autom8Type, look), content = content)
 }
 
 /** A row of themes to pick from, each drawn in its own colours. */
@@ -168,9 +171,9 @@ internal val Themes = listOf(
         Themes.forEach { t ->
             val s = t.scheme ?: if (systemDark) Autom8Dark else Autom8Light
             val chosen = t.id == current
-            Column(Modifier.width(76.dp).clip(RoundedCornerShape(3.dp)).clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClickLabel = "Use the ${t.label} theme") { onPick(t.id) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(68.dp, 84.dp).clip(RoundedCornerShape(3.dp)).background(s.background)
-                    .border(if (chosen) 2.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(3.dp)).padding(8.dp)) {
+            Column(Modifier.width(76.dp).clip(Rounded).clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClickLabel = "Use the ${t.label} theme") { onPick(t.id) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(68.dp, 84.dp).clip(Rounded).background(s.background)
+                    .border(if (chosen) 2.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant, Rounded).padding(8.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.size(22.dp, 6.dp).clip(CircleShape).background(s.onSurface))
                         Box(Modifier.fillMaxWidth().height(20.dp).clip(RoundedCornerShape(5.dp)).background(s.surfaceContainerHigh))
@@ -472,14 +475,14 @@ internal fun runLabel(state: String) = state.replaceFirstChar { it.uppercase() }
     title: (@Composable () -> Unit)? = null, text: (@Composable () -> Unit)? = null, accent: Color = MaterialTheme.colorScheme.primary
 ) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismissRequest, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-        val shape = RoundedCornerShape(3.dp)
+        val shape = Rounded
         Surface(modifier.fillMaxWidth(.92f).widthIn(max = 560.dp).imePadding().shadow(24.dp, shape, ambientColor = accent.copy(alpha = .25f), spotColor = accent.copy(alpha = .25f)),
             shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .45f))) {
             // A soft wash of the accent colour behind the header, like the app's cards and banners.
             Box(Modifier.background(Brush.verticalGradient(listOf(accent.copy(alpha = .10f), Color.Transparent), endY = 420f))) {
                 Column(Modifier.padding(top = 24.dp, bottom = 14.dp)) {
                     icon?.let { Box(Modifier.fillMaxWidth().padding(bottom = 14.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(52.dp).clip(RoundedCornerShape(3.dp)).background(Brush.linearGradient(listOf(accent.copy(alpha = .26f), accent.copy(alpha = .12f)))), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(52.dp).clip(Rounded).background(Brush.linearGradient(listOf(accent.copy(alpha = .26f), accent.copy(alpha = .12f)))), contentAlignment = Alignment.Center) {
                             CompositionLocalProvider(LocalContentColor provides accent) { it() } } } }
                     title?.let { Box(Modifier.padding(horizontal = 24.dp).padding(bottom = 10.dp).align(if (icon != null) Alignment.CenterHorizontally else Alignment.Start)) { ProvideTextStyle(MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold, textAlign = if (icon != null) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start)) { it() } } }
                     text?.let { Box(Modifier.weight(1f, fill = false).padding(horizontal = 24.dp)) { ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)) { it() } } }
@@ -547,7 +550,7 @@ internal data class MenuAction(val label: String, val icon: ImageVector, val des
 
 /** The app's dropdown container: rounded, tonal, with a hairline border and soft shadow (every menu uses it). */
 @Composable internal fun AppMenu(expanded: Boolean, onDismiss: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(expanded, onDismiss, modifier.widthIn(min = 220.dp).padding(horizontal = 6.dp), shape = RoundedCornerShape(3.dp), containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    DropdownMenu(expanded, onDismiss, modifier.widthIn(min = 220.dp).padding(horizontal = 6.dp), shape = Rounded, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 4.dp, shadowElevation = 12.dp, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .4f)), content = content)
 }
 
@@ -558,9 +561,9 @@ internal data class MenuAction(val label: String, val icon: ImageVector, val des
         text = { Column { Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified)
             hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } } },
         onClick = onClick, enabled = enabled,
-        leadingIcon = icon?.let { { Box(Modifier.size(32.dp).clip(RoundedCornerShape(3.dp)).background(color.copy(alpha = if (enabled) .14f else .06f)), contentAlignment = Alignment.Center) { Icon(it, null, tint = color.copy(alpha = if (enabled) 1f else .4f), modifier = Modifier.size(18.dp)) } } },
+        leadingIcon = icon?.let { { Box(Modifier.size(32.dp).clip(Rounded).background(color.copy(alpha = if (enabled) .14f else .06f)), contentAlignment = Alignment.Center) { Icon(it, null, tint = color.copy(alpha = if (enabled) 1f else .4f), modifier = Modifier.size(18.dp)) } } },
         trailingIcon = if (selected) ({ Icon(Icons.Outlined.Check, null, tint = MaterialTheme.colorScheme.primary) }) else null,
-        modifier = Modifier.padding(horizontal = 4.dp).clip(RoundedCornerShape(3.dp)),
+        modifier = Modifier.padding(horizontal = 4.dp).clip(Rounded),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp))
 }
 

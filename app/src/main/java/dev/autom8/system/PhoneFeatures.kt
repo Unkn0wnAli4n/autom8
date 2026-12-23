@@ -206,9 +206,9 @@ object PhoneFeatures {
 
     /** An app's icon as a small picture a page can show (a data: address); null when Android won't give it. */
     fun appIcon(context: Context, pkg: String, size: Int): Map<String, Any?>? = runCatching {
-        val d = context.packageManager.getApplicationIcon(pkg); val side = size.coerceIn(16, 512)
-        val b = android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888)
-        d.setBounds(0, 0, side, side); d.draw(android.graphics.Canvas(b))
+        val side = size.coerceIn(16, 512)
+        val b = dev.autom8.data.Looks.appBitmap(context, pkg, side) ?: android.graphics.Bitmap.createBitmap(side, side, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+            val d = context.packageManager.getApplicationIcon(pkg); d.setBounds(0, 0, side, side); d.draw(android.graphics.Canvas(b)) }
         mapOf("icon" to dataUri(b, side, false), "name" to appLabel(context, pkg))
     }.getOrNull()
 

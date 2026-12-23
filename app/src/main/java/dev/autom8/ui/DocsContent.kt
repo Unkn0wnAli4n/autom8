@@ -102,6 +102,57 @@ internal val DocTopics: List<DocTopic> = listOf(
         tip("Bursts of the same event are combined: if a trigger fires again while the automation is still running, the new event is merged rather than queued without limit. Messages are the exception. Each message is queued and gets at most one reply.")
     ), related = listOf("blocks", "access", "engine")),
 
+    DocTopic("looks", "Features", "Themes and icon packs", "Change how Autom8 looks, and share your own looks in the Library", Icons.Outlined.Palette, Accent.Logic, listOf(
+        p("Themes and icon packs come from the Library, or from a file you open with Autom8. Once added, they're in **Settings → Appearance**: tap **Theme** for downloaded themes, or **Icons** for icon packs. They hold no code, only colours, fonts, settings and pictures."),
+        h("Themes"),
+        p("A theme is a zip with **theme.json** at the top, and fonts in **fonts/** if it carries any. A **full theme** sets colours. A **style theme** sets only the style and keeps the colours of the theme picked in Appearance."),
+        code("""
+            {
+              "format": "autom8-theme", "schema": 1,
+              "id": "coral_reef", "name": "Coral Reef", "version": "1.0",
+              "author": "you", "description": "Warm coral on deep teal",
+              "colors": {
+                "dark":  {"background": "#0B1F24", "onBackground": "#E6F2EF", "primary": "#FF8A70"},
+                "light": {"background": "#F4FBF9", "onBackground": "#10211F", "primary": "#B5442A"}
+              },
+              "style": {
+                "corners": 14, "panels": 18, "outlines": false, "headingWeight": 700,
+                "fonts": {"headings": "fonts/Heading.ttf", "body": "sans", "labels": "mono"}
+              }
+            }
+        """),
+        bullets(
+            "**id**: 2 to 32 lowercase letters, numbers or underscores, starting with a letter. A file with the same id replaces the copy on the phone.",
+            "**colors**: a **dark** set, a **light** set, or both. With both, the one that matches the theme picked in Appearance is used, so System follows the phone. One set without dark or light inside works too: add \"mode\": \"dark\" or \"light\", or Autom8 judges it by the background.",
+            "Colours are `#RRGGBB` or `#AARRGGBB`, by colour-scheme role: primary, onPrimary, primaryContainer, onPrimaryContainer, secondary, tertiary (with their on and Container roles), background, onBackground, surface, onSurface, surfaceVariant, onSurfaceVariant, outline, outlineVariant, error, errorContainer, and surfaceContainerLowest to surfaceContainerHighest.",
+            "Leave roles out and they're worked out: the surfaces from background and onBackground, everything else from Autom8's own dark or light theme.",
+            "**style**: **corners** (0 to 28) for buttons, chips and fields; **panels** (0 to 32) for cards, boxes and dialogs; **outlines** false to drop the thin lines around panels; **headingWeight** 100 to 900.",
+            "**fonts**: for **headings**, **body** and **labels**, either a font on every phone (sans, serif, mono, condensed, cursive) or a TTF or OTF file in fonts/. Up to 6 font files, 2 MB each."
+        ),
+        h("Icon packs"),
+        p("An icon pack is a zip with **icons.json** at the top and the icons in two folders. A pack can fill either or both, and in Settings you choose a pack for each separately."),
+        code("""
+            icons.json        {"format": "autom8-icons", "schema": 1, "id": "line_icons", "name": "Line Icons", "version": "1.0"}
+            ui/Settings.svg            Autom8's own icons, by name
+            ui/AccountTree.svg
+            ui/AccountTree.filled.svg  the selected tab in the navigation bar
+            apps/com.whatsapp.png      other apps' icons, by package name
+        """),
+        bullets(
+            "**ui/** replaces Autom8's own icons. Name each file after the icon it replaces, using the names of Google's Material icons as written in Compose: Settings, Home, AccountTree, ChevronRight, ArrowBack. Add .filled, .outlined or another style before the extension for one style only. Icons a pack doesn't have stay as they are.",
+            "The most visible: the tabs AccountTree, Extension, History, LocalLibrary and Storage; Settings, Notifications, Search and ArrowBack at the top; ChevronRight on rows that open a page.",
+            "Icons in ui/ can be SVG, PNG or WebP. SVG icons take the colour around them, like Autom8's own. Pictures do too, unless icons.json says \"tint\": false.",
+            "SVG support covers what icon sets use: path, circle, ellipse, rect, line, polyline and polygon, in groups, with fill, stroke, stroke width, caps, joins, fill rule, opacity, and translate, scale or rotate. Gradients, masks, clips, text and matrix transforms are left out.",
+            "**apps/** changes app icons on Autom8's home screen and wherever Autom8 lists your apps. Use PNG or WebP, square, 192 pixels across is plenty. Name each file after the app's package, like com.android.chrome.png."
+        ),
+        h("Sharing"),
+        bullets(
+            "Upload the zip on the Library website, like an automation or an add-on. It's checked when you upload: only theme.json or icons.json, fonts, icons and a preview.png may be inside.",
+            "To update it, upload a new version with the same id.",
+            "Limits: 2 MB for the zip; 300 KB for each picture and 64 KB for each SVG."
+        )
+    ), related = listOf("notifications")),
+
     DocTopic("notifications", "Features", "Notifications", "Buttons, replies, icons, pictures and updating in place", Icons.Outlined.Notifications, Accent.Device, listOf(
         code("""
             -- Wait for an answer right here

@@ -69,8 +69,8 @@ internal object AutomationLooks {
             LazyVerticalGrid(GridCells.Adaptive(48.dp), Modifier.heightIn(max = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(AutomationLooks.Icons.entries.toList(), key = { it.key }) { (name, vector) ->
                     val selected = name == icon
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(3.dp)).background(if (selected) shownColor.copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(if (selected) 2.dp else 0.dp, if (selected) shownColor else Color.Transparent, RoundedCornerShape(3.dp)).clickable { icon = name }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).clip(Rounded).background(if (selected) shownColor.copy(alpha = .22f) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(if (selected) 2.dp else 0.dp, if (selected) shownColor else Color.Transparent, Rounded).clickable { icon = name }, contentAlignment = Alignment.Center) {
                         Icon(vector, name, tint = if (selected) shownColor else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }

@@ -73,6 +73,11 @@ object LocalModels {
     fun profiles(context: Context) = all(context).map { profile(it) }
     fun profileFor(context: Context, id: String): AiProfile? = all(context).map { profile(it) }.firstOrNull { it.id == id }
 
+    /** Models that can see pictures once their vision file (a second, optional download) is on the phone. */
+    val VISION = mapOf("llm-gemma4-e2b" to "llm-gemma4-e2b-vision")
+    /** Whether [bundle] can see pictures now. */
+    fun sees(context: Context, bundle: String) = VISION[bundle]?.let { ModelFiles.ready(context, it) } == true
+
     /** The GGUF file of a bundle (each local model bundle holds exactly one). */
     fun file(context: Context, bundle: String): File {
         val spec = ModelFiles.specifications(context, bundle).firstOrNull { it.getString("path").endsWith(".gguf") } ?: error("Unknown local model $bundle")

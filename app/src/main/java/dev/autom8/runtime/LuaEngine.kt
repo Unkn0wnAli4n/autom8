@@ -77,6 +77,7 @@ class LuaEngine(private val context: Context,private val db: Database,private va
                             "end" -> {dev.autom8.system.AgentControls.end(context,a.id);null}
                             "wait" -> {dev.autom8.system.AgentControls.awaitControl(check);dev.autom8.system.AgentControls.refresh(context);null}
                             "rails" -> dev.autom8.safety.Guard.railsOn(context)
+                            "ai" -> dev.autom8.Edition.aiScreenAgent
                             "check" -> dev.autom8.safety.Guard.screenCheck(context,useOwner,who,args["task"]?.toString().orEmpty(),args["action"]?.toString().orEmpty(),args["label"]?.toString().orEmpty(),args["text"] as? String,check)
                             else -> error("Unknown agent operation")
                         }

@@ -97,8 +97,8 @@ import kotlinx.coroutines.withContext
                 var box by remember { mutableStateOf(IntSize.Zero) }
                 Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                     val ratio = session.width.toFloat() / session.height
-                    Box(Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true).clip(RoundedCornerShape(3.dp))
-                        .border(if (inControl) 3.dp else 1.dp, if (inControl) MaterialTheme.colorScheme.tertiary else androidx.compose.ui.graphics.Color(0x33FFFFFF), RoundedCornerShape(3.dp))
+                    Box(Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true).clip(Rounded)
+                        .border(if (inControl) 3.dp else 1.dp, if (inControl) MaterialTheme.colorScheme.tertiary else androidx.compose.ui.graphics.Color(0x33FFFFFF), Rounded)
                         .background(androidx.compose.ui.graphics.Color(0xFF16181F)).onSizeChanged { box = it }
                         .then(if (!inControl) Modifier else Modifier
                             .pointerInput(session.displayId) {
@@ -117,7 +117,7 @@ import kotlinx.coroutines.withContext
                         else CircularProgressIndicator()
                     }
                     // The agent's question: a small chip on top of the screen (tap for the whole thing and to leave it a note).
-                    if (question != null) Surface(onClick = { askOpen = true }, shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .96f), shadowElevation = 6.dp,
+                    if (question != null) Surface(onClick = { askOpen = true }, shape = Rounded, color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = .96f), shadowElevation = 6.dp,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp).fillMaxWidth(.86f)) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.ContactSupport, null, tint = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
@@ -127,7 +127,7 @@ import kotlinx.coroutines.withContext
                     }
                     // What it's doing right now (tap for the whole list).
                     val latest = logs.firstOrNull()
-                    if (latest != null && !keyboard) Surface(onClick = { showLog = true }, shape = RoundedCornerShape(3.dp), color = androidx.compose.ui.graphics.Color(0xCC000000), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).fillMaxWidth(.86f)) {
+                    if (latest != null && !keyboard) Surface(onClick = { showLog = true }, shape = Rounded, color = androidx.compose.ui.graphics.Color(0xCC000000), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).fillMaxWidth(.86f)) {
                         Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(message ?: latest, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (message != null) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Outlined.ExpandLess, "All steps", tint = androidx.compose.ui.graphics.Color(0x99FFFFFF), modifier = Modifier.size(18.dp))
@@ -135,7 +135,7 @@ import kotlinx.coroutines.withContext
                     }
                 }
                 // Typing into the background screen (only when you ask for the keyboard).
-                if (inControl && keyboard) OutlinedTextField(typing, { typing = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true, placeholder = { Text("Type into the focused box") }, shape = RoundedCornerShape(3.dp),
+                if (inControl && keyboard) OutlinedTextField(typing, { typing = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), singleLine = true, placeholder = { Text("Type into the focused box") }, shape = Rounded,
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = androidx.compose.ui.graphics.Color.White, unfocusedTextColor = androidx.compose.ui.graphics.Color.White),
                     trailingIcon = {
                         IconButton(enabled = typing.isNotEmpty(), onClick = {
@@ -167,7 +167,7 @@ import kotlinx.coroutines.withContext
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("The agent needs your help", style = MaterialTheme.typography.titleMedium)
                 Text(question, style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(reply, { reply = it; HiddenScreen.helpReply = it.ifBlank { null } }, Modifier.fillMaxWidth(), minLines = 2, shape = RoundedCornerShape(3.dp), label = { Text("A note for the agent (optional)") })
+                OutlinedTextField(reply, { reply = it; HiddenScreen.helpReply = it.ifBlank { null } }, Modifier.fillMaxWidth(), minLines = 2, shape = Rounded, label = { Text("A note for the agent (optional)") })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { askOpen = false }, modifier = Modifier.weight(1f)) { Text("Do it on the screen") }
                     Button(onClick = { askOpen = false; keyboard = false; HiddenScreen.paused.value = false }, modifier = Modifier.weight(1f)) { Text("Hand back") }

@@ -1,0 +1,67 @@
+package dev.autom8
+
+import dev.autom8.data.Looks
+import dev.autom8.data.Svg
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class LooksTest {
+    @Test fun styleOnlyThemeHasNoColours() {
+        val t = Looks.theme(JSONObject("""{"style": {"corners": 12, "panels": 20, "outlines": false, "headingWeight": 700, "fonts": {"headings": "serif", "labels": "fonts/Grot.ttf"}}}"""))
+        assertFalse(t.full); assertTrue(t.styled)
+        assertEquals(12f, t.corners); assertEquals(20f, t.panels); assertEquals(false, t.outlines); assertEquals(700, t.headingWeight)
+        assertEquals(mapOf("headings" to "serif", "labels" to "fonts/Grot.ttf"), t.fonts)
+    }
+
+    @Test fun oneColourSetIsJudgedByItsBackground() {
+        val light = Looks.theme(JSONObject("""{"colors": {"background": "#FAFAF0", "primary": "#336699"}}"""))
+        assertNull(light.dark); assertEquals(0xFFFAFAF0, light.light!!["background"])
+        val dark = Looks.theme(JSONObject("""{"colors": {"background": "#101010"}}"""))
+        assertNotNull(dark.dark); assertNull(dark.light)
+        val said = Looks.theme(JSONObject("""{"mode": "light", "colors": {"primary": "#80336699"}}"""))
+        assertEquals(0x80336699, said.light!!["primary"])
+    }
+
+    @Test fun darkAndLightSets() {
+        val t = Looks.theme(JSONObject("""{"colors": {"dark": {"primary": "#AABBCC"}, "light": {"primary": "#112233"}}}"""))
+        assertEquals(0xFFAABBCC, t.dark!!["primary"]); assertEquals(0xFF112233, t.light!!["primary"])
+    }
+
+    @Test fun badValuesAreRefused() {
+        for (bad in listOf("""{"colors": {"primary": "blue"}}""", """{"style": {"corners": 99}}""", """{"style": {"fonts": {"body": "../x.ttf"}}}""",
+            """{"style": {"headingWeight": 50}}""", """{"mode": "dim", "colors": {"primary": "#123456"}}"""))
+            assertThrows(bad, IllegalStateException::class.java) { try { Looks.theme(JSONObject(bad)) } catch (e: IllegalArgumentException) { throw IllegalStateException(e) } }
+    }
+
+    @Test fun svgShapesAndPaint() {
+        val d = Svg.parse("""<?xml version="1.0"?><!-- an icon --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="12" cy="12" r="3"/><path d="M4 4h16"/><rect x="2" y="2" width="20" height="20" rx="4" fill="black" stroke="none"/>
+            <defs><path d="M0 0h1"/></defs><line x1="1" y1="1" x2="5" y2="5"/></svg>""")
+        assertEquals(24f, d.width); assertEquals(24f, d.height)
+        val shapes = d.nodes.filterIsInstance<Svg.Shape>()
+        assertEquals(4, shapes.size)
+        assertTrue(shapes[0].stroke && !shapes[0].fill && shapes[0].width == 2f && shapes[0].cap == "round")
+        assertTrue(shapes[2].fill && !shapes[2].stroke)
+        assertTrue(shapes[2].d.contains("a4,4"))
+        assertTrue(shapes[3].d.startsWith("M1,1L5,5"))
+    }
+
+    @Test fun svgGroupsAndTransforms() {
+        val d = Svg.parse("""<svg viewBox="2 2 20 20"><g transform="translate(1 2) rotate(45 12 12)"><path d="M0 0L1 1z" fill-rule="evenodd" opacity=".5"/></g>
+            <path transform="matrix(1 0 0 1 0 0)" d="M0 0h2"/><style>path{}</style></svg>""")
+        assertEquals(20f, d.width)
+        val offset = d.nodes.single() as Svg.Group
+        assertEquals(-2f, offset.tx); assertEquals(-2f, offset.ty)
+        val move = offset.children.single() as Svg.Group
+        assertEquals(1f, move.tx); assertEquals(2f, move.ty)
+        val turn = move.children.single() as Svg.Group
+        assertEquals(45f, turn.rotate); assertEquals(12f, turn.px)
+        val shape = turn.children.single() as Svg.Shape
+        assertTrue(shape.evenOdd && shape.fill); assertEquals(.5f, shape.alpha)
+    }
+
+    @Test fun notAnSvg() {
+        assertThrows(IllegalStateException::class.java) { Svg.parse("<html><body/></html>") }
+    }
+}

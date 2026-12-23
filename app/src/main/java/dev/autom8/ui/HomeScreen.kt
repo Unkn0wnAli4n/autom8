@@ -54,14 +54,14 @@ internal val LocalHomeLook = androidx.compose.runtime.staticCompositionLocalOf {
 @Composable internal fun AppIcon(app: Home.App, size: Int) {
     val context = LocalContext.current
     val mono = LocalHomeLook.current.mono; val line = LocalHomeLook.current.line
-    val bitmap by produceState(if (mono) Home.cachedMono(app, line) else Home.cachedIcon(app), app, mono, line) { value = withContext(Dispatchers.IO) { if (mono) Home.monoIcon(context, app, line = line) else Home.cachedIcon(app) ?: Home.icon(context, app) } }
+    val bitmap by produceState(if (mono) Home.cachedMono(app, line) else Home.cachedIcon(app), app, mono, line, dev.autom8.data.Looks.changes.intValue) { value = withContext(Dispatchers.IO) { if (mono) Home.monoIcon(context, app, line = line) else Home.cachedIcon(app) ?: Home.icon(context, app) } }
     Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) { bitmap?.let { Image(it, app.label, Modifier.fillMaxSize()) } }
 }
 
 /** One app in a grid: icon, name, and a dot when it has notifications showing. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable private fun AppCell(app: Home.App, modifier: Modifier, labels: Boolean, iconSize: Int, badge: Int, onTap: () -> Unit, onHold: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(3.dp)).combinedClickable(onClick = onTap, onLongClick = onHold, onLongClickLabel = "Options").padding(vertical = 6.dp),
+    Column(modifier.clip(Rounded).combinedClickable(onClick = onTap, onLongClick = onHold, onLongClickLabel = "Options").padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             AppIcon(app, iconSize)
@@ -101,7 +101,7 @@ internal val LocalHomeLook = androidx.compose.runtime.staticCompositionLocalOf {
             val focus = LocalFocusManager.current
             OutlinedTextField(query, { query = it.take(60) }, Modifier.fillMaxWidth().padding(bottom = 8.dp), placeholder = { Text(e.text("hint", 40).ifBlank { "Search apps" }) }, singleLine = true,
                 leadingIcon = { Icon(Icons.Outlined.Search, null) }, trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = ""; focus.clearFocus() }) { Icon(Icons.Outlined.Close, "Clear") } },
-                shape = RoundedCornerShape(3.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { shown.firstOrNull()?.let { open(it) }; focus.clearFocus() }))
+                shape = Rounded, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { shown.firstOrNull()?.let { open(it) }; focus.clearFocus() }))
             if (query.isNotBlank() && shown.isEmpty()) Text("No app called that", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(4.dp))
         }
         // While searching, only the matches; otherwise this grid's own apps (when the field is on top of all apps, the field alone).
@@ -207,7 +207,7 @@ private val lastHome = mutableMapOf<String, UserAddons.Page>()
     val text = AddonNav.message.value
     if (text != null) LaunchedEffect(text) { delay(2500); if (AddonNav.message.value == text) AddonNav.message.value = null }
     if (text != null) Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).padding(24.dp), contentAlignment = Alignment.BottomCenter) {
-        Surface(shape = RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface) { Text(text, Modifier.padding(14.dp, 10.dp)) }
+        Surface(shape = Rounded, color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface) { Text(text, Modifier.padding(14.dp, 10.dp)) }
     }
 }
 

@@ -55,7 +55,7 @@ internal val SafetyPage = SettingsPage("safety", "Backup & privacy", "Encrypted 
 internal val FeaturePages = ToolPages + SafetyPage
 internal val BatteryPageInfo = SettingsPage("battery", "Battery", "What uses the most, and warnings", Icons.Outlined.BatteryChargingFull, Accent.Device)
 internal val MorePage = SettingsPage("more", "More features", "Watch, email, AI, speech and other extras", Icons.Outlined.Extension, Accent.Logic)
-internal val OtherPages = listOf(SettingsPage("permissions", "Permissions", "What Autom8 is allowed to use", Icons.Outlined.Shield, Accent.Device), BatteryPageInfo, MorePage)
+internal val OtherPages = listOf(SettingsPage("permissions", "Permissions", "What Autom8 is allowed to use", Icons.Outlined.Shield, Accent.Device), BatteryPageInfo, MorePage, ThemesPageInfo, IconsPageInfo)
 /** Extras: shown on the main Settings page once they're set up or used, otherwise under More features. */
 internal val ExtraIds = listOf("home", "watch", "email", "ai", "messaging", "speech", "places", "agent", "developer")
 internal val ExtraPages get() = ExtraIds.map { settingsPage(it) }
@@ -90,6 +90,8 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
         id == "battery" -> BatteryPage(modifier, app, onOpen)
         id == "home" -> HomeSettings(modifier, app, onMessage)
         id == "more" -> MoreFeatures(modifier, app, go)
+        id == "themes" -> ThemesPage(modifier, app, onMessage)
+        id == "icons" -> IconsPage(modifier, app, onMessage)
     }
 }
 
@@ -284,7 +286,7 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
 }
 
 @Composable internal fun AppIcon(app: Autom8App, pkg: String, size: Int = 32) {
-    val icon = remember(pkg) { runCatching { app.packageManager.getApplicationIcon(pkg).toBitmap(64, 64).asImageBitmap() }.getOrNull() }
+    val icon = remember(pkg, dev.autom8.data.Looks.changes.intValue) { runCatching { (dev.autom8.data.Looks.appBitmap(app, pkg, 64) ?: app.packageManager.getApplicationIcon(pkg).toBitmap(64, 64)).asImageBitmap() }.getOrNull() }
     if (icon != null) Image(icon, null, Modifier.size(size.dp)) else Icon(Icons.Outlined.Apps, null, Modifier.size(size.dp))
 }
 
@@ -444,7 +446,11 @@ private fun appName(app: Autom8App, pkg: String): String = when (pkg) {
     val busy = remember(tick) { models.filter { m -> runCatching { androidx.work.WorkManager.getInstance(app).getWorkInfosForUniqueWork("models.${m.bundle}").get().any { !it.state.isFinished } }.getOrDefault(false) }.map { it.bundle }.toSet() }
     val (mine, rest) = models.partition { ModelFiles.ready(app, it.bundle) || it.bundle in busy || it.custom || ModelFiles.diskBytes(app, it.bundle) > 0 }
     Text("Private chat that runs on this phone, offline and from background automations. Bigger models answer better but are slower and use more memory. One model is loaded at a time.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    @Composable fun card(m: dev.autom8.ai.LocalModels.Model) = ModelCard(app, m.bundle, m.title, "${m.description}\nIn code: ai.profiles.${m.name} · needs about ${"%.1f".format(m.ramGb)} GB of memory · ${m.license}", custom = m.custom, onDeleted = { tick++ })
+    @Composable fun card(m: dev.autom8.ai.LocalModels.Model) = ModelCard(app, m.bundle, m.title, "${m.description}\nIn code: ai.profiles.${m.name} · needs about ${"%.1f".format(m.ramGb)} GB of memory · ${m.license}", custom = m.custom, onDeleted = { tick++ },
+        footer = dev.autom8.ai.LocalModels.VISION[m.bundle]?.let { vision -> @Composable {
+            Spacer(Modifier.height(8.dp))
+            ModelCard(app, vision, "Seeing the screen", "Lets ${m.title} look at pictures: screenshots for the screen agent, and images you give ai.chat. Uses about 1 GB more memory while it looks.")
+        } })
     if (mine.isEmpty()) Callout("No on-device chat model yet. Choose one from the list below.", icon = Icons.Outlined.Download)
     mine.forEach { card(it) }
     OutlinedButton(onClick = { browse = !browse }, modifier = Modifier.fillMaxWidth()) {
@@ -910,13 +916,19 @@ internal fun lineDiff(old: String, new: String): List<Pair<Char, String>> {
         }
         SectionHeader("AI for the screen agent")
         val profiles = remember(tick) { app.integrations.profiles().filter { it.enabled } }
+        val onPhone = remember(tick) { dev.autom8.ai.LocalModels.all(app).filter { dev.autom8.ai.ModelFiles.ready(app, it.bundle) }.sortedBy { it.ramGb } }
         var chosen by remember(tick) { mutableStateOf(app.db.get("settings", "agent.profile") as? String) }
-        Text("Screen automation sends the app's buttons (and sometimes a small screenshot) every step, so a fast, cheap vision model works best. Your other AI tasks keep their own models.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (profiles.isNotEmpty()) RowGroup {
-            ListRow("Automatic", "Your first cloud profile", Icons.Outlined.AutoMode, Accent.Ai, onClick = { app.db.set("settings", "agent.profile", null); chosen = null }, trailing = { RadioButton(chosen == null, { app.db.set("settings", "agent.profile", null); chosen = null }) })
+        Text("Screen automation sends the app's buttons (and sometimes a small screenshot) every step, so a fast, cheap vision model works best. A model on this phone works from the buttons and text alone: nothing leaves the phone, but it's slower and can't make sense of screens that are only pictures. Your other AI tasks keep their own models.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (profiles.isNotEmpty() || onPhone.isNotEmpty()) RowGroup {
+            ListRow("Automatic", if (profiles.isNotEmpty()) "Your first cloud profile" else "The best model on this phone", Icons.Outlined.AutoMode, Accent.Ai, onClick = { app.db.set("settings", "agent.profile", null); chosen = null }, trailing = { RadioButton(chosen == null, { app.db.set("settings", "agent.profile", null); chosen = null }) })
             profiles.forEach { p ->
                 RowDivider()
                 ListRow(p.name, p.model, Icons.Outlined.SmartToy, Accent.Ai, onClick = { app.db.set("settings", "agent.profile", p.id); chosen = p.id }, trailing = { RadioButton(chosen == p.id, { app.db.set("settings", "agent.profile", p.id); chosen = p.id }) })
+            }
+            onPhone.forEach { m ->
+                val id = dev.autom8.ai.LocalModels.profile(m).id
+                RowDivider()
+                ListRow(m.title, "On this phone · reads buttons and text, no screenshots", Icons.Outlined.PhoneAndroid, Accent.Ai, onClick = { app.db.set("settings", "agent.profile", id); chosen = id }, trailing = { RadioButton(chosen == id, { app.db.set("settings", "agent.profile", id); chosen = id }) })
             }
         }
         SectionHeader("Recordings")

@@ -227,6 +227,13 @@
       "sha256": "31d3a3c630d4e71a7416498c42660dd3805066948acaec76a47e1ffac7010132"
     },
     {
+      "bundle": "llm-gemma4-e2b-vision",
+      "path": "mmproj-gemma4-e2b-F16.gguf",
+      "url": "https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/0314792d7f1f7e229411f620751375812bb9faf2/mmproj-F16.gguf",
+      "bytes": 985654080,
+      "sha256": "140be8d7849741f88c50757d529b84373ee8e27052cc2236855b537f4a8215fa"
+    },
+    {
       "bundle": "llm-gemma4-e4b",
       "path": "gemma-4-E4B_q4_0-it.gguf",
       "url": "https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf/resolve/4b4a2c1d584be7264f87aac328a1bc739ce81b6c/gemma-4-E4B_q4_0-it.gguf",

@@ -24,7 +24,7 @@ class AiClient(private val context:Context,private val builder:()->OkHttpClient.
      * instead (Gemini Nano, which can also see pictures, or the best downloaded model), unless that's turned off in
      * Settings → AI models. The result then has fellBack = true and fallbackFrom = the profile's model.
      */
-    fun chat(profile:AiProfile,messages:List<Map<String,String>>,tokens:Int=192,temperature:Double=0.3,cancelled:()->Boolean={false},deadline:Long=System.nanoTime()+120_000_000_000L,images:List<Image> = emptyList(),fast:Boolean=false):Map<String,Any?> {
+    fun chat(profile:AiProfile,messages:List<Map<String,String>>,tokens:Int=192,temperature:Double=0.3,cancelled:()->Boolean={false},deadline:Long=System.nanoTime()+120_000_000_000L,images:List<Image> = emptyList(),fast:Boolean=false,grammar:String?=null):Map<String,Any?> {
         val owner=dev.autom8.runtime.LuaEngine.RunContext.automation.get()
         // Over this automation's AI budget: fail the step, or answer with a free model instead.
         val free=profile.kind=="local" || profile.kind=="gemini-nano" || profile.kind=="gemini-app"
@@ -34,7 +34,7 @@ class AiClient(private val context:Context,private val builder:()->OkHttpClient.
             error("AI budget reached: $why, and there's no free model to use instead (download an on-device model, or install the Gemini app)")
         }
         AiClientState.usage.remove()
-        val out=chatMeasured(profile,messages,tokens,temperature,cancelled,deadline,images,fast)
+        val out=chatMeasured(profile,messages,tokens,temperature,cancelled,deadline,images,fast,grammar)
         val u=AiClientState.usage.get(); AiClientState.usage.remove()
         val provider=out["provider"]?.toString() ?: profile.kind; val model=out["model"]?.toString() ?: profile.model
         runCatching {Spend.record(context,owner,provider,model,u?.first ?: Spend.estimate(messages.joinToString("") {it["content"].orEmpty()},images.size),u?.second ?: Spend.estimate(out["text"]?.toString().orEmpty()))}
@@ -45,18 +45,18 @@ class AiClient(private val context:Context,private val builder:()->OkHttpClient.
     private fun freeGeminiApp(messages:List<Map<String,String>>,deadline:Long):Map<String,Any?>? =
         if(!dev.autom8.ai.GeminiApp.installed(context)) null else runCatching {mapOf("text" to dev.autom8.ai.GeminiApp.chat(context,messages,((deadline-System.nanoTime())/1_000_000_000L).toInt().coerceIn(20,120)),"provider" to "gemini-app","model" to "gemini-app")}.getOrNull()
 
-    private fun chatMeasured(profile:AiProfile,messages:List<Map<String,String>>,tokens:Int,temperature:Double,cancelled:()->Boolean,deadline:Long,images:List<Image>,fast:Boolean):Map<String,Any?> =
-        try { chatOnce(profile,messages,tokens,temperature,cancelled,deadline,images,fast).also {if(profile.kind!="local" && profile.kind!="gemini-nano" && profile.kind!="gemini-app" && context.autom8.db.get("engine","ai.problem")!=null)clearProblem(context)} } catch(e:Exception) {
+    private fun chatMeasured(profile:AiProfile,messages:List<Map<String,String>>,tokens:Int,temperature:Double,cancelled:()->Boolean,deadline:Long,images:List<Image>,fast:Boolean,grammar:String?):Map<String,Any?> =
+        try { chatOnce(profile,messages,tokens,temperature,cancelled,deadline,images,fast,grammar).also {if(profile.kind!="local" && profile.kind!="gemini-nano" && profile.kind!="gemini-app" && context.autom8.db.get("engine","ai.problem")!=null)clearProblem(context)} } catch(e:Exception) {
             if(profile.kind=="local" || profile.kind=="gemini-nano" || profile.kind=="gemini-app" || !isRateLimit(e.message)) throw e
             // "Try again in 8s": a short wait is better than a weaker model.
             val wait=retryAfterSeconds(e.message)
             if(wait!=null && wait<=20 && System.nanoTime()+(wait+5)*1_000_000_000L<deadline) {
                 var left=wait*10; while(left-->0) {check(!cancelled()) {"AI request cancelled"};Thread.sleep(100)}
-                runCatching {return chatOnce(profile,messages,tokens,temperature,cancelled,deadline,images,fast)}
+                runCatching {return chatOnce(profile,messages,tokens,temperature,cancelled,deadline,images,fast,grammar)}
             }
             noteProblem(context,profile.name,profile.model,e.message.orEmpty())
             val fallback=if(context.autom8.db.get("settings","aiFallbackLocal")==false) null else localFallback(messages,tokens,temperature,cancelled,deadline,images)
-            if(fallback==null) retryLater(profile,messages,tokens,temperature,cancelled,deadline,images,fast,e)
+            if(fallback==null) retryLater(profile,messages,tokens,temperature,cancelled,deadline,images,fast,e,grammar)
             else {android.util.Log.w("Autom8AI","${profile.name} (${profile.model}) rate limited; answered on device (${fallback["model"]}): ${context.autom8.secrets.redact(e.message.orEmpty()).take(300)}");fallback+mapOf("fellBack" to true,"fallbackFrom" to profile.model,"fallbackWhy" to context.autom8.secrets.redact(e.message.orEmpty()).take(300))}
         }
 
@@ -68,11 +68,11 @@ class AiClient(private val context:Context,private val builder:()->OkHttpClient.
     }
 
     /** No on-device model: keep trying the cloud model with growing pauses (10, 20, 40 s…) until the run's time is nearly up. */
-    private fun retryLater(profile:AiProfile,messages:List<Map<String,String>>,tokens:Int,temperature:Double,cancelled:()->Boolean,deadline:Long,images:List<Image>,fast:Boolean,first:Exception):Map<String,Any?> {
+    private fun retryLater(profile:AiProfile,messages:List<Map<String,String>>,tokens:Int,temperature:Double,cancelled:()->Boolean,deadline:Long,images:List<Image>,fast:Boolean,first:Exception,grammar:String?):Map<String,Any?> {
         var pause=10L; var last:Exception=first
         while(System.nanoTime()+(pause+10)*1_000_000_000L<deadline) {
             var left=pause*10; while(left-->0) {check(!cancelled()) {"AI request cancelled"};Thread.sleep(100)}
-            try {return chatOnce(profile,messages,tokens,temperature,cancelled,deadline,images,fast)+mapOf("retried" to true)} catch(e:Exception) {if(!isRateLimit(e.message)) throw e;last=e}
+            try {return chatOnce(profile,messages,tokens,temperature,cancelled,deadline,images,fast,grammar)+mapOf("retried" to true)} catch(e:Exception) {if(!isRateLimit(e.message)) throw e;last=e}
             pause=minOf(pause*2,120)
         }
         throw IllegalStateException((last.message ?: "Rate limited")+". It stayed rate limited; download an on-device model in Settings → AI models so automations can carry on.",last)
@@ -93,15 +93,16 @@ class AiClient(private val context:Context,private val builder:()->OkHttpClient.
         return mapOf("text" to LocalChat.chat(context,bounded,tokens,temperature,cancelled,deadline,m.bundle),"provider" to "local","model" to m.bundle)
     }
 
-    private fun chatOnce(profile:AiProfile,messages:List<Map<String,String>>,tokens:Int,temperature:Double,cancelled:()->Boolean,deadline:Long,images:List<Image>,fast:Boolean):Map<String,Any?> {
+    private fun chatOnce(profile:AiProfile,messages:List<Map<String,String>>,tokens:Int,temperature:Double,cancelled:()->Boolean,deadline:Long,images:List<Image>,fast:Boolean,grammar:String?):Map<String,Any?> {
         require(profile.enabled) {"AI profile is disabled"};require(tokens in 1..(if(roomy)8192 else 1024) && temperature.isFinite() && temperature in 0.0..2.0)
         require(messages.isNotEmpty() && messages.size<=100 && messages.all {it["role"] in setOf("system","user","assistant") && it["content"].orEmpty().length<=(if(roomy)120_000 else 16000)}) {"Invalid AI messages"}
         val bounded=messages.map {mapOf("role" to it.getValue("role"),"content" to it.getValue("content").take(if(roomy)100_000 else 5000))}.toMutableList()
         while(bounded.sumOf {it.getValue("content").length}>(if(roomy)150_000 else 12000) && bounded.size>2)bounded.removeAt(if(bounded.first()["role"]=="system")1 else 0)
         if(profile.kind=="gemini-app")return mapOf("text" to dev.autom8.ai.GeminiApp.chat(context,bounded,((deadline-System.nanoTime())/1_000_000_000L).toInt().coerceIn(20,120)).take(16000),"provider" to "gemini-app","model" to "gemini-app")
         if(profile.kind=="gemini-nano")return mapOf("text" to NanoBridge.whileForeground(context) {GeminiNano.chat(bounded,tokens,temperature,deadline,images)}.take(16000),"provider" to "gemini-nano","model" to "gemini-nano")
-        require(images.isEmpty() || profile.kind!="local") {"The on-device model can't see images. Use a cloud vision model such as Claude, GPT or Gemini."}
-        val text=if(profile.kind=="local")LocalChat.chat(context,bounded,tokens,temperature,cancelled,deadline,if(profile.model.endsWith(".gguf") || profile.model.startsWith("qwen2.5-0.5b"))"chat" else profile.model) else if(profile.kind=="anthropic")anthropic(profile,bounded,cancelled,deadline,images) else {
+        val localBundle=if(profile.model.endsWith(".gguf") || profile.model.startsWith("qwen2.5-0.5b"))"chat" else profile.model
+        require(images.isEmpty() || profile.kind!="local" || (images.size==1 && LocalModels.sees(context,localBundle))) {if(images.size>1 && LocalModels.sees(context,localBundle)) "The on-device model sees one picture at a time" else "This on-device model can't see pictures. Gemma 4 E2B can once its vision file is downloaded (Settings → AI models), or use a cloud vision model."}
+        val text=if(profile.kind=="local")LocalChat.chat(context,bounded,tokens,temperature,cancelled,deadline,localBundle,grammar,images.firstOrNull()?.bytes) else if(profile.kind=="anthropic")anthropic(profile,bounded,cancelled,deadline,images) else {
             val url=endpoint(profile.url,"chat/completions")
             // Fast mode (screen agent): ask reasoning models to skip or minimise thinking. Gemini 2.5 accepts "none", newer ones "minimal".
             val effort=if(!fast) null else profile.model.lowercase().let {m->when {"gemini-2.5" in m->"none";"gemini" in m->"minimal";m.startsWith("gpt-5") || m.startsWith("o")->"minimal";else->null}}

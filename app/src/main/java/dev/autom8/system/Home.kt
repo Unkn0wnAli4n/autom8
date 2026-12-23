@@ -54,13 +54,16 @@ object Home {
     fun find(c: Context, pkg: String) = apps(c).firstOrNull { it.pkg == pkg }
 
     private val icons = android.util.LruCache<String, ImageBitmap>(400)
-    fun cachedIcon(a: App): ImageBitmap? = icons.get(a.pkg + "/" + a.activity)
-    /** An app's icon, drawn once at [px] and kept. Call off the main thread. */
-    fun icon(c: Context, a: App, px: Int = 144): ImageBitmap? = cachedIcon(a) ?: runCatching {
+    // Icons are kept under the icon pack in use, so picking another one draws them again.
+    @Volatile private var pack = ""
+    fun cachedIcon(a: App): ImageBitmap? = icons.get(a.pkg + "/" + a.activity + "@" + pack)
+    /** An app's icon, drawn once at [px] and kept: the picked icon pack's when it has one. Call off the main thread. */
+    fun icon(c: Context, a: App, px: Int = 144): ImageBitmap? = run { pack = dev.autom8.data.Looks.iconKey(c); cachedIcon(a) } ?: runCatching {
+        dev.autom8.data.Looks.appBitmap(c, a.pkg, px)?.let { return@runCatching it.asImageBitmap().also { b -> icons.put(a.pkg + "/" + a.activity + "@" + pack, b) } }
         val d = c.packageManager.getActivityIcon(ComponentName(a.pkg, a.activity))
         val b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
         d.setBounds(0, 0, px, px); d.draw(android.graphics.Canvas(b))
-        b.asImageBitmap().also { icons.put(a.pkg + "/" + a.activity, it) }
+        b.asImageBitmap().also { icons.put(a.pkg + "/" + a.activity + "@" + pack, it) }
     }.getOrNull()
 
     /**

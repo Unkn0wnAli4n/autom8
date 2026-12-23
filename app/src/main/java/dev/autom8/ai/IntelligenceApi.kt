@@ -37,7 +37,9 @@ class IntelligenceApi(private val context:Context,private val registry:Registry,
             val file=speech ?: app.assets.resolve(registry,v).also {require(it.kind=="audio" || it.kind=="video") {"${it.name} is a ${it.kind}, not audio"}}.let {app.assets.file(it)}
             dev.autom8.speech.Transcriber.transcribe(context,file,args["language"] as? String,args["translate"]==true,args["model"]?.let {symbol(it)},args["hint"] as? String,cancelled,deadline).view()
         }
-        "ai.agentProfile"->((app.db.get("settings","agent.profile") as? String) ?: store.preferredProfile()?.id)?.let {id->registry.symbols().firstOrNull {it.path.startsWith("ai.profiles.") && it.canonical==id}}?.let {mapOf("__symbol" to it.path)}
+        "ai.profileKind"->profile(args["profile"]).kind
+        "ai.profileSees"->profile(args["profile"]).let {p->if(p.kind=="local") LocalModels.sees(context,if(p.model.endsWith(".gguf") || p.model.startsWith("qwen2.5-0.5b"))"chat" else p.model) else true}
+        "ai.agentProfile"->((app.db.get("settings","agent.profile") as? String) ?: store.preferredProfile()?.id ?: LocalModels.best(context)?.id)?.let {id->registry.symbols().firstOrNull {it.path.startsWith("ai.profiles.") && it.canonical==id}}?.let {mapOf("__symbol" to it.path)}
         "people.list"->People.all(app.db).map {it.view()}
         "people.get"->People.get(app.db,symbol(args["person"])).view()
         "people.save"->{
@@ -49,7 +51,7 @@ class IntelligenceApi(private val context:Context,private val registry:Registry,
         "memory.history"->store.history(scope(args["scope"]),args["key"].toString(),(args["limit"] as? Number)?.toInt() ?: 20).map {mapOf("role" to it.role,"content" to it.text,"time" to it.time)}
         "memory.append"->{store.remember(scope(args["scope"]),args["key"].toString(),symbol(args["role"]),args["text"].toString());null}
         "memory.clear"->{store.clearMemory(scope(args["scope"]),args["key"].toString());null}
-        "ai.chat"->{val p=profile(args["profile"]);val raw=Json.decode(Json.encode(args["messages"])) as? List<*> ?: error("messages must be a list of role/content tables");val messages=raw.map {value->val m=value as? Map<*,*> ?: error("Invalid AI message");val role=if(m["role"] is Map<*,*>)symbol(m["role"]) else m["role"].toString();mapOf("role" to role,"content" to m["content"].toString())};AiClient(context).chat(p,messages,(args["maxTokens"] as? Number)?.toInt() ?: 192,(args["temperature"] as? Number)?.toDouble() ?: 0.3,cancelled,deadline,images(args["images"],args["imageDetail"]=="low"),fast=args["fast"]==true)}
+        "ai.chat"->{val p=profile(args["profile"]);val raw=Json.decode(Json.encode(args["messages"])) as? List<*> ?: error("messages must be a list of role/content tables");val messages=raw.map {value->val m=value as? Map<*,*> ?: error("Invalid AI message");val role=if(m["role"] is Map<*,*>)symbol(m["role"]) else m["role"].toString();mapOf("role" to role,"content" to m["content"].toString())};AiClient(context).chat(p,messages,(args["maxTokens"] as? Number)?.toInt() ?: 192,(args["temperature"] as? Number)?.toDouble() ?: 0.3,cancelled,deadline,images(args["images"],args["imageDetail"]=="low"),fast=args["fast"]==true,grammar=(args["grammar"] as? String)?.also {require(it.length<=20000) {"grammar is too long"}})}
         "assistant.reply"->reply(args)
         "needle.match"->{
             val options=((args["options"] as? Map<*,*>)?.entries?.sortedBy {(it.key as? Number)?.toInt() ?: 0}?.map {it.value.toString()} ?: (args["options"] as? List<*>)?.map {it.toString()}).orEmpty()

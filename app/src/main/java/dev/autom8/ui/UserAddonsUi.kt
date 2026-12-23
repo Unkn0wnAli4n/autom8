@@ -181,13 +181,13 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
                 Switch(a.on, onSwitch, enabled = lib != null)
             }
             if (a.description.isNotBlank()) Text(a.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
-            if (a.howto.isNotBlank()) { SectionHeader("How to use"); Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+            if (a.howto.isNotBlank()) { SectionHeader("How to use"); Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
                 Text(a.howto, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp)) } }
             if (!a.on) Callout("An add-on is code someone else wrote. It asks for the access it needs when you switch it on; only allow it if you trust where it came from.", Modifier.padding(top = 12.dp), icon = Icons.Outlined.Shield, color = Accent.Trigger)
             if (lib == null) Text("The code for this add-on was deleted, so it can't run. Remove it, or import it again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
             if (a.on) {
                 val todo = remember(a) { Setup.unfinished(app, a) }
-                if (todo.isNotEmpty()) Surface(onClick = { onDismiss(); Setup.queue += Setup.Request(a.name, addon = a.id) }, shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
+                if (todo.isNotEmpty()) Surface(onClick = { onDismiss(); Setup.queue += Setup.Request(a.name, addon = a.id) }, shape = Rounded,
                     color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
                     Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.onErrorContainer); Spacer(Modifier.width(12.dp))
@@ -261,12 +261,16 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
 
 /** Asked before any file is added, whether it was picked in the app or opened with Autom8 from another app: says what it is and what the risk is. */
 @Composable internal fun OpenedFileDialog(app: Autom8App, uri: android.net.Uri, onDone: (message: String?, addon: Boolean, opened: String?) -> Unit) {
+    // Themes and icon packs first: they hold no code, so they get their own, plainer question.
+    val look by produceState<Result<dev.autom8.data.Looks.Peek?>?>(null, uri) { value = withContext(Dispatchers.IO) { runCatching { dev.autom8.data.Looks.peek(app) { app.contentResolver.openInputStream(uri) ?: error("That file couldn't be opened") } } } }
+    val lp = look ?: return
+    lp.getOrNull()?.let { LookFileDialog(app, uri, it, onDone); return }
     val scope = rememberCoroutineScope()
     var busy by remember(uri) { mutableStateOf(false) }
     val peek by produceState<Result<UserAddons.Peek>?>(null, uri) { value = withContext(Dispatchers.IO) { runCatching { UserAddons.peek(app.db, dev.autom8.system.Library.arrivingItem(uri), { dev.autom8.system.Library.origin(app, it) }) { app.contentResolver.openInputStream(uri) ?: error("That file couldn't be opened") } } } }
     val p = peek ?: return
     val info = p.getOrNull()
-    if (info == null) { LaunchedEffect(uri) { onDone(p.exceptionOrNull()?.message ?: "That file isn't an Autom8 automation or add-on", false, null) }; return }
+    if (info == null) { LaunchedEffect(uri) { onDone(p.exceptionOrNull().let { e -> if (e is SecurityException) "That file couldn't be opened" else e?.message } ?: "That file isn't an Autom8 automation or add-on", false, null) }; return }
     // Automations with the same name already here: replace one of them (keeps on/off, access, history and values) or add a copy.
     val matches = remember(info) { if (info.addon) emptyList() else dev.autom8.data.AutomationRefs.named(app.db, info.title) }
     var pick by remember(uri, matches) { mutableStateOf(matches.singleOrNull()?.id) }
@@ -310,6 +314,36 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
         dismissButton = { OutlinedButton(enabled = !busy, onClick = { onDone(null, false, null) }) { Text("Cancel") } })
 }
 
+/** Asked before a theme or icon pack is added. Adding opens its page in Settings, where it can be switched on or off. */
+@Composable private fun LookFileDialog(app: Autom8App, uri: android.net.Uri, info: dev.autom8.data.Looks.Peek, onDone: (message: String?, addon: Boolean, opened: String?) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var busy by remember(uri) { mutableStateOf(false) }
+    val theme = info.kind == dev.autom8.data.Looks.THEME
+    val what = if (theme) "theme" else "icon pack"
+    fun add(use: Boolean) { busy = true; scope.launch {
+        val r = withContext(Dispatchers.IO) { runCatching { app.contentResolver.openInputStream(uri)!!.use { dev.autom8.data.Looks.install(app, it) }.also { p ->
+            if (use) { val L = dev.autom8.data.Looks
+                if (theme) L.pick(app.db, L.PICK_THEME, p.id)
+                else { if (p.files("ui").isNotEmpty()) L.pick(app.db, L.PICK_UI_ICONS, p.id); if (p.files("apps").isNotEmpty()) L.pick(app.db, L.PICK_APP_ICONS, p.id) } }
+        } } }
+        dev.autom8.system.Library.arrived(app, uri, r.isSuccess)
+        r.onSuccess { p -> dev.autom8.MainActivity.settingsPage.value = if (theme) "themes" else "icons"
+            onDone(if (use) "${p.name} is on" else "Added ${p.name}. Switch it on here when you like.", false, null) }
+            .onFailure { e -> onDone(e.message ?: "That file couldn't be read", false, null) }
+    } }
+    AppDialog(onDismissRequest = { if (!busy) onDone(null, false, null) }, icon = { Icon(if (theme) Icons.Outlined.Palette else Icons.Outlined.Category, null) },
+        title = { Text(when { info.replaces != null -> "Update ${info.name}?"; else -> "Add the ${info.name} $what?" }) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (info.detail.isNotBlank()) Text(info.detail)
+            info.replaces?.let { Text("You have version $it. This one takes its place.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text("${if (theme) "A theme" else "An icon pack"} holds no code: it only changes how Autom8 looks. You'll find it in Settings, under Appearance.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } },
+        confirmButton = { Button(enabled = !busy, onClick = { add(true) }) { Text(if (info.replaces != null) "Update and use" else "Add and use") } },
+        dismissButton = { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(enabled = !busy, onClick = { onDone(null, false, null) }) { Text("Cancel") }
+            OutlinedButton(enabled = !busy, onClick = { add(false) }) { Text(if (info.replaces != null) "Update" else "Add") } } })
+}
+
 private val Swatches = listOf("#ff2d2d", "#ff8a3d", "#f2bf6c", "#22e05a", "#5fd4c4", "#4f8dff", "#8e7cf0", "#f07c9a", "#ffffff")
 private fun colourOf(hex: String?): androidx.compose.ui.graphics.Color = runCatching { androidx.compose.ui.graphics.Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(androidx.compose.ui.graphics.Color.Gray)
 
@@ -335,7 +369,7 @@ private fun colourOf(hex: String?): androidx.compose.ui.graphics.Color = runCatc
         if (list.isEmpty()) return@forEach
         val isOpen = q.isNotEmpty() || group.isBlank() || group in open
         val edited = all.count { changed(it) }
-        Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Surface(shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
             Column {
                 if (group.isNotBlank()) Row(Modifier.fillMaxWidth().clickable { open = if (group in open) open - group else open + group }.padding(16.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

@@ -11,6 +11,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -35,7 +36,7 @@ import kotlinx.coroutines.*
 internal val SettingsKeywords = mapOf(
     "safety" to "security privacy backup restore export password links", "places" to "location home work geofence",
     "messaging" to "whatsapp discord telegram sms contacts people conversations", "ai" to "models gemini openai key api local gguf download nano needle spend cost", "speech" to "tts voices elevenlabs clone audio8",
-    "agent" to "screen automation background hidden skills recordings animations guardrails payments purchases safety stop take over buttons", "developer" to "secrets http endpoints lua modules aliases", "battery" to "power drain energy usage warning", "home" to "launcher home screen apps grid wallpaper", "permissions" to "accessibility shizuku notification access usage location microphone battery optimisation optimization background reliable reliability sleeping apps standby alarms reminders engine closed stopped killed")
+    "agent" to "screen automation background hidden skills recordings animations guardrails payments purchases safety stop take over buttons", "developer" to "secrets http endpoints lua modules aliases", "battery" to "power drain energy usage warning", "home" to "launcher home screen apps grid wallpaper", "themes" to "theme colours colors fonts style corners outlines downloaded look appearance dark light", "icons" to "icon pack icons app icons look appearance", "permissions" to "accessibility shizuku notification access usage location microphone battery optimisation optimization background reliable reliability sleeping apps standby alarms reminders engine closed stopped killed")
 
 @Composable internal fun SettingsScreen(
     app: Autom8App, initialPage: String?, theme: String, setTheme: (String) -> Unit, dynamic: Boolean, setDynamic: (Boolean) -> Unit,
@@ -69,10 +70,10 @@ internal val SettingsKeywords = mapOf(
             // Find a setting by name instead of hunting through the pages.
             var query by remember { mutableStateOf("") }
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 4.dp), placeholder = { Text("Search settings") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }, shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp))
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }, shape = Rounded)
             if (query.isNotBlank()) {
                 val words = query.trim().lowercase().split(Regex("\\s+"))
-                val found = (FeaturePages + ConnectionPages + BatteryPageInfo + SettingsPage("permissions", "Permissions", "What Autom8 is allowed to do, and what keeps it running", Icons.Outlined.Shield, Accent.Device))
+                val found = (FeaturePages + ConnectionPages + BatteryPageInfo + ThemesPageInfo + IconsPageInfo + SettingsPage("permissions", "Permissions", "What Autom8 is allowed to do, and what keeps it running", Icons.Outlined.Shield, Accent.Device))
                     .filter { pg -> val hay = (pg.title + " " + pg.subtitle + " " + (SettingsKeywords[pg.id] ?: "")).lowercase(); words.all { it in hay } }
                 if (found.isEmpty()) Text("Nothing called that. Try a simpler word, like “voice”, “backup” or “models”.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else { SectionHeader("${found.size} found"); RowGroup { found.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { page = c.id }) } } }
@@ -125,13 +126,31 @@ internal val SettingsKeywords = mapOf(
             }
 
             SectionHeader("Appearance")
+            val looks = dev.autom8.data.Looks.changes.intValue
+            val look = remember(looks) { LookState.load(app) }
             RowGroup {
-                Column(Modifier.padding(vertical = 16.dp)) {
-                    Text("Theme", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 16.dp))
-                    Text(when (theme) { "black" -> "True black: on an OLED screen the background pixels are switched off."; "system" -> "Follows your phone's light or dark mode."; else -> "Swipe for more." }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp))
-                    ThemePicker(theme, setTheme)
+                Column(Modifier.padding(bottom = 16.dp)) {
+                    // The heading opens the downloaded themes; the built-in ones stay right here.
+                    Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open themes") { page = "themes" }.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Theme", style = MaterialTheme.typography.bodyLarge)
+                            Text(when {
+                                look != null && look.spec.full -> "${look.pack.name} is on. Pick one below to go back to a built-in theme."
+                                look != null -> "${look.pack.name} restyles the theme you pick below."
+                                theme == "black" -> "True black: on an OLED screen the background pixels are switched off."
+                                theme == "system" -> "Follows your phone's light or dark mode."
+                                else -> "Swipe for more, or open for downloaded themes." }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 2.dp))
+                        }
+                        Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // Picking a built-in theme while a downloaded one brings its own colours switches that one off, so the pick shows.
+                    ThemePicker(if (look?.spec?.full == true) "" else theme) { setTheme(it); if (look?.spec?.full == true) dev.autom8.data.Looks.pick(app.db, dev.autom8.data.Looks.PICK_THEME, null) }
                 }
-                if (Build.VERSION.SDK_INT >= 31 && Themes.firstOrNull { it.id == theme }?.wallpaper != false) {
+                RowDivider()
+                val packs = remember(looks) { listOfNotNull(dev.autom8.data.Looks.picked(app.db, dev.autom8.data.Looks.PICK_UI_ICONS), dev.autom8.data.Looks.picked(app.db, dev.autom8.data.Looks.PICK_APP_ICONS))
+                    .distinct().mapNotNull { dev.autom8.data.Looks.get(app, dev.autom8.data.Looks.ICONS, it)?.name } }
+                ListRow("Icons", if (packs.isEmpty()) "Built-in. Icon packs change Autom8's icons and your apps' icons" else packs.joinToString() + " in use", Icons.Outlined.Category, Accent.Logic, onClick = { page = "icons" })
+                if (Build.VERSION.SDK_INT >= 31 && Themes.firstOrNull { it.id == theme }?.wallpaper != false && look?.spec?.full != true) {
                     RowDivider()
                     ListRow("Wallpaper colours", "Use Material You colours from your wallpaper", Icons.Outlined.Palette, Accent.Logic, trailing = { Switch(dynamic, setDynamic) })
                 }
@@ -176,7 +195,7 @@ private fun permissionList(app: Autom8App): List<Permission> {
         Permission("Phone calls", "Calling, answering and hanging up", Icons.Outlined.Call, has(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS), "People & calls", listOf(Manifest.permission.CALL_PHONE, Manifest.permission.ANSWER_PHONE_CALLS)),
         Permission("Phone state", "Call triggers", Icons.Outlined.PhoneInTalk, has(Manifest.permission.READ_PHONE_STATE), "People & calls", listOf(Manifest.permission.READ_PHONE_STATE)),
         Permission("Call log", "Who called, for call triggers", Icons.Outlined.History, has(Manifest.permission.READ_CALL_LOG), "People & calls", listOf(Manifest.permission.READ_CALL_LOG)),
-    )
+    ).filter { dev.autom8.Edition.callLog || Manifest.permission.READ_CALL_LOG !in it.ask }
 }
 
 /** Every permission in one place, grouped, with Shizuku and the accessibility set-up. */
