@@ -10,14 +10,14 @@ import java.util.zip.ZipInputStream
 /**
  * Themes and icon packs: zip files, from the Library or anywhere else, that change how Autom8 looks. They hold no code.
  *
- * A theme is a zip with theme.json and optional fonts/. An icon pack is a zip with icons.json, ui/ (Autom8's own icons,
+ * A theme is a zip with theme.json and optional fonts/ and images/ (PNG, JPEG, WebP or GIF, moving ones included). An icon pack is a zip with icons.json, ui/ (Autom8's own icons,
  * named like the icon: ui/Settings.svg, ui/AccountTree.filled.svg; SVG, PNG or WebP) and apps/ (other apps' icons,
  * named by package: apps/com.whatsapp.png; PNG or WebP). Each is kept unpacked under files/looks/<kind>/<id>/.
  */
 object Looks {
     const val THEME = "theme"
     const val ICONS = "icons"
-    const val SCHEMA = 1
+    const val SCHEMA = 2
     const val PICK_THEME = "looks.theme"
     const val PICK_UI_ICONS = "looks.icons"
     const val PICK_APP_ICONS = "looks.appIcons"
@@ -27,6 +27,8 @@ object Looks {
     private const val MAX_FONT = 2_000_000
     private const val MAX_FONTS = 6
     private const val MAX_PICTURE = 300_000
+    private const val MAX_IMAGE = 4_000_000
+    private const val MAX_IMAGES = 12
     private const val MAX_SVG = 64_000
     private const val MAX_MANIFEST = 60_000
 
@@ -34,6 +36,7 @@ object Looks {
     private val COLOUR = Regex("^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
     private val FONT_FILE = Regex("^fonts/[A-Za-z0-9_-]{1,40}\\.(ttf|otf)$")
     private val ICON_FILE = Regex("^(ui/[A-Za-z0-9_.-]{1,150}\\.(svg|png|webp)|apps/[A-Za-z0-9_.-]{1,150}\\.(png|webp))$")
+    private val IMAGE_FILE = Regex("^images/[A-Za-z0-9_-]{1,40}\\.(png|webp|jpg|jpeg|gif)$")
     private val PREVIEW = Regex("^preview\\.(png|webp)$")
 
     /** Colour-scheme roles a theme can set. */
@@ -45,6 +48,9 @@ object Looks {
     /** Fonts on every phone a theme can name instead of carrying a file. */
     val SYSTEM_FONTS = setOf("sans", "serif", "mono", "condensed", "cursive")
     val FONT_SLOTS = listOf("headings", "body", "labels")
+    val CORNERS = listOf("topStart", "topEnd", "bottomEnd", "bottomStart")
+    /** The main tabs by the names a theme orders them with. */
+    val TABS = listOf("automations", "addons", "activity", "library", "data")
 
     /** Bumped whenever a pack is added, removed or picked, so what is drawn can follow. */
     val changes = androidx.compose.runtime.mutableIntStateOf(0)
@@ -59,9 +65,34 @@ object Looks {
      * Settings. Corners are in dp; fonts map a slot (headings, body, labels) to a system font name or a file in the theme.
      */
     class ThemeSpec(val dark: Map<String, Long>?, val light: Map<String, Long>?, val corners: Float?, val panels: Float?,
-                    val fonts: Map<String, String>, val headingWeight: Int?, val outlines: Boolean?) {
+                    val fonts: Map<String, String>, val headingWeight: Int?, val outlines: Boolean?,
+                    val shape: Shape = Shape(), val text: TextLook = TextLook(), val layout: Layout = Layout(), val art: Art = Art()) {
         val full get() = dark != null || light != null
-        val styled get() = corners != null || panels != null || fonts.isNotEmpty() || headingWeight != null || outlines != null
+        val styled get() = corners != null || panels != null || fonts.isNotEmpty() || headingWeight != null || outlines != null || shape.set || text.set || layout.set || art.set
+        /** Picture files the theme names. */
+        val images get() = listOfNotNull(art.background?.image, art.header?.image, art.overlay?.image)
+    }
+    /** Corners rounded or cut off straight, on all four or only [on]; the line around panels. */
+    class Shape(val cut: Boolean? = null, val on: Set<String>? = null, val lineWidth: Float? = null, val lineColour: String? = null) {
+        val set get() = cut != null || on != null || lineWidth != null || lineColour != null
+    }
+    /** Page titles and tab names: in capitals, spaced out, with a few characters before or after. */
+    class TextLook(val caps: Set<String> = emptySet(), val titleSpacing: Float? = null, val titlePrefix: String = "", val titleSuffix: String = "") {
+        val set get() = caps.isNotEmpty() || titleSpacing != null || titlePrefix.isNotEmpty() || titleSuffix.isNotEmpty()
+    }
+    /**
+     * Where the parts of the main screen go. [nav] is bottom, top, floating or side; [navLabels] always, selected or none;
+     * [navMark] how the tab in use is marked: none, pill, line or block; [title] start or center; [action] where the
+     * main button sits: end, center or start; [tabs] the order of the tabs.
+     */
+    class Layout(val nav: String? = null, val navLabels: String? = null, val navMark: String? = null, val title: String? = null,
+                 val action: String? = null, val actionLabel: Boolean? = null, val tabs: List<String>? = null) {
+        val set get() = nav != null || navLabels != null || navMark != null || title != null || action != null || actionLabel != null || tabs != null
+    }
+    /** A picture: a file in images/ or, for the overlay, a drawn [pattern] (scanlines, grid). [fit] is cover, fit or tile. */
+    class Picture(val image: String?, val pattern: String?, val fit: String, val opacity: Float)
+    class Art(val background: Picture? = null, val header: Picture? = null, val overlay: Picture? = null) {
+        val set get() = background != null || header != null || overlay != null
     }
 
     fun colour(s: String): Long? {
@@ -102,7 +133,27 @@ object Looks {
             fonts[slot] = v } }
         val weight = if (s.has("headingWeight")) s.optInt("headingWeight", -1).takeIf { it in 100..900 } ?: error("theme.json: \"headingWeight\" must be from 100 to 900") else null
         val outlines = if (s.has("outlines")) s.optBoolean("outlines") else null
-        return ThemeSpec(dark, light, dp("corners", 28), dp("panels", 32), fonts, weight, outlines)
+        fun one(o: JSONObject, key: String, vararg allowed: String): String? = if (!o.has(key)) null else o.optString(key).takeIf { it in allowed } ?: error("theme.json: \"$key\" must be one of ${allowed.joinToString()}")
+        fun many(o: JSONObject, key: String, allowed: List<String>): List<String>? = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { i -> a.optString(i).also { require(it in allowed) { "theme.json: \"$key\" can hold ${allowed.joinToString()}" } } } }
+        fun num(o: JSONObject, key: String, min: Double, max: Double): Float? = if (!o.has(key)) null else o.optDouble(key, Double.NaN).takeIf { !it.isNaN() && it >= min && it <= max }?.toFloat()
+            ?: error("theme.json: \"$key\" must be a number from ${min.toString().removeSuffix(".0")} to ${max.toString().removeSuffix(".0")}")
+        fun short(o: JSONObject, key: String): String = o.optString(key).also { require(it.length <= 6 && it.none { c -> c.isISOControl() }) { "theme.json: \"$key\" can be up to 6 characters" } }
+        val shape = Shape(one(s, "shape", "round", "cut")?.let { it == "cut" }, many(s, "cornersOn", CORNERS)?.toSet(), num(s, "lineWidth", 0.0, 4.0),
+            if (s.has("lineColor")) s.optString("lineColor").takeIf { it in ROLES } ?: error("theme.json: \"lineColor\" must be the name of a colour, like primary or outline") else null)
+        val text = TextLook(many(s, "caps", listOf("titles", "tabs"))?.toSet().orEmpty(), num(s, "titleSpacing", 0.0, 8.0), short(s, "titlePrefix"), short(s, "titleSuffix"))
+        val l = m.optJSONObject("layout") ?: JSONObject()
+        val tabs = many(l, "tabs", TABS)?.also { require(it.size == TABS.size && it.toSet().size == TABS.size) { "theme.json: \"tabs\" must name each of ${TABS.joinToString()} once" } }
+        val layout = Layout(one(l, "nav", "bottom", "top", "floating", "side"), one(l, "navLabels", "always", "selected", "none"), one(l, "navMark", "none", "pill", "line", "block"),
+            one(l, "title", "start", "center"), one(l, "action", "end", "center", "start"), if (l.has("actionLabel")) l.optBoolean("actionLabel") else null, tabs)
+        val a = m.optJSONObject("art") ?: JSONObject()
+        fun picture(key: String, patterns: Array<String>, opacity: Double): Picture? = a.optJSONObject(key)?.let { o ->
+            val image = o.optString("image").takeIf { it.isNotEmpty() }?.also { require(IMAGE_FILE.matches(it)) { "theme.json: the $key picture must be a PNG, JPEG, WebP or GIF in images/" } }
+            val pattern = if (patterns.isEmpty()) null else one(o, "pattern", *patterns)
+            require(image != null || pattern != null) { "theme.json: the $key needs an \"image\"${if (patterns.isEmpty()) "" else " or a \"pattern\""}" }
+            Picture(image, pattern, one(o, "fit", "cover", "fit", "tile") ?: "cover", num(o, "opacity", 0.0, 1.0) ?: opacity.toFloat())
+        }
+        val art = Art(picture("background", emptyArray(), 1.0), picture("header", emptyArray(), 1.0), picture("overlay", arrayOf("scanlines", "grid"), 0.12))
+        return ThemeSpec(dark, light, dp("corners", 28), dp("panels", 32), fonts, weight, outlines, shape, text, layout, art)
     }
 
     /** What a look file says it is, for the question asked before adding it. */
@@ -110,7 +161,7 @@ object Looks {
 
     /** A zip that is a theme or an icon pack, or null for anything else. Reads only names and the small manifest. */
     fun peek(context: Context?, open: () -> InputStream): Peek? {
-        var manifest: JSONObject? = null; var kind: String? = null; var ui = 0; var apps = 0; var fonts = 0
+        var manifest: JSONObject? = null; var kind: String? = null; var ui = 0; var apps = 0; var fonts = 0; var images = 0
         runCatching { ZipInputStream(open().buffered()).use { zip -> var n = 0
             while (n++ <= MAX_FILES) { val e = zip.nextEntry ?: break
                 when {
@@ -119,6 +170,7 @@ object Looks {
                     e.name.startsWith("ui/") -> ui++
                     e.name.startsWith("apps/") -> apps++
                     e.name.startsWith("fonts/") -> fonts++
+                    e.name.startsWith("images/") -> images++
                 }
             } } }.getOrElse { return null }
         val m = manifest ?: return null; val k = kind ?: return null
@@ -128,7 +180,8 @@ object Looks {
         m.optString("description").take(400).takeIf { it.isNotBlank() }?.let { bits += it }
         if (k == THEME) runCatching { theme(m) }.getOrNull()?.let { t ->
             bits += when { t.full && t.styled -> "Changes the colours and the style."; t.full -> "Changes the colours."; else -> "Changes the style and keeps the colours of the theme you pick." } +
-                (if (fonts > 0) " Carries ${if (fonts == 1) "a font" else "$fonts fonts"}." else "")
+                (if (t.layout.set) " Moves parts of the main screen." else "") +
+                (if (fonts > 0) " Carries ${if (fonts == 1) "a font" else "$fonts fonts"}." else "") + (if (images > 0) " Carries ${if (images == 1) "a picture" else "$images pictures"}." else "")
         } else bits += listOfNotNull(if (ui > 0) "$ui of Autom8's icons" else null, if (apps > 0) "$apps app icons" else null).joinToString(" and ").ifBlank { "No icons" } + "."
         val id = m.optString("id")
         val have = context?.let { c -> get(c, k, id)?.version }
@@ -142,12 +195,15 @@ object Looks {
             "webp" -> starts(0x52, 0x49, 0x46, 0x46) && b.size > 12 && String(b, 8, 4, Charsets.US_ASCII) == "WEBP"
             "ttf" -> starts(0, 1, 0, 0) || starts(0x74, 0x72, 0x75, 0x65)
             "otf" -> starts(0x4F, 0x54, 0x54, 0x4F)
+            "jpg", "jpeg" -> starts(0xFF, 0xD8, 0xFF)
+            "gif" -> starts(0x47, 0x49, 0x46, 0x38)
             "svg" -> runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString() }.getOrNull()?.contains("<svg") == true
             else -> false
         }
     }
     private fun limit(name: String): Int? = when {
         FONT_FILE.matches(name) -> MAX_FONT
+        IMAGE_FILE.matches(name) -> MAX_IMAGE
         ICON_FILE.matches(name) -> if (name.endsWith(".svg")) MAX_SVG else MAX_PICTURE
         PREVIEW.matches(name) -> MAX_PICTURE
         else -> null
@@ -186,8 +242,11 @@ object Looks {
             val t = theme(m)
             require(t.full || t.styled) { "The theme changes nothing: give it colours or a style" }
             t.fonts.values.filter { it !in SYSTEM_FONTS }.forEach { f -> require(f in files) { "The theme names $f, which isn't in it" } }
-            files.filterKeys { !it.startsWith("fonts/") || it in t.fonts.values }.also { kept -> require(kept.keys.count { it.startsWith("fonts/") } <= MAX_FONTS) { "A theme can carry at most $MAX_FONTS fonts" } }
-        } else files.filterKeys { !it.startsWith("fonts/") }.also { kept -> require(kept.keys.any { it.startsWith("ui/") || it.startsWith("apps/") }) { "The icon pack has no icons in ui/ or apps/" } }
+            t.images.forEach { f -> require(f in files) { "The theme names $f, which isn't in it" } }
+            files.filterKeys { (!it.startsWith("fonts/") || it in t.fonts.values) && (!it.startsWith("images/") || it in t.images) && !it.startsWith("ui/") && !it.startsWith("apps/") }.also { kept ->
+                require(kept.keys.count { it.startsWith("fonts/") } <= MAX_FONTS) { "A theme can carry at most $MAX_FONTS fonts" }
+                require(kept.keys.count { it.startsWith("images/") } <= MAX_IMAGES) { "A theme can carry at most $MAX_IMAGES pictures" } }
+        } else files.filterKeys { !it.startsWith("fonts/") && !it.startsWith("images/") }.also { kept -> require(kept.keys.any { it.startsWith("ui/") || it.startsWith("apps/") }) { "The icon pack has no icons in ui/ or apps/" } }
         val home = File(root(context), k).apply { mkdirs() }
         val part = File(home, ".$id.part"); part.deleteRecursively(); part.mkdirs()
         File(part, "$k.json").writeText(m.toString())

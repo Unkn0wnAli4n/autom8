@@ -64,4 +64,24 @@ class LooksTest {
     @Test fun notAnSvg() {
         assertThrows(IllegalStateException::class.java) { Svg.parse("<html><body/></html>") }
     }
+
+    @Test fun layoutShapeAndArt() {
+        val t = Looks.theme(org.json.JSONObject("""{"style":{"shape":"cut","cornersOn":["topStart"],"lineWidth":2,"lineColor":"primary","caps":["titles"],"titlePrefix":"// "},
+            "layout":{"nav":"floating","navLabels":"none","tabs":["data","library","activity","addons","automations"]},
+            "art":{"background":{"image":"images/a.gif","opacity":0.4},"overlay":{"pattern":"grid"}}}"""))
+        assertTrue(t.styled); assertFalse(t.full)
+        assertEquals(true, t.shape.cut); assertEquals(setOf("topStart"), t.shape.on); assertEquals("primary", t.shape.lineColour)
+        assertEquals("floating", t.layout.nav); assertEquals("data", t.layout.tabs!!.first())
+        assertEquals(listOf("images/a.gif"), t.images); assertEquals("grid", t.art.overlay!!.pattern); assertEquals(0.4f, t.art.background!!.opacity)
+    }
+    @Test fun layoutRefusals() {
+        fun bad(json: String) = assertTrue(runCatching { Looks.theme(org.json.JSONObject(json)) }.isFailure)
+        bad("""{"layout":{"nav":"under"}}""")
+        bad("""{"layout":{"tabs":["data","library"]}}""")
+        bad("""{"art":{"background":{"image":"../x.png"}}}""")
+        bad("""{"art":{"background":{"image":"images/x.exe"}}}""")
+        bad("""{"style":{"lineColor":"pink"}}""")
+        bad("""{"style":{"titlePrefix":"much too long"}}""")
+        bad("""{"art":{"overlay":{}}}""")
+    }
 }

@@ -50,7 +50,7 @@ internal val SettingsKeywords = mapOf(
         val id = full.substringAfterLast('/').let { if (it == "reliability") "permissions" else it }
         val info = settingsPage(id)
         Scaffold(topBar = {
-            TopAppBar(title = { Text(info.title) }, navigationIcon = { IconButton(onClick = { up() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            TopAppBar(title = { Text(LookState.title(info.title)) }, navigationIcon = { IconButton(onClick = { up() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
         }, containerColor = MaterialTheme.colorScheme.background) { padding ->
             if (id == "permissions") PermissionsPage(Modifier.padding(padding), app, onMessage)
@@ -62,7 +62,7 @@ internal val SettingsKeywords = mapOf(
     Polling(1500) { tick++ }
     fun open(action: String, uri: Uri? = null) { try { app.startActivity(Intent(action, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { onMessage(e.message ?: "Could not open settings") } }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+        TopAppBar(title = { Text(LookState.title("Settings")) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
     }, containerColor = MaterialTheme.colorScheme.background) { padding ->
         @Suppress("UNUSED_VARIABLE") val t = tick

@@ -100,7 +100,7 @@ internal val Autom8Sky = Autom8Light.copy(
 )
 
 // Square, flat and ruled: corners are barely eased, panels are outlined instead of filled, labels are set in mono.
-internal val Square: RoundedCornerShape get() = LookState.small
+internal val Square: androidx.compose.foundation.shape.CornerBasedShape get() = LookState.small
 private val Autom8Shapes = Shapes(extraSmall = RoundedCornerShape(2.dp), small = RoundedCornerShape(2.dp), medium = RoundedCornerShape(3.dp), large = RoundedCornerShape(4.dp), extraLarge = RoundedCornerShape(3.dp))
 private val Mono = androidx.compose.ui.text.font.FontFamily.Monospace
 private val Autom8Type = Typography().let { t ->
@@ -116,7 +116,8 @@ private val Autom8Type = Typography().let { t ->
         labelSmall = t.labelSmall.copy(fontFamily = Mono, letterSpacing = sp(.4f)))
 }
 /** A hairline around a panel. */
-@Composable internal fun rule() = androidx.compose.foundation.BorderStroke(1.dp, if (LookState.outlines) MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
+@Composable internal fun rule() = androidx.compose.foundation.BorderStroke((LookState.spec?.shape?.lineWidth ?: 1f).dp,
+    if (LookState.outlines) MaterialTheme.colorScheme.role(LookState.spec?.shape?.lineColour) ?: MaterialTheme.colorScheme.outlineVariant else Color.Transparent)
 
 // Buttons, squared. These stand in for Material's own inside this package, so every screen gets the same shape.
 @Composable internal fun Button(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, shape: androidx.compose.ui.graphics.Shape = Square, colors: ButtonColors = ButtonDefaults.buttonColors(),
@@ -141,7 +142,8 @@ internal val Themes = listOf(
     ThemeChoice("black", "Black", Autom8Black, wallpaper = true), ThemeChoice("midnight", "Midnight", Autom8Midnight), ThemeChoice("forest", "Forest", Autom8Forest),
     ThemeChoice("ember", "Ember", Autom8Ember), ThemeChoice("sand", "Sand", Autom8Sand), ThemeChoice("sky", "Sky", Autom8Sky))
 
-@Composable internal fun Autom8Theme(theme: String, dynamic: Boolean, content: @Composable () -> Unit) {
+/** [frame] is for the app's own screens, where a theme's background picture and overlay are drawn. */
+@Composable internal fun Autom8Theme(theme: String, dynamic: Boolean, frame: Boolean = false, content: @Composable () -> Unit) {
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val context = LocalContext.current
     val choice = Themes.firstOrNull { it.id == theme } ?: Themes.first()
@@ -161,7 +163,11 @@ internal val Themes = listOf(
         var c = view.context; while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         (c as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = lightBars; isAppearanceLightNavigationBars = lightBars } }
     }
-    MaterialTheme(colorScheme = scheme, shapes = lookShapes(Autom8Shapes, look), typography = lookType(Autom8Type, look), content = content)
+    val art = look?.takeIf { frame && it.spec.art.set }
+    // Pages are see-through over a background picture, which is drawn once behind them all.
+    MaterialTheme(colorScheme = if (art?.spec?.art?.background != null) scheme.copy(background = Color.Transparent) else scheme, shapes = lookShapes(Autom8Shapes, look), typography = lookType(Autom8Type, look)) {
+        if (art != null) LookFrame(art, scheme.background, content) else content()
+    }
 }
 
 /** A row of themes to pick from, each drawn in its own colours. */

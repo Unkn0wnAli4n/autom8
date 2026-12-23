@@ -105,7 +105,7 @@ internal val DocTopics: List<DocTopic> = listOf(
     DocTopic("looks", "Features", "Themes and icon packs", "Change how Autom8 looks, and share your own looks in the Library", Icons.Outlined.Palette, Accent.Logic, listOf(
         p("Themes and icon packs come from the Library, or from a file you open with Autom8. Once added, they're in **Settings → Appearance**: tap **Theme** for downloaded themes, or **Icons** for icon packs. They hold no code, only colours, fonts, settings and pictures."),
         h("Themes"),
-        p("A theme is a zip with **theme.json** at the top, and fonts in **fonts/** if it carries any. A **full theme** sets colours. A **style theme** sets only the style and keeps the colours of the theme picked in Appearance."),
+        p("A theme is a zip with **theme.json** at the top, fonts in **fonts/** and pictures in **images/** if it carries any. A **full theme** sets colours. A **style theme** sets only the style and keeps the colours of the theme picked in Appearance. Either can also move parts of the main screen and put pictures behind it. Everything is optional: what a theme leaves out stays as the theme picked in Appearance has it."),
         code("""
             {
               "format": "autom8-theme", "schema": 1,
@@ -128,6 +128,36 @@ internal val DocTopics: List<DocTopic> = listOf(
             "Leave roles out and they're worked out: the surfaces from background and onBackground, everything else from Autom8's own dark or light theme.",
             "**style**: **corners** (0 to 28) for buttons, chips and fields; **panels** (0 to 32) for cards, boxes and dialogs; **outlines** false to drop the thin lines around panels; **headingWeight** 100 to 900.",
             "**fonts**: for **headings**, **body** and **labels**, either a font on every phone (sans, serif, mono, condensed, cursive) or a TTF or OTF file in fonts/. Up to 6 font files, 2 MB each."
+        ),
+        h("Shape, layout and pictures"),
+        p("These need \"schema\": 2. An older Autom8 asks to be updated before adding such a theme."),
+        code("""
+            "style": {
+              "shape": "cut", "cornersOn": ["topStart", "bottomEnd"],
+              "lineWidth": 1.2, "lineColor": "primary",
+              "caps": ["titles", "tabs"], "titleSpacing": 3, "titlePrefix": "// "
+            },
+            "layout": {
+              "nav": "floating", "navLabels": "selected", "navMark": "line",
+              "title": "center", "action": "center", "actionLabel": false,
+              "tabs": ["library", "automations", "addons", "activity", "data"]
+            },
+            "art": {
+              "background": {"image": "images/city.jpg", "fit": "cover", "opacity": 0.4},
+              "header":     {"image": "images/header.gif"},
+              "overlay":    {"pattern": "scanlines", "opacity": 0.1}
+            }
+        """),
+        bullets(
+            "**shape**: round or cut, for corners rounded or cut off straight. **cornersOn** keeps the corner on only the ones named (topStart, topEnd, bottomEnd, bottomStart) and leaves the rest square.",
+            "**lineWidth** (0 to 4) and **lineColor** (a colour role such as primary or outline) for the line around panels.",
+            "**caps**: titles, tabs or both in capitals. **titleSpacing** (0 to 8) spreads the letters of page titles. **titlePrefix** and **titleSuffix** put up to 6 characters before and after them.",
+            "**nav**: where the tabs go: bottom, top (under the title), floating (a bar over the page) or side. **navLabels**: always, selected or none. **navMark** marks the tab in use: none, pill, line or block.",
+            "**title**: start or center. **action**: where the New button sits: end, center or start. **actionLabel** false leaves only its icon. **tabs** puts the five tabs in another order; each is named once.",
+            "**background**: a picture behind every page. **fit** is cover, fit or tile; **opacity** is 0 to 1. Pages are see-through over it, so give the surfaceContainer colours some transparency (`#AARRGGBB`) to let it show through panels.",
+            "**header**: a picture behind the title bar of the main screen. **overlay**: a picture, or the pattern scanlines or grid, drawn faintly over everything.",
+            "Pictures are PNG, JPEG, WebP or GIF, up to 12 of them. GIFs and animated WebP move. A moving background keeps the screen redrawing, which costs battery while Autom8 is open.",
+            "The screens themselves keep their content and its order. A theme arranges the frame around them: tabs, title, main button, shapes, lines and pictures."
         ),
         h("Icon packs"),
         p("An icon pack is a zip with **icons.json** at the top and the icons in two folders. A pack can fill either or both, and in Settings you choose a pack for each separately."),

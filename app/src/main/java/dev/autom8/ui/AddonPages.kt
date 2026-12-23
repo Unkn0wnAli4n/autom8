@@ -249,7 +249,7 @@ private fun UserAddons.Element.text(key: String, max: Int = 200) = data[key]?.to
     val handler = (e.data["handler"] as? String)?.takeIf { it.matches(Regex("[A-Za-z_][A-Za-z0-9_]{0,63}")) }
     // grab = true: a finger that lands on it stays with it (for drawing), instead of the page scrolling.
     val grab = e.data["grab"] == true
-    val dark = androidx.compose.material3.MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val dark = (LocalBackdrop.current ?: androidx.compose.material3.MaterialTheme.colorScheme.background).luminance() < 0.5f
     val config = remember(dark) { org.json.JSONObject().put("dark", dark).put("html", e.data["html"] as? String).put("script", e.data["script"] as? String).put("closeButton", false).put("handler", handler != null).toString() }
     val view = remember { arrayOfNulls<android.webkit.WebView>(1) }
     fun deliver(data: Any?) { val v = view[0] ?: return; val js = "window.autom8&&autom8._deliver(${org.json.JSONObject.quote(dev.autom8.data.Json.encode(data))})"; v.post { runCatching { v.evaluateJavascript(js, null) } } }

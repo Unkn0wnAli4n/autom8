@@ -55,7 +55,7 @@ internal sealed interface Overlay {
 @Composable fun Autom8UI(app: Autom8App) {
     var theme by remember { mutableStateOf(app.db.get("settings", "theme") as? String ?: "system") }
     var dynamic by remember { mutableStateOf(app.db.get("settings", "dynamicColor") as? Boolean ?: false) }
-    Autom8Theme(theme, dynamic) {
+    Autom8Theme(theme, dynamic, frame = true) {
         var page by rememberSaveable { mutableIntStateOf(0) }
         // The tabs you came through, so back returns to the one before (like a browser), then to Automations, then leaves.
         val trail = remember { mutableStateListOf<Int>() }
@@ -120,7 +120,14 @@ internal sealed interface Overlay {
                 }
                 else -> { BackHandler(trail.isNotEmpty() || page != AUTOMATIONS_TAB) { goingBack = true; page = if (trail.isNotEmpty()) trail.removeAt(trail.lastIndex) else AUTOMATIONS_TAB }
                 // A wide window (a phone turned sideways, a tablet): the tabs move to a rail on the side, so the height is left for the content.
-                val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+                val lay = LookState.spec?.layout
+                val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600 || lay?.nav == "side"
+                // The tabs in the order the theme puts them.
+                val order = remember(lay?.tabs) { lay?.tabs?.map { dev.autom8.data.Looks.TABS.indexOf(it) }?.takeIf { it.sorted() == destinations.indices.toList() } ?: destinations.indices.toList() }
+                // A theme that arranges the tabs draws them itself, in place of the standard bar.
+                val ownTabs = lay != null && (lay.nav != null || lay.navLabels != null || lay.navMark != null) || LookState.spec?.text?.caps?.contains("tabs") == true
+                val tabs: @Composable (Boolean) -> Unit = { top -> LookTabs(order.map { i -> Triple(i, destinations[i].label, if (page == i) destinations[i].selectedIcon else destinations[i].icon) }, page, top, lay,
+                    badge = { i -> if (i == LIBRARY_TAB) dev.autom8.system.Library.inbox.value.size else 0 }) { page = it } }
                 Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 if (wide) {
                     // A slim rail: the page's main action on top, then the tabs sharing the rest of the height, each tappable across its whole share.
@@ -136,7 +143,7 @@ internal sealed interface Overlay {
                             ADDONS_TAB -> SmallFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, shape = Square) { Icon(Icons.Outlined.FileOpen, "Import an add-on") }
                         } }
                         Spacer(Modifier.height(6.dp))
-                        destinations.forEachIndexed { i, d ->
+                        order.forEach { i -> val d = destinations[i]
                             val on = page == i
                             val tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             Column(Modifier.fillMaxWidth().then(if (fits) Modifier.weight(1f) else Modifier.height(slot)).clickable(role = androidx.compose.ui.semantics.Role.Tab) { page = i },
@@ -144,7 +151,7 @@ internal sealed interface Overlay {
                                 Box(Modifier.size(width = 52.dp, height = 32.dp).background(if (on) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent, Square), contentAlignment = Alignment.Center) {
                                     BadgedBox(badge = { if (i == LIBRARY_TAB && dev.autom8.system.Library.inbox.value.isNotEmpty()) Badge { Text("${dev.autom8.system.Library.inbox.value.size}") } }) { Icon(if (on) d.selectedIcon else d.icon, d.label, tint = tint, modifier = Modifier.size(24.dp)) }
                                 }
-                                if (!short) Text(d.label, color = tint, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified, fontSize = 11.sp), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 3.dp))
+                                if (!short && lay?.navLabels != "none") Text(LookState.tab(d.label), color = tint, style = MaterialTheme.typography.labelSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified, fontSize = 11.sp), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, softWrap = false, modifier = Modifier.padding(top = 3.dp))
                             }
                         }
                     }
@@ -153,19 +160,32 @@ internal sealed interface Overlay {
                 }
                 Scaffold(
                     topBar = {
-                        Column { TopAppBar(
-                            title = { Text(destinations[page].label, style = MaterialTheme.typography.titleLarge) },
+                        val header = LookState.current?.let { l -> l.spec.art.header?.image?.let { l.file(it) to l.spec.art.header } }
+                        val barColors = TopAppBarDefaults.topAppBarColors(containerColor = if (header != null) Color.Transparent else MaterialTheme.colorScheme.background)
+                        val barInsets = if (wide) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End) else TopAppBarDefaults.windowInsets
+                        val title: @Composable () -> Unit = { Text(LookState.title(destinations[page].label), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                        val actions: @Composable RowScope.() -> Unit = {
+                                IconButton(onClick = { openDocs(null) }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Docs") }
+                                IconButton(onClick = { settings = "" }) { Icon(Icons.Outlined.Settings, "Settings") }
+                                InboxButton(app) { inboxOpen = true }
+                                ProfileButton(app)
+                        }
+                        Column { Box {
+                            header?.let { (file, pic) -> LookPicture(file, Modifier.matchParentSize(), pic.fit, pic.opacity) }
+                            if (lay?.title == "center") CenterAlignedTopAppBar(title = title, actions = actions, colors = barColors, windowInsets = barInsets)
+                            else TopAppBar(
+                            title = title,
                             actions = {
                                 IconButton(onClick = { openDocs(null) }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Docs") }
                                 IconButton(onClick = { settings = "" }) { Icon(Icons.Outlined.Settings, "Settings") }
                                 InboxButton(app) { inboxOpen = true }
                                 ProfileButton(app)
                             },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                            windowInsets = if (wide) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End) else TopAppBarDefaults.windowInsets
-                        ); HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) }
+                            colors = barColors,
+                            windowInsets = barInsets
+                        ) }; if (!wide && lay?.nav == "top") tabs(true); HorizontalDivider(color = MaterialTheme.colorScheme.role(LookState.spec?.shape?.lineColour) ?: MaterialTheme.colorScheme.outlineVariant) }
                     },
-                    bottomBar = { if (!wide) {
+                    bottomBar = { if (!wide && lay?.nav == "top") Unit else if (!wide && ownTabs) tabs(false) else if (!wide) {
                         Column { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                             destinations.forEachIndexed { i, d ->
@@ -175,12 +195,15 @@ internal sealed interface Overlay {
                             }
                         } }
                     } },
+                    floatingActionButtonPosition = when (lay?.action) { "center" -> FabPosition.Center; "start" -> FabPosition.Start; else -> FabPosition.End },
                     floatingActionButton = { if (!wide) {
                         androidx.compose.animation.AnimatedVisibility(page == AUTOMATIONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
-                            ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.pressScale(), shape = Square)
+                            if (lay?.actionLabel == false) FloatingActionButton(onClick = { creating = true }, modifier = Modifier.pressScale(), shape = Square) { Icon(Icons.Outlined.Add, "New automation") }
+                            else ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.pressScale(), shape = Square)
                         }
                         androidx.compose.animation.AnimatedVisibility(page == ADDONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
-                            ExtendedFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, icon = { Icon(Icons.Outlined.FileOpen, null) }, text = { Text("Import") }, modifier = Modifier.pressScale(), shape = Square)
+                            if (lay?.actionLabel == false) FloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, modifier = Modifier.pressScale(), shape = Square) { Icon(Icons.Outlined.FileOpen, "Import an add-on") }
+                            else ExtendedFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, icon = { Icon(Icons.Outlined.FileOpen, null) }, text = { Text("Import") }, modifier = Modifier.pressScale(), shape = Square)
                         }
                     } },
                     snackbarHost = { SnackbarHost(snack) },
