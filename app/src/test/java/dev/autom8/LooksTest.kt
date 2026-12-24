@@ -127,4 +127,13 @@ class LooksTest {
         bad("""{"motion":{"pages":{"enter":{"x":5}}}}""")
         bad("""{"motion":{"lists":{"ease":"wobble"}}}""")
     }
+    @Test fun sounds() {
+        val t = Looks.theme(org.json.JSONObject("""{"sounds":{"volume":0.5,"tap":"sounds/tap.wav","splash":"sounds/boot.ogg"}}"""))
+        assertTrue(t.styled); assertEquals(0.5f, t.volume); assertEquals("sounds/tap.wav", t.sounds["tap"]); assertEquals(2, t.sounds.size)
+        fun bad(json: String) = assertTrue(runCatching { Looks.theme(org.json.JSONObject(json)) }.isFailure)
+        bad("""{"sounds":{"swipe":"sounds/a.wav"}}""")
+        bad("""{"sounds":{"tap":"sounds/a.mp3"}}""")
+        bad("""{"sounds":{"tap":"../a.wav"}}""")
+        bad("""{"sounds":{"volume":4,"tap":"sounds/a.wav"}}""")
+    }
 }

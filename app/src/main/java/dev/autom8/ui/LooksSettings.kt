@@ -103,6 +103,11 @@ private fun findInLibrary(kind: String) {
             }
         }
         list.firstOrNull { it.first.id == picked }?.let { (p, l) -> PackDetails(p, if (l?.spec?.full == true) "Full theme" else "Style theme") { removing = p } }
+        if (list.firstOrNull { it.first.id == picked }?.second?.spec?.sounds?.isNotEmpty() == true) {
+            var on by remember { mutableStateOf(app.db.get("settings", Looks.SOUNDS_OFF) != true) }
+            RowGroup(Modifier.padding(top = 10.dp)) { ListRow("Theme sounds", "Short sounds at taps and when screens change. They follow your phone's own sound setting.", Icons.Outlined.VolumeUp, Accent.Logic,
+                trailing = { Switch(on, { on = it; if (it) app.db.removeValue("settings", Looks.SOUNDS_OFF) else app.db.set("settings", Looks.SOUNDS_OFF, true); Looks.changes.intValue++; if (it) LookSounds.play("tap") }) }) }
+        }
         if (list.isNotEmpty()) Text("Touch and hold a theme to remove it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
         OutlinedButton(onClick = { findInLibrary(Looks.THEME) }, modifier = Modifier.padding(top = 16.dp)) { Icon(Icons.Outlined.LocalLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Find themes in the Library") }
     }

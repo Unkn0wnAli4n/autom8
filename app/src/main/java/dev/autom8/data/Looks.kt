@@ -37,6 +37,12 @@ object Looks {
     private val FONT_FILE = Regex("^fonts/[A-Za-z0-9_-]{1,40}\\.(ttf|otf)$")
     private val ICON_FILE = Regex("^(ui/[A-Za-z0-9_.-]{1,150}\\.(svg|png|webp)|apps/[A-Za-z0-9_.-]{1,150}\\.(png|webp))$")
     private val IMAGE_FILE = Regex("^images/[A-Za-z0-9_-]{1,40}\\.(png|webp|jpg|jpeg|gif)$")
+    private val SOUND_FILE = Regex("^sounds/[A-Za-z0-9_-]{1,40}\\.(ogg|wav)$")
+    private const val MAX_SOUND = 400_000
+    private const val MAX_SOUNDS = 12
+    /** The moments a theme can give a sound. */
+    val SOUND_EVENTS = listOf("tap", "tab", "open", "back", "message", "splash")
+    const val SOUNDS_OFF = "looks.soundsOff"
     private val PREVIEW = Regex("^preview\\.(png|webp)$")
 
     /** Colour-scheme roles a theme can set. */
@@ -84,9 +90,10 @@ object Looks {
     class ThemeSpec(val dark: Map<String, Long>?, val light: Map<String, Long>?, val corners: Float?, val panels: Float?,
                     val fonts: Map<String, String>, val headingWeight: Int?, val outlines: Boolean?,
                     val shape: Shape = Shape(), val text: TextLook = TextLook(), val layout: Layout = Layout(), val art: Art = Art(),
-                    val screens: Map<String, Screen> = emptyMap(), val motion: Motion = Motion(), val splash: Splash? = null) {
+                    val screens: Map<String, Screen> = emptyMap(), val motion: Motion = Motion(), val splash: Splash? = null,
+                    val sounds: Map<String, String> = emptyMap(), val volume: Float = 1f) {
         val full get() = dark != null || light != null
-        val styled get() = corners != null || panels != null || fonts.isNotEmpty() || headingWeight != null || outlines != null || shape.set || text.set || layout.set || art.set || screens.isNotEmpty() || motion.set || splash != null
+        val styled get() = corners != null || panels != null || fonts.isNotEmpty() || headingWeight != null || outlines != null || shape.set || text.set || layout.set || art.set || screens.isNotEmpty() || motion.set || splash != null || sounds.isNotEmpty()
         /** Picture files the theme names. */
         val images get() = listOfNotNull(art.background?.image, art.header?.image, art.overlay?.image, splash?.image)
     }
@@ -234,7 +241,11 @@ object Looks {
             Picture(image, pattern, one(o, "fit", "cover", "fit", "tile") ?: "cover", num(o, "opacity", 0.0, 1.0) ?: opacity.toFloat())
         }
         val art = Art(picture("background", emptyArray(), 1.0), picture("header", emptyArray(), 1.0), picture("overlay", arrayOf("scanlines", "grid"), 0.12))
-        return ThemeSpec(dark, light, dp("corners", 28), dp("panels", 32), fonts, weight, outlines, shape, text, layout, art, screens, motion, splash)
+        val sounds = linkedMapOf<String, String>(); val so = m.optJSONObject("sounds") ?: JSONObject()
+        for (k in so.keys()) { if (k == "volume") continue
+            require(k in SOUND_EVENTS) { "theme.json: \"sounds\" can hold ${SOUND_EVENTS.joinToString()} and volume" }
+            sounds[k] = so.optString(k).also { require(SOUND_FILE.matches(it)) { "theme.json: the $k sound must be an OGG or WAV file in sounds/" } } }
+        return ThemeSpec(dark, light, dp("corners", 28), dp("panels", 32), fonts, weight, outlines, shape, text, layout, art, screens, motion, splash, sounds, num(so, "volume", 0.0, 1.0) ?: 1f)
     }
 
     /** What a look file says it is, for the question asked before adding it. */
@@ -261,7 +272,7 @@ object Looks {
         m.optString("description").take(400).takeIf { it.isNotBlank() }?.let { bits += it }
         if (k == THEME) runCatching { theme(m) }.getOrNull()?.let { t ->
             bits += when { t.full && t.styled -> "Changes the colours and the style."; t.full -> "Changes the colours."; else -> "Changes the style and keeps the colours of the theme you pick." } +
-                (if (t.layout.set || t.screens.isNotEmpty()) " Moves parts of the screens." else "") + (if (t.motion.set) " Changes how things move." else "") + (if (t.splash != null) " Adds an opening screen." else "") +
+                (if (t.layout.set || t.screens.isNotEmpty()) " Moves parts of the screens." else "") + (if (t.motion.set) " Changes how things move." else "") + (if (t.splash != null) " Adds an opening screen." else "") + (if (t.sounds.isNotEmpty()) " Adds sounds." else "") +
                 (if (fonts > 0) " Carries ${if (fonts == 1) "a font" else "$fonts fonts"}." else "") + (if (images > 0) " Carries ${if (images == 1) "a picture" else "$images pictures"}." else "")
         } else bits += listOfNotNull(if (ui > 0) "$ui of Autom8's icons" else null, if (apps > 0) "$apps app icons" else null).joinToString(" and ").ifBlank { "No icons" } + "."
         val id = m.optString("id")
@@ -278,6 +289,8 @@ object Looks {
             "otf" -> starts(0x4F, 0x54, 0x54, 0x4F)
             "jpg", "jpeg" -> starts(0xFF, 0xD8, 0xFF)
             "gif" -> starts(0x47, 0x49, 0x46, 0x38)
+            "ogg" -> starts(0x4F, 0x67, 0x67, 0x53)
+            "wav" -> starts(0x52, 0x49, 0x46, 0x46) && b.size > 12 && String(b, 8, 4, Charsets.US_ASCII) == "WAVE"
             "svg" -> runCatching { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString() }.getOrNull()?.contains("<svg") == true
             else -> false
         }
@@ -285,6 +298,7 @@ object Looks {
     private fun limit(name: String): Int? = when {
         FONT_FILE.matches(name) -> MAX_FONT
         IMAGE_FILE.matches(name) -> MAX_IMAGE
+        SOUND_FILE.matches(name) -> MAX_SOUND
         ICON_FILE.matches(name) -> if (name.endsWith(".svg")) MAX_SVG else MAX_PICTURE
         PREVIEW.matches(name) -> MAX_PICTURE
         else -> null
@@ -324,10 +338,12 @@ object Looks {
             require(t.full || t.styled) { "The theme changes nothing: give it colours or a style" }
             t.fonts.values.filter { it !in SYSTEM_FONTS }.forEach { f -> require(f in files) { "The theme names $f, which isn't in it" } }
             t.images.forEach { f -> require(f in files) { "The theme names $f, which isn't in it" } }
-            files.filterKeys { (!it.startsWith("fonts/") || it in t.fonts.values) && (!it.startsWith("images/") || it in t.images) && !it.startsWith("ui/") && !it.startsWith("apps/") }.also { kept ->
+            t.sounds.values.forEach { f -> require(f in files) { "The theme names $f, which isn't in it" } }
+            require(t.sounds.values.toSet().size <= MAX_SOUNDS) { "A theme can carry at most $MAX_SOUNDS sounds" }
+            files.filterKeys { (!it.startsWith("fonts/") || it in t.fonts.values) && (!it.startsWith("images/") || it in t.images) && (!it.startsWith("sounds/") || it in t.sounds.values) && !it.startsWith("ui/") && !it.startsWith("apps/") }.also { kept ->
                 require(kept.keys.count { it.startsWith("fonts/") } <= MAX_FONTS) { "A theme can carry at most $MAX_FONTS fonts" }
                 require(kept.keys.count { it.startsWith("images/") } <= MAX_IMAGES) { "A theme can carry at most $MAX_IMAGES pictures" } }
-        } else files.filterKeys { !it.startsWith("fonts/") && !it.startsWith("images/") }.also { kept -> require(kept.keys.any { it.startsWith("ui/") || it.startsWith("apps/") }) { "The icon pack has no icons in ui/ or apps/" } }
+        } else files.filterKeys { !it.startsWith("fonts/") && !it.startsWith("images/") && !it.startsWith("sounds/") }.also { kept -> require(kept.keys.any { it.startsWith("ui/") || it.startsWith("apps/") }) { "The icon pack has no icons in ui/ or apps/" } }
         val home = File(root(context), k).apply { mkdirs() }
         val part = File(home, ".$id.part"); part.deleteRecursively(); part.mkdirs()
         File(part, "$k.json").writeText(m.toString())

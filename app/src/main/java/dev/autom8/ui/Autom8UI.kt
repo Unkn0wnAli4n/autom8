@@ -64,7 +64,7 @@ internal sealed interface Overlay {
         var shown by remember { mutableIntStateOf(page) }
         var goingBack by remember { mutableStateOf(false) }
         LaunchedEffect(page) {
-            if (page != shown) { if (!goingBack) { trail.remove(page); trail.add(shown); while (trail.size > 8) trail.removeAt(0) }; shown = page; goingBack = false }
+            if (page != shown) { LookSounds.play("tab"); if (!goingBack) { trail.remove(page); trail.add(shown); while (trail.size > 8) trail.removeAt(0) }; shown = page; goingBack = false }
         }
         var editing by rememberSaveable { mutableStateOf<String?>(null) }
         var docs by rememberSaveable { mutableStateOf<String?>(null) }
@@ -88,7 +88,7 @@ internal sealed interface Overlay {
         dev.autom8.MainActivity.tab.value?.let { t -> LaunchedEffect(t) { settings = null; docs = null; editing = null; page = t; dev.autom8.MainActivity.tab.value = null } }
         if (dev.autom8.system.Library.open.value == "") LaunchedEffect(Unit) { settings = null; docs = null; editing = null; page = LIBRARY_TAB; dev.autom8.system.Library.open.value = null }
         LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.system.Library.check(app) }; runCatching { dev.autom8.system.Library.checkInbox(app) } } }
-        LaunchedEffect(message) { message?.let { snack.showSnackbar(it); message = null } }
+        LaunchedEffect(message) { message?.let { LookSounds.play("message"); snack.showSnackbar(it); message = null } }
         // Reloaded when the database says something changed (or a screen asks), off the main thread; never on a timer.
         val dbVersion by rememberDbVersion(app)
         var flows by remember { mutableStateOf(app.db.automations()) }
@@ -106,6 +106,8 @@ internal sealed interface Overlay {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             // Screens slide in from the right when going deeper and back out to the left.
             val screen = when { docs != null -> "docs"; editing != null && app.db.automation(editing!!) != null -> "editor:$editing"; settings != null -> "settings"; else -> "main" }
+            var screenWas by remember { mutableStateOf(screen) }
+            LaunchedEffect(screen) { if (screen != screenWas) { LookSounds.play(if (screen == "main") "back" else "open"); screenWas = screen } }
             androidx.compose.animation.AnimatedContent(screen, label = "screen", transitionSpec = {
                 val back = targetState == "main"
                 val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.spring(stiffness = 400f, dampingRatio = .9f)) { if (back) -it / 5 else it / 4 }
@@ -251,7 +253,7 @@ internal sealed interface Overlay {
         if (!watching) Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 96.dp), contentAlignment = androidx.compose.ui.Alignment.BottomCenter) { AgentPill { watching = true } }
         if (watching) AgentViewer(app) { watching = false }
         // An add-on's page, when one is open, covers the app.
-        Surface(color = MaterialTheme.colorScheme.background) { AddonPageHost(app) { message = it } }
+        LookPage { AddonPageHost(app) { message = it } }
         LauncherOffer(app)
         dev.autom8.system.InAppInputHost()
         // The shared library (browse, sign in, share), over everything while it is open.

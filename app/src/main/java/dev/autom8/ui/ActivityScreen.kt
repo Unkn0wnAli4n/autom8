@@ -256,7 +256,7 @@ private fun outcome(state: String) = when (state) { "succeeded" -> "ok"; "runnin
         var playing by remember { mutableStateOf(false) }
         LaunchedEffect(playing, i) { if (playing) { delay(1400); if (i < shots.lastIndex) i++ else playing = false } }
         Dialog(onDismissRequest = { open = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Surface(Modifier.fillMaxSize(), color = LocalBackdrop.current ?: MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     val bmp = remember(i) { android.graphics.BitmapFactory.decodeFile(shots[i].path)?.asImageBitmap() }
                     Text("Step ${i + 1} of ${shots.size}", style = MaterialTheme.typography.titleMedium)

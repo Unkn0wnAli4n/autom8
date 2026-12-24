@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloat
 import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.composed
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -75,6 +78,7 @@ internal object LookState {
             Looks.picked(context.autom8.db, Looks.PICK_THEME)?.let { Looks.get(context, Looks.THEME, it) }?.let { p -> p.theme?.let { t -> Loaded(p, t, fonts(p, t)) } }
         }.getOrNull()
         at = now
+        LookSounds.use(context, current)
         return current
     }
 
@@ -110,7 +114,7 @@ internal object LookState {
     val splash = androidx.compose.runtime.mutableStateOf<Loaded?>(null)
     private var opened = false
     /** Shows the picked theme's opening screen, once for each time the app is started. */
-    fun open(context: Context) { if (opened) return; opened = true; splash.value = load(context)?.takeIf { it.spec.splash != null } }
+    fun open(context: Context) { if (opened) return; opened = true; splash.value = load(context)?.takeIf { it.spec.splash != null }; if (splash.value != null) LookSounds.play("splash", wait = true) }
     /** A page title as the theme writes it. */
     fun title(s: String): String = spec?.text?.let { t -> t.titlePrefix + (if ("titles" in t.caps) s.uppercase() else s) + t.titleSuffix } ?: s
     /** A tab's name as the theme writes it. */
@@ -180,7 +184,16 @@ internal fun ColorScheme.role(name: String?): Color? = when (name) {
 /** A theme's background picture under [content] and its overlay over it; just [content] when [l] is null. */
 @Composable internal fun LookFrame(l: LookState.Loaded?, backdrop: Color, content: @Composable () -> Unit) {
     val art = l?.spec?.art ?: Looks.Art()
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(backdrop)) {
+    val slop = androidx.compose.ui.platform.LocalViewConfiguration.current.touchSlop
+    // A tap anywhere is heard, without taking it from what was tapped.
+    val heard = if (l?.spec?.sounds?.containsKey("tap") != true) Modifier else Modifier.pointerInput(l) { awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+        var last = down.position; var up = false
+        while (true) { val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial); val c = e.changes.firstOrNull { it.id == down.id } ?: break
+            last = c.position; if (!c.pressed) { up = true; break } }
+        if (up && (last - down.position).getDistance() < slop) LookSounds.play("tap")
+    } }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(backdrop).then(heard)) {
         if (l != null) art.background?.image?.let { name ->
             // Drifting: the picture a little larger than the screen, sliding slowly from side to side.
             val drift = if (LookState.effect("drift")) androidx.compose.animation.core.rememberInfiniteTransition(label = "drift").animateFloat(-1f, 1f,
@@ -536,5 +549,51 @@ object Motion {
         LookMotion.read(activity)
         val root = activity.findViewById<android.view.View>(android.R.id.content)
         runCatching { root.compositionContext = root.createLifecycleAwareWindowRecomposer(LookMotion, activity.lifecycle) }
+    }
+}
+
+/** A page that covers the app: solid, with the theme's background picture, so what is under it doesn't show through. */
+@Composable internal fun LookPage(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    androidx.compose.material3.Surface(modifier, color = LocalBackdrop.current ?: scheme.background, contentColor = scheme.onBackground) {
+        androidx.compose.foundation.layout.Box {
+            LookState.current?.let { l -> l.spec.art.background?.let { b -> b.image?.let { LookPicture(l.file(it), Modifier.matchParentSize(), b.fit, b.opacity) } } }
+            content()
+        }
+    }
+}
+
+/** The sounds of the theme in use: short clips played at a tap, a change of tab or screen, a message and the opening screen. */
+internal object LookSounds {
+    private var pool: android.media.SoundPool? = null
+    private var ids = emptyMap<String, Int>(); private val ready = java.util.Collections.synchronizedSet(HashSet<Int>())
+    private var volume = 1f; private var off = false; private var of: String? = null
+    @Volatile private var waiting: String? = null
+    private var tapStream = 0
+
+    /** Loads [l]'s sounds, dropping those of the theme before it. */
+    @Synchronized fun use(context: Context, l: LookState.Loaded?) {
+        off = context.autom8.db.get("settings", Looks.SOUNDS_OFF) == true
+        val key = l?.takeIf { it.spec.sounds.isNotEmpty() }?.let { it.pack.dir.path + "@" + java.io.File(it.pack.dir, "theme.json").lastModified() }
+        if (key == of) return
+        of = key; pool?.release(); pool = null; ids = emptyMap(); ready.clear()
+        if (l == null || key == null) return
+        val p = android.media.SoundPool.Builder().setMaxStreams(3).setAudioAttributes(android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
+        p.setOnLoadCompleteListener { sp, id, status -> if (status == 0) { ready += id; val w = waiting; if (w != null && ids[w] == id) { waiting = null; play(w) } } }
+        volume = l.spec.volume
+        ids = l.spec.sounds.mapNotNull { (event, file) -> runCatching { event to p.load(l.file(file).path, 1) }.getOrNull() }.toMap()
+        pool = p
+    }
+
+    /** Plays the sound for [event], if the theme has one and sounds are on. With [wait], one still loading plays once it is ready. */
+    @Synchronized fun play(event: String, wait: Boolean = false) {
+        if (off) return
+        val p = pool ?: return; val id = ids[event] ?: return
+        if (id !in ready) { if (wait) waiting = event; return }
+        // The sound of what a tap did takes the place of the tap's own.
+        if (event != "tap" && tapStream != 0) p.stop(tapStream)
+        val stream = p.play(id, volume, volume, if (event == "tap") 0 else 1, 0, 1f)
+        if (event == "tap") tapStream = stream
     }
 }
