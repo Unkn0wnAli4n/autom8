@@ -110,7 +110,7 @@ internal sealed interface Overlay {
                 val back = targetState == "main"
                 val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.spring(stiffness = 400f, dampingRatio = .9f)) { if (back) -it / 5 else it / 4 }
                 val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(220)) { if (back) it / 4 else -it / 5 }
-                lookTransition(LookState.spec?.motion?.pages, back, enter togetherWith exit)
+                lookTransition(LookState.spec?.motion?.pages, back, enter togetherWith exit, LookState.spec?.motion?.pagesOwn)
             }) { key ->
             val a = if (key.startsWith("editor:")) app.db.automation(key.removePrefix("editor:")) else null
             when {
@@ -178,7 +178,7 @@ internal sealed interface Overlay {
                         Column(if (low) Modifier.background(LocalBackdrop.current?.copy(alpha = .86f) ?: MaterialTheme.colorScheme.background) else Modifier) {
                             if (low) HorizontalDivider(color = line)
                             Box {
-                            header?.let { (file, pic) -> LookPicture(file, Modifier.matchParentSize(), pic.fit, pic.opacity) }
+                            header?.let { (file, pic) -> LookPicture(file, Modifier.matchParentSize().lookAnim("header"), pic.fit, pic.opacity) }
                             if (lay?.title == "center") CenterAlignedTopAppBar(title = title, actions = actions, colors = barColors, windowInsets = barInsets)
                             else TopAppBar(title = title, actions = actions, colors = barColors, windowInsets = barInsets)
                             }
@@ -204,12 +204,12 @@ internal sealed interface Overlay {
                     floatingActionButtonPosition = when (lay?.action) { "center" -> FabPosition.Center; "start" -> FabPosition.Start; else -> FabPosition.End },
                     floatingActionButton = { if (!wide) {
                         androidx.compose.animation.AnimatedVisibility(page == AUTOMATIONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
-                            if (lay?.actionLabel == false) FloatingActionButton(onClick = { creating = true }, modifier = Modifier.pressScale(), shape = Square) { Icon(Icons.Outlined.Add, "New automation") }
-                            else ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.pressScale(), shape = Square)
+                            if (lay?.actionLabel == false) FloatingActionButton(onClick = { creating = true }, modifier = Modifier.lookAnim("action").pressScale(), shape = Square) { Icon(Icons.Outlined.Add, "New automation") }
+                            else ExtendedFloatingActionButton(onClick = { creating = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("New") }, modifier = Modifier.lookAnim("action").pressScale(), shape = Square)
                         }
                         androidx.compose.animation.AnimatedVisibility(page == ADDONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
-                            if (lay?.actionLabel == false) FloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, modifier = Modifier.pressScale(), shape = Square) { Icon(Icons.Outlined.FileOpen, "Import an add-on") }
-                            else ExtendedFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, icon = { Icon(Icons.Outlined.FileOpen, null) }, text = { Text("Import") }, modifier = Modifier.pressScale(), shape = Square)
+                            if (lay?.actionLabel == false) FloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, modifier = Modifier.lookAnim("action").pressScale(), shape = Square) { Icon(Icons.Outlined.FileOpen, "Import an add-on") }
+                            else ExtendedFloatingActionButton(onClick = { import.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")) }, icon = { Icon(Icons.Outlined.FileOpen, null) }, text = { Text("Import") }, modifier = Modifier.lookAnim("action").pressScale(), shape = Square)
                         }
                     } },
                     snackbarHost = { SnackbarHost(snack) },
@@ -219,7 +219,7 @@ internal sealed interface Overlay {
                     // The page starts right by the rail; only on very wide screens (tablets) are lines kept from getting too long.
                     val m = Modifier.padding(padding).widthIn(max = 1200.dp)
                     androidx.compose.animation.AnimatedContent(page, label = "tab", transitionSpec = {
-                        lookTransition(LookState.spec?.motion?.tabs, order.indexOf(targetState) < order.indexOf(initialState), (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)))
+                        lookTransition(LookState.spec?.motion?.tabs, order.indexOf(targetState) < order.indexOf(initialState), (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)), LookState.spec?.motion?.tabsOwn)
                     }) { tab ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
                     when (tab) {

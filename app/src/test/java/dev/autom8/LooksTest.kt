@@ -111,4 +111,20 @@ class LooksTest {
         bad("""{"splash":{"text":"x","ms":60000}}""")
         bad("""{"splash":{"image":"boot.gif"}}""")
     }
+    @Test fun ownTransitionsAndAnimations() {
+        val t = Looks.theme(org.json.JSONObject("""{"motion":{"pages":{"enter":{"ms":240,"ease":"out","alpha":0,"x":0.2,"scale":0.9},"exit":{"alpha":0}},"tabs":"fade",
+            "lists":{"ms":200,"alpha":0,"x":-24,"rotate":3},
+            "animations":{"action":{"ms":1500,"loop":"reverse","keys":[{"at":0,"scale":1},{"at":1,"scale":1.1}]},"title":{"keys":[{"at":0,"alpha":0,"x":-18},{"at":0.5,"x":4},{"at":1}]}}}}"""))
+        assertTrue(t.styled)
+        assertEquals(null, t.motion.pages); assertEquals(240, t.motion.pagesOwn!!.enter!!.ms); assertEquals(0.2f, t.motion.pagesOwn!!.enter!!.pose.x)
+        assertEquals("fade", t.motion.tabs); assertEquals(null, t.motion.tabsOwn); assertEquals(-24f, t.motion.listsOwn!!.pose.x)
+        assertEquals("reverse", t.motion.animations["action"]!!.loop); assertEquals(3, t.motion.animations["title"]!!.keys.size)
+        fun bad(json: String) = assertTrue(runCatching { Looks.theme(org.json.JSONObject(json)) }.isFailure)
+        bad("""{"motion":{"animations":{"editor":{"keys":[{"at":0},{"at":1}]}}}}""")
+        bad("""{"motion":{"animations":{"title":{"keys":[{"at":0}]}}}}""")
+        bad("""{"motion":{"animations":{"title":{"keys":[{"at":1},{"at":0}]}}}}""")
+        bad("""{"motion":{"animations":{"title":{"keys":[{"at":0,"scale":50},{"at":1}]}}}}""")
+        bad("""{"motion":{"pages":{"enter":{"x":5}}}}""")
+        bad("""{"motion":{"lists":{"ease":"wobble"}}}""")
+    }
 }

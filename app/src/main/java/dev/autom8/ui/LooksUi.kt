@@ -185,7 +185,7 @@ internal fun ColorScheme.role(name: String?): Color? = when (name) {
             // Drifting: the picture a little larger than the screen, sliding slowly from side to side.
             val drift = if (LookState.effect("drift")) androidx.compose.animation.core.rememberInfiniteTransition(label = "drift").animateFloat(-1f, 1f,
                 androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(26000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "drift") else null
-            LookPicture(l.file(name), Modifier.matchParentSize().then(if (drift == null) Modifier else Modifier.graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; translationX = drift.value * size.width * .05f; translationY = -drift.value * size.height * .02f }), art.background.fit, art.background.opacity)
+            LookPicture(l.file(name), Modifier.matchParentSize().lookAnim("background").then(if (drift == null) Modifier else Modifier.graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; translationX = drift.value * size.width * .05f; translationY = -drift.value * size.height * .02f }), art.background.fit, art.background.opacity)
         }
         androidx.compose.runtime.CompositionLocalProvider(LocalBackdrop provides if (l != null) backdrop else null) { content() }
         if (l != null) art.overlay?.let { o ->
@@ -351,7 +351,7 @@ internal object LookIcons {
                     .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = label) { onPick(i) }, contentAlignment = androidx.compose.ui.Alignment.Center) {
                     androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                         androidx.compose.foundation.layout.Box(Modifier.then(if (on && mark == "pill") Modifier.background(scheme.primary.copy(alpha = .16f), LookState.small) else Modifier).padding(horizontal = 14.dp, vertical = 4.dp)) {
-                            androidx.compose.material3.BadgedBox(badge = { badge(i).let { n -> if (n > 0) androidx.compose.material3.Badge { androidx.compose.material3.Text("$n") } } }) { Icon(icon, label, Modifier.size(24.dp), tint = tint) }
+                            androidx.compose.material3.BadgedBox(badge = { badge(i).let { n -> if (n > 0) androidx.compose.material3.Badge { androidx.compose.material3.Text("$n") } } }) { Icon(icon, label, Modifier.size(24.dp).then(if (on) Modifier.lookAnim("tab") else Modifier), tint = tint) }
                         }
                         if (labels == "always" || (labels == "selected" && on)) androidx.compose.material3.Text(LookState.tab(label), color = tint, maxLines = 1, softWrap = false,
                             style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp), letterSpacing = androidx.compose.ui.unit.TextUnit(0f, androidx.compose.ui.unit.TextUnitType.Sp)), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
@@ -364,7 +364,7 @@ internal object LookIcons {
     val bars = androidx.compose.foundation.layout.WindowInsets.navigationBars
     when {
         top -> row()
-        floating -> androidx.compose.material3.Surface(Modifier.windowInsetsPadding(bars).padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 4.dp).fillMaxWidth(), shape = LookState.panel,
+        floating -> androidx.compose.material3.Surface(Modifier.lookAnim("tabs").windowInsetsPadding(bars).padding(start = 14.dp, end = 14.dp, bottom = 10.dp, top = 4.dp).fillMaxWidth(), shape = LookState.panel,
             color = LocalBackdrop.current?.let { scheme.surfaceContainerHigh.compositeOver(it) } ?: scheme.surfaceContainerHigh, border = androidx.compose.foundation.BorderStroke((LookState.spec?.shape?.lineWidth ?: 1f).dp, line), shadowElevation = 6.dp) { row() }
         else -> androidx.compose.foundation.layout.Column(Modifier.background(LocalBackdrop.current?.copy(alpha = .86f) ?: scheme.background)) {
             androidx.compose.material3.HorizontalDivider(color = line)
@@ -385,7 +385,8 @@ internal object LookMotion : androidx.compose.ui.MotionDurationScale {
 }
 
 /** How one screen or tab gives way to the next: the theme's [kind] (slide, fade, rise, zoom, none), or [usual] without one. [back] is going back. */
-internal fun lookTransition(kind: String?, back: Boolean, usual: androidx.compose.animation.ContentTransform): androidx.compose.animation.ContentTransform {
+internal fun lookTransition(kind: String?, back: Boolean, usual: androidx.compose.animation.ContentTransform, own: Looks.Change? = null): androidx.compose.animation.ContentTransform {
+    if (own != null) return androidx.compose.animation.ContentTransform(lookEnterOf(own.enter, back), lookExitOf(own.exit, back))
     val t = androidx.compose.animation.core.tween<Float>(220); val out = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
     val move = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(260)
     return when (kind) {
@@ -400,12 +401,62 @@ internal fun lookTransition(kind: String?, back: Boolean, usual: androidx.compos
     }
 }
 
+internal fun lookEase(name: String): androidx.compose.animation.core.Easing = when (name) {
+    "linear" -> androidx.compose.animation.core.LinearEasing; "in" -> androidx.compose.animation.core.FastOutLinearInEasing
+    "out" -> androidx.compose.animation.core.LinearOutSlowInEasing; else -> androidx.compose.animation.core.FastOutSlowInEasing }
+// A theme's own transition, from its pose to the screen as it is and back. Going back, the sideways move is mirrored.
+private fun lookEnterOf(m: Looks.Move?, back: Boolean): androidx.compose.animation.EnterTransition {
+    m ?: return androidx.compose.animation.EnterTransition.None
+    val p = m.pose; val e = lookEase(m.ease); val side = if (back) -1f else 1f
+    var t = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(m.ms, m.delay, e), p.alpha ?: 1f)
+    if (p.x != null || p.y != null) t += androidx.compose.animation.slideIn(androidx.compose.animation.core.tween(m.ms, m.delay, e)) { androidx.compose.ui.unit.IntOffset((it.width * (p.x ?: 0f) * side).toInt(), (it.height * (p.y ?: 0f)).toInt()) }
+    if (p.scale != null) t += androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(m.ms, m.delay, e), p.scale)
+    return t
+}
+private fun lookExitOf(m: Looks.Move?, back: Boolean): androidx.compose.animation.ExitTransition {
+    m ?: return androidx.compose.animation.ExitTransition.None
+    val p = m.pose; val e = lookEase(m.ease); val side = if (back) -1f else 1f
+    var t = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(m.ms, m.delay, e), p.alpha ?: 1f)
+    if (p.x != null || p.y != null) t += androidx.compose.animation.slideOut(androidx.compose.animation.core.tween(m.ms, m.delay, e)) { androidx.compose.ui.unit.IntOffset((it.width * (p.x ?: 0f) * side).toInt(), (it.height * (p.y ?: 0f)).toInt()) }
+    if (p.scale != null) t += androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(m.ms, m.delay, e), p.scale)
+    return t
+}
+
+/** Plays the animation the theme wrote for [target] (see Looks.ANIMATED) on whatever this is put on. Does nothing without one. */
+internal fun Modifier.lookAnim(target: String): Modifier = composed {
+    val a = LookState.spec?.motion?.animations?.get(target) ?: return@composed this
+    if (a.loop != "none" && LookMotion.scaleFactor <= 0f) return@composed this
+    val t: androidx.compose.runtime.State<Float> = if (a.loop == "none") {
+        val once = remember(a) { androidx.compose.animation.core.Animatable(0f) }
+        androidx.compose.runtime.LaunchedEffect(a) { once.animateTo(1f, androidx.compose.animation.core.tween(a.ms, a.delay, androidx.compose.animation.core.LinearEasing)) }
+        once.asState()
+    } else androidx.compose.animation.core.rememberInfiniteTransition(label = target).animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+        androidx.compose.animation.core.tween(a.ms, a.delay, androidx.compose.animation.core.LinearEasing), if (a.loop == "reverse") androidx.compose.animation.core.RepeatMode.Reverse else androidx.compose.animation.core.RepeatMode.Restart), label = target)
+    val ease = lookEase(a.ease)
+    this.then(Modifier.graphicsLayer {
+        // Between the two keys either side of now, each value goes from one to the other; a value a key leaves out is the resting one.
+        val now = t.value; val keys = a.keys
+        val i = keys.indexOfLast { it.first <= now }.coerceIn(0, keys.size - 2); val (t0, p0) = keys[i]; val (t1, p1) = keys[i + 1]
+        val f = ease.transform(((now - t0) / (t1 - t0)).coerceIn(0f, 1f))
+        fun mix(from: Float?, to: Float?, rest: Float) = (from ?: rest) + ((to ?: rest) - (from ?: rest)) * f
+        alpha = mix(p0.alpha, p1.alpha, 1f); translationX = mix(p0.x, p1.x, 0f).dp.toPx(); translationY = mix(p0.y, p1.y, 0f).dp.toPx()
+        val s = mix(p0.scale, p1.scale, 1f); scaleX = s; scaleY = s; rotationZ = mix(p0.rotate, p1.rotate, 0f)
+    })
+}
+
 /** Brings a row or card in the way the theme has lists arrive. Does nothing without one. */
 internal fun Modifier.lookEnter(): Modifier = composed {
-    val kind = LookState.spec?.motion?.lists?.takeIf { it != "none" } ?: return@composed this
+    LookState.spec?.motion?.listsOwn?.let { m ->
+        val at = remember { androidx.compose.animation.core.Animatable(0f) }
+        androidx.compose.runtime.LaunchedEffect(Unit) { at.animateTo(1f, androidx.compose.animation.core.tween(m.ms, m.delay, lookEase(m.ease))) }
+        return@composed this.then(Modifier.graphicsLayer { val v = at.value; val p = m.pose
+            alpha = (p.alpha ?: 1f) + (1f - (p.alpha ?: 1f)) * v; translationX = (p.x ?: 0f).dp.toPx() * (1f - v); translationY = (p.y ?: 0f).dp.toPx() * (1f - v)
+            val s = (p.scale ?: 1f) + (1f - (p.scale ?: 1f)) * v; scaleX = s; scaleY = s; rotationZ = (p.rotate ?: 0f) * (1f - v) }).lookAnim("cards")
+    }
+    val kind = LookState.spec?.motion?.lists?.takeIf { it != "none" } ?: return@composed this.lookAnim("cards")
     val at = remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) { at.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
-    this.then(Modifier.graphicsLayer {
+    this.lookAnim("cards").then(Modifier.graphicsLayer {
         val v = at.value; alpha = v
         when (kind) { "rise" -> translationY = (1f - v) * 18.dp.toPx(); "slide" -> translationX = (1f - v) * 28.dp.toPx(); "zoom" -> { scaleX = .92f + .08f * v; scaleY = .92f + .08f * v } }
     })
@@ -430,7 +481,7 @@ internal fun Modifier.lookEnter(): Modifier = composed {
             shift = 0f
         }
     }
-    androidx.compose.foundation.layout.Box(modifier) {
+    androidx.compose.foundation.layout.Box(modifier.lookAnim("title")) {
         if (shift != 0f) {
             androidx.compose.material3.Text(text, style = style, color = scheme.secondary.copy(alpha = .8f), maxLines = 1, softWrap = false, modifier = Modifier.graphicsLayer { translationX = shift.dp.toPx(); translationY = 1.dp.toPx() })
             androidx.compose.material3.Text(text, style = style, color = scheme.primary.copy(alpha = .8f), maxLines = 1, softWrap = false, modifier = Modifier.graphicsLayer { translationX = -shift.dp.toPx() })

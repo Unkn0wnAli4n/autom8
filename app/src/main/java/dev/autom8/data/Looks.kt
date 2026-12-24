@@ -65,6 +65,9 @@ object Looks {
     val HIDEABLE = setOf("automations.search", "addons.about", "data.search", "settings.search", "settings.help")
     val TRANSITIONS = listOf("slide", "fade", "rise", "zoom", "none")
     val EFFECTS = listOf("scan", "flicker", "glitch", "drift", "pulse")
+    /** The parts of the interface a theme can give an animation of its own. */
+    val ANIMATED = listOf("title", "action", "tab", "tabs", "icons", "cards", "background", "header")
+    val EASES = listOf("linear", "in", "out", "inOut")
 
     /** Bumped whenever a pack is added, removed or picked, so what is drawn can follow. */
     val changes = androidx.compose.runtime.mutableIntStateOf(0)
@@ -114,9 +117,18 @@ object Looks {
      * arrives: slide, fade, rise, zoom or none; [lists] how rows arrive: none, fade, rise, slide or zoom; [press] what a
      * pressed button does: shrink, grow or none; [effects] are extra movement the theme adds.
      */
-    class Motion(val speed: Float? = null, val pages: String? = null, val tabs: String? = null, val lists: String? = null, val press: String? = null, val effects: Set<String> = emptySet()) {
-        val set get() = speed != null || pages != null || tabs != null || lists != null || press != null || effects.isNotEmpty()
+    class Motion(val speed: Float? = null, val pages: String? = null, val tabs: String? = null, val lists: String? = null, val press: String? = null, val effects: Set<String> = emptySet(),
+                 val pagesOwn: Change? = null, val tabsOwn: Change? = null, val listsOwn: Move? = null, val animations: Map<String, Anim> = emptyMap()) {
+        val set get() = speed != null || pages != null || tabs != null || lists != null || press != null || effects.isNotEmpty() || pagesOwn != null || tabsOwn != null || listsOwn != null || animations.isNotEmpty()
     }
+    /** How something is drawn at one moment: see-through to solid ([alpha]), moved ([x], [y]), sized ([scale]) and turned ([rotate], degrees). Null leaves it as it is. */
+    class Pose(val alpha: Float? = null, val x: Float? = null, val y: Float? = null, val scale: Float? = null, val rotate: Float? = null)
+    /** A move to or from [pose] over [ms] milliseconds after [delay], eased by [ease]. */
+    class Move(val ms: Int, val ease: String, val delay: Int, val pose: Pose)
+    /** A transition a theme wrote itself: what arrives starts at [enter]'s pose, what leaves ends at [exit]'s. x and y are parts of the screen's width and height. */
+    class Change(val enter: Move?, val exit: Move?)
+    /** An animation a theme wrote itself: poses at points ([at], 0 to 1) along [ms] milliseconds. [loop] is none (played once when shown), restart or reverse. */
+    class Anim(val ms: Int, val ease: String, val loop: String, val delay: Int, val keys: List<Pair<Float, Pose>>)
     /** What shows while the app opens: a picture (still or moving) on [colour], a line of [text], for [ms] milliseconds. */
     class Splash(val image: String?, val fit: String, val colour: Long?, val text: String, val ms: Int, val enter: String, val exit: String, val bar: Boolean)
     /** A picture: a file in images/ or, for the overlay, a drawn [pattern] (scanlines, grid). [fit] is cover, fit or tile. */
@@ -187,8 +199,25 @@ object Looks {
             if (order.isNotEmpty() || hide.isNotEmpty() || view != null) screens[name] = Screen(order, hide, view)
         } }
         val mo = m.optJSONObject("motion") ?: JSONObject()
-        val motion = Motion(num(mo, "speed", 0.0, 3.0), one(mo, "pages", *TRANSITIONS.toTypedArray()), one(mo, "tabs", *TRANSITIONS.toTypedArray()),
-            one(mo, "lists", "none", "fade", "rise", "slide", "zoom"), one(mo, "press", "shrink", "grow", "none"), many(mo, "effects", EFFECTS)?.toSet().orEmpty())
+        // far is how far x and y may go: parts of the screen for a transition, dp for a row or an animation.
+        fun pose(o: JSONObject, far: Double) = Pose(num(o, "alpha", 0.0, 1.0), num(o, "x", -far, far), num(o, "y", -far, far), num(o, "scale", 0.0, 3.0), num(o, "rotate", -360.0, 360.0))
+        fun move(o: JSONObject?, far: Double): Move? = o?.let { Move((num(it, "ms", 0.0, 2000.0) ?: 260f).toInt(), one(it, "ease", *EASES.toTypedArray()) ?: "inOut", (num(it, "delay", 0.0, 2000.0) ?: 0f).toInt(), pose(it, far)) }
+        fun change(key: String): Change? = (mo.opt(key) as? JSONObject)?.let { o -> Change(move(o.optJSONObject("enter"), 1.0), move(o.optJSONObject("exit"), 1.0)) }
+        fun preset(key: String, allowed: List<String>): String? = if (mo.opt(key) is JSONObject) null else one(mo, key, *allowed.toTypedArray())
+        val animations = linkedMapOf<String, Anim>()
+        mo.optJSONObject("animations")?.let { all -> for (name in all.keys()) {
+            require(name in ANIMATED) { "theme.json: \"animations\" can hold ${ANIMATED.joinToString()}" }
+            val o = all.optJSONObject(name) ?: error("theme.json: the $name animation must be an object")
+            val ks = o.optJSONArray("keys") ?: error("theme.json: the $name animation needs \"keys\"")
+            require(ks.length() in 2..16) { "theme.json: the $name animation needs 2 to 16 keys" }
+            val keys = (0 until ks.length()).map { i -> val k = ks.optJSONObject(i) ?: error("theme.json: each key of the $name animation must be an object")
+                (num(k, "at", 0.0, 1.0) ?: error("theme.json: each key of the $name animation needs \"at\", from 0 to 1")) to pose(k, 400.0) }
+            require(keys.zipWithNext().all { (a, b) -> a.first < b.first }) { "theme.json: the keys of the $name animation must go up in \"at\"" }
+            animations[name] = Anim((num(o, "ms", 100.0, 60000.0) ?: 1000f).toInt(), one(o, "ease", *EASES.toTypedArray()) ?: "linear", one(o, "loop", "none", "restart", "reverse") ?: "none", (num(o, "delay", 0.0, 10000.0) ?: 0f).toInt(), keys)
+        } }
+        val motion = Motion(num(mo, "speed", 0.0, 3.0), preset("pages", TRANSITIONS), preset("tabs", TRANSITIONS),
+            preset("lists", listOf("none", "fade", "rise", "slide", "zoom")), one(mo, "press", "shrink", "grow", "none"), many(mo, "effects", EFFECTS)?.toSet().orEmpty(),
+            change("pages"), change("tabs"), move(mo.opt("lists") as? JSONObject, 400.0), animations)
         val splash = m.optJSONObject("splash")?.let { o ->
             val image = o.optString("image").takeIf { it.isNotEmpty() }?.also { require(IMAGE_FILE.matches(it)) { "theme.json: the splash picture must be a PNG, JPEG, WebP or GIF in images/" } }
             val text = o.optString("text").also { require(it.length <= 40 && it.none { c -> c.isISOControl() }) { "theme.json: the splash \"text\" can be up to 40 characters" } }

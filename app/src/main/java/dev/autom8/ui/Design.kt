@@ -337,7 +337,7 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
 @Composable internal fun Section(title: String, action: String? = null, onClick: () -> Unit = {}) = SectionHeader(title, action = action, onAction = onClick)
 
 @Composable internal fun IconBadge(icon: ImageVector, tint: Color, size: Int = 40) {
-    Box(Modifier.size(size.dp).clip(Square).background(tint.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+    Box(Modifier.lookAnim("icons").size(size.dp).clip(Square).background(tint.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size((size * .55).dp))
     }
 }
