@@ -209,8 +209,9 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
     var shelves by remember { mutableStateOf<Result<Pair<List<Library.Shelf>, Int>>?>(null) }
     LaunchedEffect(kind, page, again) { if (kind == "collections") { shelves = null; shelves = withContext(Dispatchers.IO) { runCatching { Library.collections(app, page) } } } }
     val inbox = Library.inbox.value
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 32.dp)) {
-        // Updates are in the bell at the top.
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(LookState.margin, 10.dp, LookState.margin, 32.dp)) {
+        // The parts of the page in the order the theme in use puts them. Updates are in the bell at the top.
+        LookState.parts("library").forEach { part -> when (part) { "inbox" ->
         if (inbox.isNotEmpty()) item("inbox") {
             SectionHeader("Sent to this phone", Modifier.testTag("library_inbox"))
             RowGroup { inbox.forEachIndexed { i, e ->
@@ -220,6 +221,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
             } }
             Spacer(Modifier.height(14.dp))
         }
+        "search" ->
         item("search") {
             OutlinedTextField(query, { query = it.take(60); page = 1 }, modifier = Modifier.fillMaxWidth().testTag("library_search"), singleLine = true, placeholder = { Text("Search the library") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = ""; page = 1 }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null)
@@ -231,6 +233,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
             }
             Spacer(Modifier.height(10.dp))
         }
+        "results" -> {
         val r = result
         val sh = shelves
         if (kind == "collections") when {
@@ -257,6 +260,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
                 if (p.pages > 1) item("pages") { Pager(p.page, p.pages) { page = it } }
             }
         }
+        } } }
     }
 }
 

@@ -13,8 +13,10 @@ import dev.autom8.Autom8App
 
 /** The Add-ons tab: extra features installed from a file. They are made outside the app. */
 @Composable internal fun AddonsScreen(modifier: Modifier, app: Autom8App, onMessage: (String) -> Unit) {
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 10.dp, 16.dp, 128.dp)) {
-        Text("Add-ons are extra features for Autom8. Install one from the Library tab or from a file.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        UserAddonsSection(app, onMessage)
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(LookState.margin, 10.dp, LookState.margin, 128.dp)) {
+        LookState.parts("addons").forEach { part ->
+            if (part == "about") Text("Add-ons are extra features for Autom8. Install one from the Library tab or from a file.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else UserAddonsSection(app, onMessage)
+        }
     }
 }

@@ -15,6 +15,12 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
+import kotlinx.coroutines.launch
+import androidx.compose.ui.composed
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Shapes
@@ -35,6 +41,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.compositionContext
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -88,6 +96,21 @@ internal object LookState {
     val panel: CornerBasedShape get() { Looks.changes.intValue; return current?.panel ?: defaultPanel }
     val outlines: Boolean get() { Looks.changes.intValue; return current?.spec?.outlines != false }
     val spec: Looks.ThemeSpec? get() { Looks.changes.intValue; return current?.spec }
+    /** The parts of [screen] in the order the theme puts them, without the ones it leaves out. */
+    fun parts(screen: String): List<String> {
+        val all = Looks.SCREENS[screen].orEmpty(); val s = spec?.screens?.get(screen) ?: return all
+        return (s.order + all.filter { it !in s.order }).filter { it !in s.hide }
+    }
+    /** Space at the sides of a page, and between the cards on it. */
+    val margin: androidx.compose.ui.unit.Dp get() = (spec?.layout?.margin ?: 16f).dp
+    fun gap(usual: Int): androidx.compose.ui.unit.Dp = (spec?.layout?.gap ?: usual.toFloat()).dp
+    /** Whether the theme adds the moving [effect], and movement is allowed on this phone. */
+    fun effect(effect: String): Boolean = spec?.motion?.effects?.contains(effect) == true && LookMotion.scaleFactor > 0f
+    /** The theme whose opening screen is showing. */
+    val splash = androidx.compose.runtime.mutableStateOf<Loaded?>(null)
+    private var opened = false
+    /** Shows the picked theme's opening screen, once for each time the app is started. */
+    fun open(context: Context) { if (opened) return; opened = true; splash.value = load(context)?.takeIf { it.spec.splash != null } }
     /** A page title as the theme writes it. */
     fun title(s: String): String = spec?.text?.let { t -> t.titlePrefix + (if ("titles" in t.caps) s.uppercase() else s) + t.titleSuffix } ?: s
     /** A tab's name as the theme writes it. */
@@ -154,13 +177,18 @@ internal fun ColorScheme.role(name: String?): Color? = when (name) {
     }
 }
 
-/** A theme's background picture under [content] and its overlay over it. */
-@Composable internal fun LookFrame(l: LookState.Loaded, backdrop: Color, content: @Composable () -> Unit) {
-    val art = l.spec.art
+/** A theme's background picture under [content] and its overlay over it; just [content] when [l] is null. */
+@Composable internal fun LookFrame(l: LookState.Loaded?, backdrop: Color, content: @Composable () -> Unit) {
+    val art = l?.spec?.art ?: Looks.Art()
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(backdrop)) {
-        art.background?.image?.let { LookPicture(l.file(it), Modifier.matchParentSize(), art.background.fit, art.background.opacity) }
-        androidx.compose.runtime.CompositionLocalProvider(LocalBackdrop provides backdrop) { content() }
-        art.overlay?.let { o ->
+        if (l != null) art.background?.image?.let { name ->
+            // Drifting: the picture a little larger than the screen, sliding slowly from side to side.
+            val drift = if (LookState.effect("drift")) androidx.compose.animation.core.rememberInfiniteTransition(label = "drift").animateFloat(-1f, 1f,
+                androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(26000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "drift") else null
+            LookPicture(l.file(name), Modifier.matchParentSize().then(if (drift == null) Modifier else Modifier.graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; translationX = drift.value * size.width * .05f; translationY = -drift.value * size.height * .02f }), art.background.fit, art.background.opacity)
+        }
+        androidx.compose.runtime.CompositionLocalProvider(LocalBackdrop provides if (l != null) backdrop else null) { content() }
+        if (l != null) art.overlay?.let { o ->
             if (o.image != null) LookPicture(l.file(o.image), Modifier.matchParentSize(), o.fit, o.opacity)
             else { val ink = androidx.compose.material3.MaterialTheme.colorScheme.onBackground
                 androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
@@ -168,6 +196,19 @@ internal fun ColorScheme.role(name: String?): Color? = when (name) {
                     var y = 0f; while (y < size.height) { drawLine(c, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), 1.dp.toPx()); y += step }
                     if (o.pattern == "grid") { var x = 0f; while (x < size.width) { drawLine(c, androidx.compose.ui.geometry.Offset(x, 0f), androidx.compose.ui.geometry.Offset(x, size.height), 1.dp.toPx()); x += step } }
                 } }
+        }
+        val scan = LookState.effect("scan"); val flicker = LookState.effect("flicker")
+        if (scan || flicker) {
+            val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "effects")
+            val sweep = t.animateFloat(-.2f, 1.6f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(5200, easing = androidx.compose.animation.core.LinearEasing)), label = "scan")
+            val dim = t.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(7000, easing = androidx.compose.animation.core.LinearEasing)), label = "flicker")
+            val glow = androidx.compose.material3.MaterialTheme.colorScheme.primary
+            androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+                if (scan) { val y = sweep.value * size.height; val h = 90.dp.toPx()
+                    drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, glow.copy(alpha = .07f), glow.copy(alpha = .16f), Color.Transparent), y - h, y), androidx.compose.ui.geometry.Offset(0f, y - h), androidx.compose.ui.geometry.Size(size.width, h)) }
+                // Two short dips in brightness in each round.
+                if (flicker) { val v = dim.value; if (v in .40f..(.415f) || v in .44f..(.47f) || v in .83f..(.845f)) drawRect(Color.Black.copy(alpha = .10f)) }
+            }
         }
     }
 }
@@ -315,7 +356,7 @@ internal object LookIcons {
                         if (labels == "always" || (labels == "selected" && on)) androidx.compose.material3.Text(LookState.tab(label), color = tint, maxLines = 1, softWrap = false,
                             style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(fontSize = androidx.compose.ui.unit.TextUnit(10f, androidx.compose.ui.unit.TextUnitType.Sp), letterSpacing = androidx.compose.ui.unit.TextUnit(0f, androidx.compose.ui.unit.TextUnitType.Sp)), fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
                     }
-                    if (on && (mark == "line" || mark == "block")) androidx.compose.foundation.layout.Box(Modifier.align(if (top) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.TopCenter).fillMaxWidth(.6f).height(2.dp).background(scheme.primary))
+                    if (on && (mark == "line" || mark == "block")) androidx.compose.foundation.layout.Box(Modifier.align(if (top) androidx.compose.ui.Alignment.BottomCenter else androidx.compose.ui.Alignment.TopCenter).fillMaxWidth(.6f).height(2.dp).background(scheme.primary.copy(alpha = lookPulse())))
                 }
             }
         }
@@ -329,5 +370,120 @@ internal object LookIcons {
             androidx.compose.material3.HorizontalDivider(color = line)
             androidx.compose.foundation.layout.Box(Modifier.windowInsetsPadding(bars)) { row() }
         }
+    }
+}
+
+/** How long the app's animations run, by the phone's own setting and the theme's speed. One second of animation takes [scaleFactor] seconds. */
+internal object LookMotion : androidx.compose.ui.MotionDurationScale {
+    /** The phone's animation scale: 0 when animations are switched off in its settings. */
+    @Volatile var system = 1f
+    override val scaleFactor: Float get() {
+        val speed = LookState.current?.spec?.motion?.speed ?: return system
+        return if (speed <= 0f) 0f else system / speed.coerceAtLeast(.25f)
+    }
+    fun read(context: Context) { system = runCatching { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f) }
+}
+
+/** How one screen or tab gives way to the next: the theme's [kind] (slide, fade, rise, zoom, none), or [usual] without one. [back] is going back. */
+internal fun lookTransition(kind: String?, back: Boolean, usual: androidx.compose.animation.ContentTransform): androidx.compose.animation.ContentTransform {
+    val t = androidx.compose.animation.core.tween<Float>(220); val out = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140))
+    val move = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(260)
+    return when (kind) {
+        "none" -> androidx.compose.animation.ContentTransform(androidx.compose.animation.EnterTransition.None, androidx.compose.animation.ExitTransition.None)
+        "fade" -> androidx.compose.animation.ContentTransform(androidx.compose.animation.fadeIn(t), out)
+        "slide" -> androidx.compose.animation.ContentTransform(androidx.compose.animation.fadeIn(t) + androidx.compose.animation.slideInHorizontally(move) { if (back) -it / 3 else it / 3 },
+            out + androidx.compose.animation.slideOutHorizontally(move) { if (back) it / 3 else -it / 3 })
+        "rise" -> androidx.compose.animation.ContentTransform(androidx.compose.animation.fadeIn(t) + androidx.compose.animation.slideInVertically(move) { if (back) -it / 8 else it / 8 }, out)
+        "zoom" -> androidx.compose.animation.ContentTransform(androidx.compose.animation.fadeIn(t) + androidx.compose.animation.scaleIn(t, if (back) 1.08f else .9f),
+            out + androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(140), if (back) .92f else 1.06f))
+        else -> usual
+    }
+}
+
+/** Brings a row or card in the way the theme has lists arrive. Does nothing without one. */
+internal fun Modifier.lookEnter(): Modifier = composed {
+    val kind = LookState.spec?.motion?.lists?.takeIf { it != "none" } ?: return@composed this
+    val at = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { at.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    this.then(Modifier.graphicsLayer {
+        val v = at.value; alpha = v
+        when (kind) { "rise" -> translationY = (1f - v) * 18.dp.toPx(); "slide" -> translationX = (1f - v) * 28.dp.toPx(); "zoom" -> { scaleX = .92f + .08f * v; scaleY = .92f + .08f * v } }
+    })
+}
+
+/** A value going up and down between [low] and 1 while the theme's pulse effect is on, else 1. */
+@Composable internal fun lookPulse(low: Float = .35f): Float {
+    if (!LookState.effect("pulse")) return 1f
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse")
+    return t.animateFloat(low, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1100), androidx.compose.animation.core.RepeatMode.Reverse), label = "pulse").value
+}
+
+/** A page title. With the theme's glitch effect it jumps apart into its colours for a moment now and then. */
+@Composable internal fun LookTitle(text: String, modifier: Modifier = Modifier) {
+    val style = androidx.compose.material3.MaterialTheme.typography.titleLarge; val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    var shift by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    if (LookState.effect("glitch")) androidx.compose.runtime.LaunchedEffect(text) {
+        val r = kotlin.random.Random(text.hashCode())
+        while (true) {
+            kotlinx.coroutines.delay(2200L + r.nextInt(3800))
+            repeat(2 + r.nextInt(3)) { shift = (r.nextFloat() - .5f) * 10f; kotlinx.coroutines.delay(45L + r.nextInt(50)) }
+            shift = 0f
+        }
+    }
+    androidx.compose.foundation.layout.Box(modifier) {
+        if (shift != 0f) {
+            androidx.compose.material3.Text(text, style = style, color = scheme.secondary.copy(alpha = .8f), maxLines = 1, softWrap = false, modifier = Modifier.graphicsLayer { translationX = shift.dp.toPx(); translationY = 1.dp.toPx() })
+            androidx.compose.material3.Text(text, style = style, color = scheme.primary.copy(alpha = .8f), maxLines = 1, softWrap = false, modifier = Modifier.graphicsLayer { translationX = -shift.dp.toPx() })
+        }
+        androidx.compose.material3.Text(text, style = style, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { translationX = shift.dp.toPx() / 4f })
+    }
+}
+
+/** A theme's opening screen over everything: its picture and line of text, gone after its time or at a tap. */
+@Composable internal fun LookSplash(l: LookState.Loaded, onDone: () -> Unit) {
+    val s = l.spec.splash ?: return onDone()
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val back = s.colour?.let { Color(it) } ?: LocalBackdrop.current ?: scheme.background
+    val shown = remember { androidx.compose.animation.core.Animatable(if (s.enter == "none") 1f else 0f) }
+    val leaving = remember { androidx.compose.animation.core.Animatable(0f) }
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    var skip by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        launch { shown.animateTo(1f, androidx.compose.animation.core.tween(380)) }
+        // The time is counted on the clock, so it holds for as long as the theme says even with animations off.
+        val start = android.os.SystemClock.uptimeMillis()
+        while (!skip && android.os.SystemClock.uptimeMillis() - start < s.ms) { progress.snapTo(((android.os.SystemClock.uptimeMillis() - start) / s.ms.toFloat()).coerceIn(0f, 1f)); kotlinx.coroutines.delay(16) }
+        progress.snapTo(1f)
+        if (s.exit != "none") leaving.animateTo(1f, androidx.compose.animation.core.tween(320))
+        onDone()
+    }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().graphicsLayer {
+        val out = leaving.value; alpha = 1f - out
+        when (s.exit) { "zoom" -> { scaleX = 1f + out * .25f; scaleY = 1f + out * .25f }; "slide" -> translationY = -out * size.height }
+    }.background(back).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null, onClickLabel = "Skip") { skip = true }) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().graphicsLayer {
+            val v = shown.value; alpha = v
+            when (s.enter) { "zoom" -> { scaleX = .85f + .15f * v; scaleY = .85f + .15f * v }; "rise" -> translationY = (1f - v) * 40.dp.toPx() }
+        }) {
+            s.image?.let { LookPicture(l.file(it), Modifier.fillMaxSize(), s.fit) }
+            androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars).padding(start = 32.dp, end = 32.dp, bottom = 56.dp),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+                if (s.text.isNotEmpty()) androidx.compose.material3.Text(s.text, style = androidx.compose.material3.MaterialTheme.typography.labelLarge, color = scheme.onBackground, maxLines = 2, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (s.bar) androidx.compose.foundation.layout.Box(Modifier.padding(top = 14.dp).fillMaxWidth(.6f).height(3.dp).background(scheme.onBackground.copy(alpha = .16f))) {
+                    androidx.compose.foundation.layout.Box(Modifier.fillMaxHeight().fillMaxWidth(progress.value).background(scheme.primary))
+                }
+            }
+        }
+    }
+}
+
+/** Lets a theme set the speed of every animation in an activity's screens. Call before its content is set. */
+object Motion {
+    /** Reads the phone's own animation setting again. */
+    fun read(context: Context) = LookMotion.read(context)
+    fun attach(activity: androidx.activity.ComponentActivity) {
+        LookMotion.read(activity)
+        val root = activity.findViewById<android.view.View>(android.R.id.content)
+        runCatching { root.compositionContext = root.createLifecycleAwareWindowRecomposer(LookMotion, activity.lifecycle) }
     }
 }

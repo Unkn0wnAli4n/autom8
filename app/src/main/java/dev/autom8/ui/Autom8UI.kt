@@ -55,6 +55,8 @@ internal sealed interface Overlay {
 @Composable fun Autom8UI(app: Autom8App) {
     var theme by remember { mutableStateOf(app.db.get("settings", "theme") as? String ?: "system") }
     var dynamic by remember { mutableStateOf(app.db.get("settings", "dynamicColor") as? Boolean ?: false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { LookState.open(context); 0 }
     Autom8Theme(theme, dynamic, frame = true) {
         var page by rememberSaveable { mutableIntStateOf(0) }
         // The tabs you came through, so back returns to the one before (like a browser), then to Automations, then leaves.
@@ -108,7 +110,7 @@ internal sealed interface Overlay {
                 val back = targetState == "main"
                 val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.spring(stiffness = 400f, dampingRatio = .9f)) { if (back) -it / 5 else it / 4 }
                 val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)) + androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(220)) { if (back) it / 4 else -it / 5 }
-                enter togetherWith exit
+                lookTransition(LookState.spec?.motion?.pages, back, enter togetherWith exit)
             }) { key ->
             val a = if (key.startsWith("editor:")) app.db.automation(key.removePrefix("editor:")) else null
             when {
@@ -158,34 +160,38 @@ internal sealed interface Overlay {
                     }
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
-                Scaffold(
-                    topBar = {
+                // The title bar, which a theme can move to the bottom of the screen.
+                val low = lay?.bar == "bottom"
+                val bar: @Composable () -> Unit = {
                         val header = LookState.current?.let { l -> l.spec.art.header?.image?.let { l.file(it) to l.spec.art.header } }
                         val barColors = TopAppBarDefaults.topAppBarColors(containerColor = if (header != null) Color.Transparent else MaterialTheme.colorScheme.background)
-                        val barInsets = if (wide) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End) else TopAppBarDefaults.windowInsets
-                        val title: @Composable () -> Unit = { Text(LookState.title(destinations[page].label), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                        val actions: @Composable RowScope.() -> Unit = {
-                                IconButton(onClick = { openDocs(null) }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Docs") }
-                                IconButton(onClick = { settings = "" }) { Icon(Icons.Outlined.Settings, "Settings") }
-                                InboxButton(app) { inboxOpen = true }
-                                ProfileButton(app)
-                        }
-                        Column { Box {
+                        val barInsets = if (low) WindowInsets(0) else if (wide) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End) else TopAppBarDefaults.windowInsets
+                        val title: @Composable () -> Unit = { LookTitle(LookState.title(destinations[page].label)) }
+                        val buttons = remember(lay?.actions) { lay?.actions ?: dev.autom8.data.Looks.ACTIONS }
+                        val actions: @Composable RowScope.() -> Unit = { buttons.forEach { b -> when (b) {
+                                "docs" -> IconButton(onClick = { openDocs(null) }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Docs") }
+                                "settings" -> IconButton(onClick = { settings = "" }) { Icon(Icons.Outlined.Settings, "Settings") }
+                                "inbox" -> InboxButton(app) { inboxOpen = true }
+                                "profile" -> ProfileButton(app)
+                        } } }
+                        val line = (MaterialTheme.colorScheme.role(LookState.spec?.shape?.lineColour) ?: MaterialTheme.colorScheme.outlineVariant).let { c -> if (LookState.spec?.shape?.lineColour != null) c.copy(alpha = c.alpha * lookPulse(.45f)) else c }
+                        Column(if (low) Modifier.background(LocalBackdrop.current?.copy(alpha = .86f) ?: MaterialTheme.colorScheme.background) else Modifier) {
+                            if (low) HorizontalDivider(color = line)
+                            Box {
                             header?.let { (file, pic) -> LookPicture(file, Modifier.matchParentSize(), pic.fit, pic.opacity) }
                             if (lay?.title == "center") CenterAlignedTopAppBar(title = title, actions = actions, colors = barColors, windowInsets = barInsets)
-                            else TopAppBar(
-                            title = title,
-                            actions = {
-                                IconButton(onClick = { openDocs(null) }) { Icon(Icons.AutoMirrored.Outlined.MenuBook, "Docs") }
-                                IconButton(onClick = { settings = "" }) { Icon(Icons.Outlined.Settings, "Settings") }
-                                InboxButton(app) { inboxOpen = true }
-                                ProfileButton(app)
-                            },
-                            colors = barColors,
-                            windowInsets = barInsets
-                        ) }; if (!wide && lay?.nav == "top") tabs(true); HorizontalDivider(color = MaterialTheme.colorScheme.role(LookState.spec?.shape?.lineColour) ?: MaterialTheme.colorScheme.outlineVariant) }
-                    },
-                    bottomBar = { if (!wide && lay?.nav == "top") Unit else if (!wide && ownTabs) tabs(false) else if (!wide) {
+                            else TopAppBar(title = title, actions = actions, colors = barColors, windowInsets = barInsets)
+                            }
+                            if (!wide && lay?.nav == "top") tabs(true)
+                            if (!low) HorizontalDivider(color = line)
+                            // At the bottom with no tab bar under it, it keeps clear of the phone's own navigation.
+                            else if (wide || lay?.nav == "top") Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+                        }
+                }
+                Scaffold(
+                    topBar = { if (!low) bar() },
+                    bottomBar = { Column { if (low) bar()
+                        if (!wide && lay?.nav == "top") Unit else if (!wide && ownTabs) tabs(false) else if (!wide) {
                         Column { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         NavigationBar(containerColor = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
                             destinations.forEachIndexed { i, d ->
@@ -194,7 +200,7 @@ internal sealed interface Overlay {
                                     colors = NavigationBarItemDefaults.colors(indicatorColor = Color.Transparent, selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary, unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant, unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant))
                             }
                         } }
-                    } },
+                    } } },
                     floatingActionButtonPosition = when (lay?.action) { "center" -> FabPosition.Center; "start" -> FabPosition.Start; else -> FabPosition.End },
                     floatingActionButton = { if (!wide) {
                         androidx.compose.animation.AnimatedVisibility(page == AUTOMATIONS_TAB, enter = androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = .6f)) + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut()) {
@@ -213,7 +219,7 @@ internal sealed interface Overlay {
                     // The page starts right by the rail; only on very wide screens (tablets) are lines kept from getting too long.
                     val m = Modifier.padding(padding).widthIn(max = 1200.dp)
                     androidx.compose.animation.AnimatedContent(page, label = "tab", transitionSpec = {
-                        (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                        lookTransition(LookState.spec?.motion?.tabs, order.indexOf(targetState) < order.indexOf(initialState), (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, delayMillis = 60)) + androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(260)) { it / 24 }) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)))
                     }) { tab ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
                     when (tab) {
@@ -256,6 +262,8 @@ internal sealed interface Overlay {
         Setup.goTo.value?.let { where -> LaunchedEffect(where) { Setup.queue.clear(); Setup.goTo.value = null; docs = null; editing = null; settings = where } }
         // A file opened with Autom8 from Files, a browser, a chat or the library: ask, then add it.
         dev.autom8.MainActivity.opened.value?.let { uri -> OpenedFileDialog(app, uri) { text, addon, one -> dev.autom8.system.Library.arrived(app, uri, addon || one != null || (text != null && !text.contains("couldn't") && !text.contains("isn't"))); dev.autom8.MainActivity.opened.value = dev.autom8.system.Library.next()?.let { android.net.Uri.fromFile(it) }; if (addon || one != null) dev.autom8.system.Library.open.value = null; text?.let { message = it }; if (addon) { settings = null; docs = null; editing = null; page = ADDONS_TAB }; one?.let { settings = null; docs = null; editing = null; page = 0 }; revision++ } }
+        // The picked theme's opening screen, over the app while it starts.
+        LookState.splash.value?.let { l -> LookSplash(l) { LookState.splash.value = null } }
         if (aiBuilder) AiBuilderDialog(app, { aiBuilder = false }) { aiBuilder = false; editing = it.id }
         if (creating) CreateAutomationSheet(app,
             onDismiss = { creating = false },

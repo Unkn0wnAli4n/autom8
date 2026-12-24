@@ -163,10 +163,11 @@ internal val Themes = listOf(
         var c = view.context; while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
         (c as? android.app.Activity)?.window?.let { w -> androidx.core.view.WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = lightBars; isAppearanceLightNavigationBars = lightBars } }
     }
-    val art = look?.takeIf { frame && it.spec.art.set }
+    val art = look?.takeIf { frame && (it.spec.art.set || it.spec.motion.effects.isNotEmpty()) }
     // Pages are see-through over a background picture, which is drawn once behind them all.
     MaterialTheme(colorScheme = if (art?.spec?.art?.background != null) scheme.copy(background = Color.Transparent) else scheme, shapes = lookShapes(Autom8Shapes, look), typography = lookType(Autom8Type, look)) {
-        if (art != null) LookFrame(art, scheme.background, content) else content()
+        // The same frame with or without art, so switching themes keeps what the screens remember.
+        if (frame) LookFrame(art, scheme.background, content) else content()
     }
 }
 
@@ -324,8 +325,10 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
 // ---------------------------------------------------------------- Components
 
 @Composable internal fun SectionHeader(title: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) {
+    val side = LookState.spec?.layout?.sections
     Row(modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = androidx.compose.ui.unit.TextUnit(1.1f, androidx.compose.ui.unit.TextUnitType.Sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(title.uppercase(), style = MaterialTheme.typography.labelMedium, letterSpacing = androidx.compose.ui.unit.TextUnit(1.1f, androidx.compose.ui.unit.TextUnitType.Sp), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
+            textAlign = when (side) { "center" -> androidx.compose.ui.text.style.TextAlign.Center; "end" -> androidx.compose.ui.text.style.TextAlign.End; else -> androidx.compose.ui.text.style.TextAlign.Start })
         action?.let { TextButton(onClick = onAction, contentPadding = PaddingValues(horizontal = 8.dp)) { Text(it) } }
     }
 }
@@ -354,20 +357,23 @@ internal fun triggerLabel(s: String) = triggerInfo(s).label
         Modifier.fillMaxWidth().then(press).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        icon?.let { IconBadge(it, tint, 36); Spacer(Modifier.width(14.dp)) }
+        // The theme can put a row's icon at the far side, or leave icons out.
+        val iconAt = LookState.spec?.layout?.rowIcon ?: "start"
+        if (iconAt == "start") icon?.let { IconBadge(it, tint, 36); Spacer(Modifier.width(14.dp)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             below?.let { Spacer(Modifier.height(6.dp)); it() }
         }
         if (trailing != null) { Spacer(Modifier.width(8.dp)); trailing() }
-        else if (onClick != null) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        else if (onClick != null && !(iconAt == "end" && icon != null)) Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (iconAt == "end") icon?.let { Spacer(Modifier.width(12.dp)); IconBadge(it, tint, 36) }
     }
 }
 
 /** Groups rows into one rounded surface, iOS/Material settings style. */
 @Composable internal fun RowGroup(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(modifier.fillMaxWidth(), shape = Square, color = MaterialTheme.colorScheme.surfaceContainerLow, border = rule()) {
+    Surface(modifier.fillMaxWidth().lookEnter(), shape = Square, color = MaterialTheme.colorScheme.surfaceContainerLow, border = rule()) {
         Column(content = content)
     }
 }
@@ -589,8 +595,10 @@ internal val MenuDivider = MenuAction("-", Icons.Outlined.Remove) {}
 
 /** Springy shrink while pressed. Observes touches without consuming them, so clicks and long-presses still work. */
 internal fun Modifier.pressScale(pressed: Float = .97f): Modifier = composed {
+    val how = LookState.spec?.motion?.press
+    if (how == "none") return@composed this
     var down by remember { mutableStateOf(false) }
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (down) pressed else 1f, androidx.compose.animation.core.spring(dampingRatio = .55f, stiffness = 600f), label = "press")
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (!down) 1f else if (how == "grow") 2f - pressed else pressed, androidx.compose.animation.core.spring(dampingRatio = .55f, stiffness = 600f), label = "press")
     this.pointerInput(Unit) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)

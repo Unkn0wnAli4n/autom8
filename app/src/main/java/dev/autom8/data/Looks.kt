@@ -17,7 +17,7 @@ import java.util.zip.ZipInputStream
 object Looks {
     const val THEME = "theme"
     const val ICONS = "icons"
-    const val SCHEMA = 2
+    const val SCHEMA = 3
     const val PICK_THEME = "looks.theme"
     const val PICK_UI_ICONS = "looks.icons"
     const val PICK_APP_ICONS = "looks.appIcons"
@@ -51,6 +51,20 @@ object Looks {
     val CORNERS = listOf("topStart", "topEnd", "bottomEnd", "bottomStart")
     /** The main tabs by the names a theme orders them with. */
     val TABS = listOf("automations", "addons", "activity", "library", "data")
+    /** The buttons in the main title bar by the names a theme orders them with. */
+    val ACTIONS = listOf("docs", "settings", "inbox", "profile")
+    /** Each screen a theme can rearrange, with its parts in the order they come without a theme. */
+    val SCREENS = mapOf(
+        "automations" to listOf("notices", "search", "list"),
+        "addons" to listOf("about", "list"),
+        "activity" to listOf("filters", "runs"),
+        "library" to listOf("inbox", "search", "results"),
+        "data" to listOf("search", "pinned", "shared", "owned"),
+        "settings" to listOf("search", "engine", "access", "features", "appearance", "updates", "help"))
+    /** The parts a theme may leave out, as screen.part. The rest can only be moved. */
+    val HIDEABLE = setOf("automations.search", "addons.about", "data.search", "settings.search", "settings.help")
+    val TRANSITIONS = listOf("slide", "fade", "rise", "zoom", "none")
+    val EFFECTS = listOf("scan", "flicker", "glitch", "drift", "pulse")
 
     /** Bumped whenever a pack is added, removed or picked, so what is drawn can follow. */
     val changes = androidx.compose.runtime.mutableIntStateOf(0)
@@ -66,11 +80,12 @@ object Looks {
      */
     class ThemeSpec(val dark: Map<String, Long>?, val light: Map<String, Long>?, val corners: Float?, val panels: Float?,
                     val fonts: Map<String, String>, val headingWeight: Int?, val outlines: Boolean?,
-                    val shape: Shape = Shape(), val text: TextLook = TextLook(), val layout: Layout = Layout(), val art: Art = Art()) {
+                    val shape: Shape = Shape(), val text: TextLook = TextLook(), val layout: Layout = Layout(), val art: Art = Art(),
+                    val screens: Map<String, Screen> = emptyMap(), val motion: Motion = Motion(), val splash: Splash? = null) {
         val full get() = dark != null || light != null
-        val styled get() = corners != null || panels != null || fonts.isNotEmpty() || headingWeight != null || outlines != null || shape.set || text.set || layout.set || art.set
+        val styled get() = corners != null || panels != null || fonts.isNotEmpty() || headingWeight != null || outlines != null || shape.set || text.set || layout.set || art.set || screens.isNotEmpty() || motion.set || splash != null
         /** Picture files the theme names. */
-        val images get() = listOfNotNull(art.background?.image, art.header?.image, art.overlay?.image)
+        val images get() = listOfNotNull(art.background?.image, art.header?.image, art.overlay?.image, splash?.image)
     }
     /** Corners rounded or cut off straight, on all four or only [on]; the line around panels. */
     class Shape(val cut: Boolean? = null, val on: Set<String>? = null, val lineWidth: Float? = null, val lineColour: String? = null) {
@@ -86,9 +101,24 @@ object Looks {
      * main button sits: end, center or start; [tabs] the order of the tabs.
      */
     class Layout(val nav: String? = null, val navLabels: String? = null, val navMark: String? = null, val title: String? = null,
-                 val action: String? = null, val actionLabel: Boolean? = null, val tabs: List<String>? = null) {
-        val set get() = nav != null || navLabels != null || navMark != null || title != null || action != null || actionLabel != null || tabs != null
+                 val action: String? = null, val actionLabel: Boolean? = null, val tabs: List<String>? = null,
+                 val bar: String? = null, val actions: List<String>? = null, val margin: Float? = null, val gap: Float? = null,
+                 val rowIcon: String? = null, val sections: String? = null) {
+        val set get() = nav != null || navLabels != null || navMark != null || title != null || action != null || actionLabel != null || tabs != null ||
+            bar != null || actions != null || margin != null || gap != null || rowIcon != null || sections != null
     }
+    /** One screen rearranged: its parts in [order] (any left out follow in their usual order), the ones in [hide] not shown, and how its list starts out ([view]). */
+    class Screen(val order: List<String>, val hide: Set<String>, val view: String?)
+    /**
+     * How things move. [speed] is how fast: 1 as usual, 2 twice as fast, 0 for no movement at all; [pages] and [tabs] are how a screen or tab
+     * arrives: slide, fade, rise, zoom or none; [lists] how rows arrive: none, fade, rise, slide or zoom; [press] what a
+     * pressed button does: shrink, grow or none; [effects] are extra movement the theme adds.
+     */
+    class Motion(val speed: Float? = null, val pages: String? = null, val tabs: String? = null, val lists: String? = null, val press: String? = null, val effects: Set<String> = emptySet()) {
+        val set get() = speed != null || pages != null || tabs != null || lists != null || press != null || effects.isNotEmpty()
+    }
+    /** What shows while the app opens: a picture (still or moving) on [colour], a line of [text], for [ms] milliseconds. */
+    class Splash(val image: String?, val fit: String, val colour: Long?, val text: String, val ms: Int, val enter: String, val exit: String, val bar: Boolean)
     /** A picture: a file in images/ or, for the overlay, a drawn [pattern] (scanlines, grid). [fit] is cover, fit or tile. */
     class Picture(val image: String?, val pattern: String?, val fit: String, val opacity: Float)
     class Art(val background: Picture? = null, val header: Picture? = null, val overlay: Picture? = null) {
@@ -144,7 +174,29 @@ object Looks {
         val l = m.optJSONObject("layout") ?: JSONObject()
         val tabs = many(l, "tabs", TABS)?.also { require(it.size == TABS.size && it.toSet().size == TABS.size) { "theme.json: \"tabs\" must name each of ${TABS.joinToString()} once" } }
         val layout = Layout(one(l, "nav", "bottom", "top", "floating", "side"), one(l, "navLabels", "always", "selected", "none"), one(l, "navMark", "none", "pill", "line", "block"),
-            one(l, "title", "start", "center"), one(l, "action", "end", "center", "start"), if (l.has("actionLabel")) l.optBoolean("actionLabel") else null, tabs)
+            one(l, "title", "start", "center"), one(l, "action", "end", "center", "start"), if (l.has("actionLabel")) l.optBoolean("actionLabel") else null, tabs,
+            one(l, "bar", "top", "bottom"), many(l, "actions", ACTIONS)?.also { require(it.size == ACTIONS.size && it.toSet().size == ACTIONS.size) { "theme.json: \"actions\" must name each of ${ACTIONS.joinToString()} once" } },
+            num(l, "margin", 0.0, 32.0), num(l, "gap", 0.0, 24.0), one(l, "rowIcon", "start", "end", "none"), one(l, "sections", "start", "center", "end"))
+        val screens = linkedMapOf<String, Screen>()
+        m.optJSONObject("screens")?.let { all -> for (name in all.keys()) {
+            val parts = SCREENS[name] ?: error("theme.json: \"screens\" can hold ${SCREENS.keys.joinToString()}")
+            val o = all.optJSONObject(name) ?: error("theme.json: the $name screen must be an object")
+            val order = many(o, "order", parts).orEmpty().also { require(it.toSet().size == it.size) { "theme.json: the $name screen names a part twice" } }
+            val hide = many(o, "hide", parts).orEmpty().toSet().also { h -> h.firstOrNull { "$name.$it" !in HIDEABLE }?.let { error("theme.json: the $name screen can't hide \"$it\"") } }
+            val view = if (name == "automations") one(o, "view", "list", "compact", "tiles") else null
+            if (order.isNotEmpty() || hide.isNotEmpty() || view != null) screens[name] = Screen(order, hide, view)
+        } }
+        val mo = m.optJSONObject("motion") ?: JSONObject()
+        val motion = Motion(num(mo, "speed", 0.0, 3.0), one(mo, "pages", *TRANSITIONS.toTypedArray()), one(mo, "tabs", *TRANSITIONS.toTypedArray()),
+            one(mo, "lists", "none", "fade", "rise", "slide", "zoom"), one(mo, "press", "shrink", "grow", "none"), many(mo, "effects", EFFECTS)?.toSet().orEmpty())
+        val splash = m.optJSONObject("splash")?.let { o ->
+            val image = o.optString("image").takeIf { it.isNotEmpty() }?.also { require(IMAGE_FILE.matches(it)) { "theme.json: the splash picture must be a PNG, JPEG, WebP or GIF in images/" } }
+            val text = o.optString("text").also { require(it.length <= 40 && it.none { c -> c.isISOControl() }) { "theme.json: the splash \"text\" can be up to 40 characters" } }
+            require(image != null || text.isNotEmpty()) { "theme.json: the splash needs an \"image\" or a \"text\"" }
+            val colour = if (o.has("color") || o.has("colour")) colour(o.optString("color").ifEmpty { o.optString("colour") }) ?: error("theme.json: the splash \"color\" must be a colour like #1A2B3C") else null
+            Splash(image, one(o, "fit", "cover", "fit") ?: "fit", colour, text, (num(o, "ms", 300.0, 6000.0) ?: 1800f).toInt(),
+                one(o, "enter", "fade", "zoom", "rise", "none") ?: "fade", one(o, "exit", "fade", "zoom", "slide", "none") ?: "fade", if (o.has("bar")) o.optBoolean("bar") else false)
+        }
         val a = m.optJSONObject("art") ?: JSONObject()
         fun picture(key: String, patterns: Array<String>, opacity: Double): Picture? = a.optJSONObject(key)?.let { o ->
             val image = o.optString("image").takeIf { it.isNotEmpty() }?.also { require(IMAGE_FILE.matches(it)) { "theme.json: the $key picture must be a PNG, JPEG, WebP or GIF in images/" } }
@@ -153,7 +205,7 @@ object Looks {
             Picture(image, pattern, one(o, "fit", "cover", "fit", "tile") ?: "cover", num(o, "opacity", 0.0, 1.0) ?: opacity.toFloat())
         }
         val art = Art(picture("background", emptyArray(), 1.0), picture("header", emptyArray(), 1.0), picture("overlay", arrayOf("scanlines", "grid"), 0.12))
-        return ThemeSpec(dark, light, dp("corners", 28), dp("panels", 32), fonts, weight, outlines, shape, text, layout, art)
+        return ThemeSpec(dark, light, dp("corners", 28), dp("panels", 32), fonts, weight, outlines, shape, text, layout, art, screens, motion, splash)
     }
 
     /** What a look file says it is, for the question asked before adding it. */
@@ -180,7 +232,7 @@ object Looks {
         m.optString("description").take(400).takeIf { it.isNotBlank() }?.let { bits += it }
         if (k == THEME) runCatching { theme(m) }.getOrNull()?.let { t ->
             bits += when { t.full && t.styled -> "Changes the colours and the style."; t.full -> "Changes the colours."; else -> "Changes the style and keeps the colours of the theme you pick." } +
-                (if (t.layout.set) " Moves parts of the main screen." else "") +
+                (if (t.layout.set || t.screens.isNotEmpty()) " Moves parts of the screens." else "") + (if (t.motion.set) " Changes how things move." else "") + (if (t.splash != null) " Adds an opening screen." else "") +
                 (if (fonts > 0) " Carries ${if (fonts == 1) "a font" else "$fonts fonts"}." else "") + (if (images > 0) " Carries ${if (images == 1) "a picture" else "$images pictures"}." else "")
         } else bits += listOfNotNull(if (ui > 0) "$ui of Autom8's icons" else null, if (apps > 0) "$apps app icons" else null).joinToString(" and ").ifBlank { "No icons" } + "."
         val id = m.optString("id")

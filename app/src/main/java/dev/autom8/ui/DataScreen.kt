@@ -77,7 +77,9 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
 
     Box(modifier.fillMaxSize()) {
     if (total == 0) EmptyState(Icons.Outlined.DataObject, "Nothing stored", "Values kept by automations are listed here.")
-    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 6.dp, 16.dp, 112.dp)) {
+    else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(LookState.margin, 6.dp, LookState.margin, 112.dp)) {
+        // The parts of the page in the order the theme in use puts them.
+        LookState.parts("data").forEach { part -> when (part) { "search" ->
         item("top") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (total > 6) OutlinedTextField(query, { query = it }, modifier = Modifier.weight(1f).padding(end = 10.dp), singleLine = true, placeholder = { Text("Search values") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
@@ -85,7 +87,7 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
                 else Spacer(Modifier.weight(1f))
             }
         }
-        if (pinnedNow.isNotEmpty() && q.isEmpty()) item("pinned") {
+        "pinned" -> if (pinnedNow.isNotEmpty() && q.isEmpty()) item("pinned") {
             SectionHeader("Pinned")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pinnedNow.take(4).forEach { p -> Surface(Modifier.weight(1f).combinedClickable(onClick = {}, onLongClick = { pin(p.pin.scope, p.pin.key) }), shape = Rounded, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -96,7 +98,7 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
             }
             pinnedNow.drop(4).takeIf { it.isNotEmpty() }?.let { more -> RowGroup(Modifier.padding(top = 8.dp)) { more.forEachIndexed { i, p -> if (i > 0) ValueDivider(); ListRow(p.label, p.value, trailing = { IconButton(onClick = { pin(p.pin.scope, p.pin.key) }) { Icon(Icons.Outlined.Close, "Unpin") } }) } } }
         }
-        if (shared.isNotEmpty()) item("shared") {
+        "shared" -> if (shared.isNotEmpty()) item("shared") {
             SectionHeader("Shared")
             RowGroup { shared.forEachIndexed { i, v ->
                 if (i > 0) ValueDivider()
@@ -109,6 +111,7 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
                     MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = Editing(SHARED, v.name, v.value, v) }) })
             } }
         }
+        "owned" -> {
         if (owned.isNotEmpty()) item("ownedHead") { SectionHeader("Kept by automations") }
         items(owned, key = { it.first.id }) { (a, values) ->
             val open = q.isNotEmpty() || a.id in unfolded
@@ -128,6 +131,7 @@ private class Stored(val shared: List<DataValue>, val owned: List<Pair<dev.autom
                     MenuDivider, MenuAction("Delete", Icons.Outlined.Delete, destructive = true) { deleting = Editing(a.id, v.key, v.value) }) })
             } }
         }
+        } } }
         if (shared.isEmpty() && owned.isEmpty()) item("none") { Text("No value matches “$q”.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 24.dp)) }
     }
     CornerButton("New", Icons.Outlined.Add, Modifier.align(Alignment.BottomEnd)) { editing = Editing(SHARED, "", "", isNew = true) }

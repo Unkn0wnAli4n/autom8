@@ -50,7 +50,7 @@ internal val SettingsKeywords = mapOf(
         val id = full.substringAfterLast('/').let { if (it == "reliability") "permissions" else it }
         val info = settingsPage(id)
         Scaffold(topBar = {
-            TopAppBar(title = { Text(LookState.title(info.title)) }, navigationIcon = { IconButton(onClick = { up() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+            TopAppBar(title = { LookTitle(LookState.title(info.title)) }, navigationIcon = { IconButton(onClick = { up() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
         }, containerColor = MaterialTheme.colorScheme.background) { padding ->
             if (id == "permissions") PermissionsPage(Modifier.padding(padding), app, onMessage)
@@ -62,13 +62,16 @@ internal val SettingsKeywords = mapOf(
     Polling(1500) { tick++ }
     fun open(action: String, uri: Uri? = null) { try { app.startActivity(Intent(action, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { onMessage(e.message ?: "Could not open settings") } }
     Scaffold(topBar = {
-        TopAppBar(title = { Text(LookState.title("Settings")) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+        TopAppBar(title = { LookTitle(LookState.title("Settings")) }, navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
     }, containerColor = MaterialTheme.colorScheme.background) { padding ->
         @Suppress("UNUSED_VARIABLE") val t = tick
-        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 32.dp)) {
+        Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(LookState.margin, 0.dp, LookState.margin, 32.dp)) {
             // Find a setting by name instead of hunting through the pages.
             var query by remember { mutableStateOf("") }
+            // The parts of the page in the order the theme in use puts them. Typing in the search leaves only what it finds.
+            val inUse by produceState<Set<String>?>(null, tick / 20) { value = withContext(Dispatchers.IO) { extrasInUse(app) } }
+            LookState.parts("settings").forEach { part -> if (part == "search") {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 4.dp), placeholder = { Text("Search settings") }, singleLine = true, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }, shape = Rounded)
             if (query.isNotBlank()) {
@@ -77,7 +80,7 @@ internal val SettingsKeywords = mapOf(
                     .filter { pg -> val hay = (pg.title + " " + pg.subtitle + " " + (SettingsKeywords[pg.id] ?: "")).lowercase(); words.all { it in hay } }
                 if (found.isEmpty()) Text("Nothing called that. Try a simpler word, like “voice”, “backup” or “models”.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else { SectionHeader("${found.size} found"); RowGroup { found.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { page = c.id }) } } }
-            } else {
+            } } else if (query.isBlank()) when (part) { "engine" -> {
             SectionHeader("Background engine")
             RowGroup {
                 ListRow(if (RuntimeService.running) "Engine is on" else "Engine is off",
@@ -86,14 +89,13 @@ internal val SettingsKeywords = mapOf(
                     trailing = { Switch(RuntimeService.running, { on -> if (on) { if (!RuntimeService.start(app)) onMessage(RuntimeService.lastError ?: "Could not start engine") } else RuntimeService.stop(app); tick++ }) })
             }
 
-            // Essentials first; extras only once they're set up or used, the rest under More features.
-            val inUse by produceState<Set<String>?>(null, tick / 20) { value = withContext(Dispatchers.IO) { extrasInUse(app) } }
             val todayPct by produceState<Double?>(null) { value = withContext(Dispatchers.IO) { dev.autom8.runtime.Energy.breakdown(app, System.currentTimeMillis() - 86_400_000L).sumOf { it.mah }.let { dev.autom8.runtime.Energy.percent(app, it) } } }
             RowGroup {
                 ListRow(BatteryPageInfo.title, todayPct?.let { p -> "Automations and add-ons used " + (if (p < 0.1) "under 0.1%" else "%.1f%%".format(p)) + " in the last day" } ?: BatteryPageInfo.subtitle,
                     BatteryPageInfo.icon, BatteryPageInfo.color, onClick = { page = "battery" })
             }
 
+            } "access" -> {
             SectionHeader("Access and data")
             val perms = remember(tick) { permissionList(app) }
             val shizuku = ShizukuClient.status()
@@ -112,6 +114,8 @@ internal val SettingsKeywords = mapOf(
                         if (shizuku["authorized"] == true) runColor("succeeded") else MaterialTheme.colorScheme.onSurfaceVariant, onClick = { page = "permissions" }) }
             }
 
+            } "features" -> {
+            // Extras only once they're set up or used, the rest under More features.
             val used = inUse.orEmpty()
             val standing = remember(tick / 20) { buildMap<String, String> { runCatching { dev.autom8.messaging.Mail.account(app)?.address?.let { put("email", it) } } } }
             val shownExtras = ExtraPages.filter { it.id in used }
@@ -125,6 +129,7 @@ internal val SettingsKeywords = mapOf(
                 RowGroup { ListRow(MorePage.title, if (rest.isEmpty()) "Everything is set up" else rest.take(4).joinToString { it.title } + if (rest.size > 4) " and more" else "", MorePage.icon, MorePage.color, onClick = { page = "more" }) }
             }
 
+            } "appearance" -> {
             SectionHeader("Appearance")
             val looks = dev.autom8.data.Looks.changes.intValue
             val look = remember(looks) { LookState.load(app) }
@@ -156,14 +161,15 @@ internal val SettingsKeywords = mapOf(
                 }
             }
 
-            UpdateSettings(app, onMessage)
+            } "updates" -> UpdateSettings(app, onMessage)
+            "help" -> {
             SectionHeader("Help")
             RowGroup {
                 ListRow("Documentation", "Guides, block reference and the full Lua API", Icons.AutoMirrored.Outlined.MenuBook, Accent.Logic, onClick = { onDocs(null) })
                 RowDivider()
                 ListRow("Troubleshooting", "When an automation doesn't run", Icons.Outlined.HelpOutline, Accent.Trigger, onClick = { onDocs("troubleshooting") })
             }
-            }
+            } } }
             Text("Autom8 ${BuildConfig.VERSION_NAME} · SDK 1 · Lua 5.4", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 20.dp).align(Alignment.CenterHorizontally))
         }
     }

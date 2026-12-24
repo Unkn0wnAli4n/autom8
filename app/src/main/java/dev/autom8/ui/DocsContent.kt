@@ -130,7 +130,7 @@ internal val DocTopics: List<DocTopic> = listOf(
             "**fonts**: for **headings**, **body** and **labels**, either a font on every phone (sans, serif, mono, condensed, cursive) or a TTF or OTF file in fonts/. Up to 6 font files, 2 MB each."
         ),
         h("Shape, layout and pictures"),
-        p("These need \"schema\": 2. An older Autom8 asks to be updated before adding such a theme."),
+        p("These need \"schema\": 2 or later. An older Autom8 asks to be updated before adding such a theme."),
         code("""
             "style": {
               "shape": "cut", "cornersOn": ["topStart", "bottomEnd"],
@@ -157,7 +157,40 @@ internal val DocTopics: List<DocTopic> = listOf(
             "**background**: a picture behind every page. **fit** is cover, fit or tile; **opacity** is 0 to 1. Pages are see-through over it, so give the surfaceContainer colours some transparency (`#AARRGGBB`) to let it show through panels.",
             "**header**: a picture behind the title bar of the main screen. **overlay**: a picture, or the pattern scanlines or grid, drawn faintly over everything.",
             "Pictures are PNG, JPEG, WebP or GIF, up to 12 of them. GIFs and animated WebP move. A moving background keeps the screen redrawing, which costs battery while Autom8 is open.",
-            "The screens themselves keep their content and its order. A theme arranges the frame around them: tabs, title, main button, shapes, lines and pictures."
+            "Parts a theme says nothing about stay as the theme picked in Settings has them."
+        ),
+        h("Screens, movement and an opening screen"),
+        p("These need \"schema\": 3."),
+        code("""
+            "layout": {
+              "bar": "bottom", "actions": ["profile", "inbox", "settings", "docs"],
+              "margin": 10, "gap": 8, "rowIcon": "end", "sections": "center"
+            },
+            "screens": {
+              "automations": {"order": ["list", "search", "notices"], "view": "tiles"},
+              "settings":    {"order": ["appearance", "engine"], "hide": ["help"]}
+            },
+            "motion": {
+              "speed": 1.5, "pages": "zoom", "tabs": "fade", "lists": "rise", "press": "grow",
+              "effects": ["scan", "flicker", "glitch", "drift", "pulse"]
+            },
+            "splash": {
+              "image": "images/boot.gif", "fit": "cover", "color": "#000000",
+              "text": "Starting", "ms": 2200, "enter": "fade", "exit": "zoom", "bar": true
+            }
+        """),
+        bullets(
+            "**bar**: top or bottom, where the title bar of the main screen sits. **actions** puts its four buttons (docs, settings, inbox, profile) in another order; each is named once.",
+            "**margin** (0 to 32) is the space at the sides of a page and **gap** (0 to 24) the space between cards. **rowIcon** puts a row's icon at the start or the end, or leaves icons out with none. **sections** lines section headings up at the start, center or end.",
+            "**screens** rearranges a screen's own parts. **order** names parts from first to last; parts left out follow in their usual order. **hide** leaves a part out.",
+            "The screens and their parts: automations (notices, search, list), addons (about, list), activity (filters, runs), library (inbox, search, results), data (search, pinned, shared, owned) and settings (search, engine, access, features, appearance, updates, help).",
+            "Only these can be hidden: the search on automations, data and settings, the line about add-ons, and Help in settings. Everything else can be moved but not removed, so nothing a person needs goes missing.",
+            "**view** on automations is the view the list starts in: list, compact or tiles. A view picked in the app wins.",
+            "**speed** is how fast everything moves: 1 as usual, 2 twice as fast, 0 for no movement at all. **pages** and **tabs** are how a screen or a tab arrives: slide, fade, rise, zoom or none. **lists** is how rows arrive: none, fade, rise, slide or zoom. **press** is what a pressed button does: shrink, grow or none.",
+            "**effects** add movement: scan (a band of light passing down the screen), flicker (brief dips in brightness), glitch (titles jump apart now and then), drift (the background picture slides slowly) and pulse (lines and the tab marker breathe).",
+            "With animations switched off in the phone's settings, nothing moves whatever the theme says.",
+            "**splash** shows while Autom8 opens, after the phone's own brief start screen: a picture (a GIF or animated WebP plays), an optional **color** behind it, up to 40 characters of **text**, and a progress line with **bar**. **ms** is how long it stays, 300 to 6000; a tap skips it. **enter** is fade, zoom, rise or none; **exit** is fade, zoom, slide or none.",
+            "Inside the editors, dialogs and the pages of add-ons, things stay where they are; a theme restyles them but doesn't move them."
         ),
         h("Icon packs"),
         p("An icon pack is a zip with **icons.json** at the top and the icons in two folders. A pack can fill either or both, and in Settings you choose a pack for each separately."),

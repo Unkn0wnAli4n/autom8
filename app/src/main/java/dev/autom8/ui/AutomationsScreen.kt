@@ -52,7 +52,8 @@ import kotlinx.coroutines.launch
         saveZip.launch("autom8-" + label.replace(Regex("[^A-Za-z0-9_-]+"), "_").trim('_').take(40).ifEmpty { "automations" } + ".autom8")
     }
     var collapsed by remember { mutableStateOf((app.db.get("settings", "collapsedGroups") as? List<*>).orEmpty().map { it.toString() }.toSet()) }
-    var view by remember { mutableStateOf(app.db.get("settings", "automations.view") as? String ?: "list") }
+    // The view you chose, else the one the theme in use starts with.
+    var view by remember(dev.autom8.data.Looks.changes.intValue) { mutableStateOf(app.db.get("settings", "automations.view") as? String ?: LookState.spec?.screens?.get("automations")?.view ?: "list") }
     var grouping by remember { mutableStateOf(app.db.get("settings", "automations.groupBy") as? String ?: "folder") }
     var sorting by remember { mutableStateOf(app.db.get("settings", "automations.sort") as? String ?: "name") }
     val lastRun = remember(runs) { runs.groupBy { it.automationId }.mapValues { it.value.maxOf { r -> r.started } } }
@@ -61,17 +62,20 @@ import kotlinx.coroutines.launch
     }
     val fromAddons = addonElements(app, dev.autom8.data.Places.HOME, emptyMap(), refresh = runs.firstOrNull()?.id)
     fun LazyGridScope.wide(key: Any, content: @Composable LazyGridItemScope.() -> Unit) = item(key = key, span = { GridItemSpan(maxLineSpan) }, content = content)
-    LazyVerticalGrid(if (view == "tiles") GridCells.Adaptive(158.dp) else GridCells.Fixed(1), modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 10.dp, 16.dp, 104.dp),
-        verticalArrangement = Arrangement.spacedBy(if (view == "compact") 6.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyVerticalGrid(if (view == "tiles") GridCells.Adaptive(158.dp) else GridCells.Fixed(1), modifier.fillMaxSize(), contentPadding = PaddingValues(LookState.margin, 10.dp, LookState.margin, 104.dp),
+        verticalArrangement = Arrangement.spacedBy(if (view == "compact") 6.dp else LookState.gap(10)), horizontalArrangement = Arrangement.spacedBy(LookState.gap(10))) {
         // Only what needs saying right now: the engine when it's off (its switch lives in Settings), what's running, what just ran.
         // Banners and search in one column: one with nothing to say takes no room, so search sits right under the title.
-        wide("top") { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // The parts of the page in the order the theme in use puts them; the ones above or below the list share a column.
+        val notices: @Composable () -> Unit = {
             if (!RuntimeService.running) EngineBanner(app, flows, onMessage, onSettings)
             if (query.isEmpty()) NowStrip(app, flows, runs, onOpen, onMessage)
             if (query.isEmpty()) BtwCard(app, flows, runs.firstOrNull()?.id, onOpen, onSettings, onMessage)
             if (query.isEmpty() && fromAddons.isNotEmpty()) AddonElements(app, fromAddons)
             AiProblemBanner(app)
             CheckupBanner(app, flows, runs, onOpen, onSettings)
+        }
+        val search: @Composable () -> Unit = {
             if (flows.isNotEmpty()) Column {
                 OutlinedTextField(query, { query = it }, placeholder = { Text("Search automations") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } },
@@ -89,7 +93,10 @@ import kotlinx.coroutines.launch
                         onExport = { export(shown, if (shown.size == flows.size) "automations" else query.ifBlank { "automations" }) })
                 }
             }
-        } }
+        }
+        val parts = LookState.parts("automations"); val at = parts.indexOf("list").let { if (it < 0) parts.size else it }
+        @Composable fun column(names: List<String>) = Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { names.forEach { if (it == "notices") notices() else if (it == "search") search() } }
+        if (at > 0) wide("top") { column(parts.take(at)) }
         if (flows.isEmpty()) wide("empty") {
             EmptyState(Icons.Outlined.AccountTree, "No automations yet", "An automation waits for a trigger, such as plugging in the charger or a message arriving, and then runs its steps.", action = "Create your first automation", onAction = onCreate,
                 second = "Add a few examples", onSecond = { val n = Templates.addStarters(app); onChanged(); onMessage("Added $n examples. Switch one on to use it.") })
@@ -118,9 +125,10 @@ import kotlinx.coroutines.launch
             }
             val hidden = if (grouping == "folder") group in collapsed else key in collapsed
             if (!hidden) items(members, key = { it.id }, span = { if (view == "tiles") GridItemSpan(1) else GridItemSpan(maxLineSpan) }) { a ->
-                AutomationCard(app, a, runs.firstOrNull { it.automationId == a.id }, Modifier.animateItem(), view = view, onOpen = { onOpen(a) }, onChanged = onChanged, onMessage = onMessage, onDelete = { deleting = a }, onMove = { moving = a }, onExport = { export(listOf(a), a.name) })
+                AutomationCard(app, a, runs.firstOrNull { it.automationId == a.id }, Modifier.animateItem().lookEnter(), view = view, onOpen = { onOpen(a) }, onChanged = onChanged, onMessage = onMessage, onDelete = { deleting = a }, onMove = { moving = a }, onExport = { export(listOf(a), a.name) })
             }
         }
+        if (at < parts.size - 1) wide("bottom") { column(parts.drop(at + 1)) }
     }
     moving?.let { a -> GroupPicker(flows.map { it.group }.filter { it.isNotEmpty() }.distinct().sorted(), a.group, onDismiss = { moving = null }) { g -> app.db.save(a.copy(group = g)); moving = null; onChanged() } }
     renaming?.let { g ->

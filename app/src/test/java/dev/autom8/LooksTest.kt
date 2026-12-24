@@ -84,4 +84,31 @@ class LooksTest {
         bad("""{"style":{"titlePrefix":"much too long"}}""")
         bad("""{"art":{"overlay":{}}}""")
     }
+    @Test fun screensMotionAndSplash() {
+        val t = Looks.theme(org.json.JSONObject("""{"layout":{"bar":"bottom","actions":["profile","inbox","settings","docs"],"margin":8,"rowIcon":"end","sections":"center"},
+            "screens":{"automations":{"order":["search"],"view":"tiles"},"settings":{"order":["appearance","engine"],"hide":["help"]}},
+            "motion":{"speed":2,"pages":"zoom","tabs":"none","lists":"rise","press":"grow","effects":["scan","glitch"]},
+            "splash":{"image":"images/boot.gif","text":"Starting","ms":1500,"exit":"zoom","bar":true,"color":"#000000"}}"""))
+        assertTrue(t.styled)
+        assertEquals("bottom", t.layout.bar); assertEquals("profile", t.layout.actions!!.first()); assertEquals(8f, t.layout.margin)
+        assertEquals(listOf("search"), t.screens["automations"]!!.order); assertEquals("tiles", t.screens["automations"]!!.view)
+        assertEquals(setOf("help"), t.screens["settings"]!!.hide)
+        assertEquals(2f, t.motion.speed); assertEquals("zoom", t.motion.pages); assertEquals(setOf("scan", "glitch"), t.motion.effects)
+        assertEquals(1500, t.splash!!.ms); assertEquals("zoom", t.splash!!.exit); assertTrue(t.splash!!.bar)
+        assertEquals(listOf("images/boot.gif"), t.images)
+    }
+    @Test fun screensMotionAndSplashRefusals() {
+        fun bad(json: String) = assertTrue(runCatching { Looks.theme(org.json.JSONObject(json)) }.isFailure)
+        bad("""{"screens":{"editor":{"order":["code"]}}}""")
+        bad("""{"screens":{"automations":{"order":["list","list"]}}}""")
+        bad("""{"screens":{"automations":{"hide":["list"]}}}""")
+        bad("""{"screens":{"settings":{"hide":["engine"]}}}""")
+        bad("""{"layout":{"actions":["docs","settings"]}}""")
+        bad("""{"motion":{"speed":9}}""")
+        bad("""{"motion":{"pages":"spin"}}""")
+        bad("""{"motion":{"effects":["explode"]}}""")
+        bad("""{"splash":{}}""")
+        bad("""{"splash":{"text":"x","ms":60000}}""")
+        bad("""{"splash":{"image":"boot.gif"}}""")
+    }
 }

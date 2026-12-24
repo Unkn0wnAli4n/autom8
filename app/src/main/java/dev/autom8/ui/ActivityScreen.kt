@@ -69,8 +69,9 @@ import java.util.*
             day to groups
         }
     }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(LookState.margin, 4.dp, LookState.margin, 24.dp), verticalArrangement = Arrangement.spacedBy(LookState.gap(8))) {
+        // The filters and the runs, in the order the theme in use puts them.
+        LookState.parts("activity").forEach { part -> if (part == "filters") item("filters") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).sideScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DropFilter(listOf("0" to "All runs", "1" to "Failed", "2" to "Running", "3" to "Succeeded"), state.toString(), { state = it.toInt() }, title = "Runs")
@@ -92,7 +93,7 @@ import java.util.*
                     }
                 }
             }
-        }
+        } else {
         if (shown.isEmpty()) item {
             when {
                 runs.isEmpty() -> EmptyState(Icons.Outlined.History, "No runs yet", "Each time an automation runs, its result appears here.")
@@ -124,6 +125,7 @@ import java.util.*
                 }
             }
         }
+        } }
     }
     selected?.let { id -> RunDetails(app, id, onClose = { selected = null }, onChanged = onChanged, onOpenAutomation = { selected = null; onOpenAutomation(it) }) }
 }
