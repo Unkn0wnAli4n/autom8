@@ -41,6 +41,7 @@ window.autom8 = {
   haptic(kind){ if (bridge && bridge.haptic) bridge.haptic(String(kind || 'tick')); else if (navigator.vibrate) navigator.vibrate(8); },
   region(x, y, w, h){ bridge && bridge.region && bridge.region(+x, +y, +w, +h); },
   touchable(on){ bridge && bridge.touchable && bridge.touchable(!!on); },
+  blur(x, y, w, h, r){ bridge && bridge.blur && bridge.blur(+x, +y, +w, +h, +(r || 0)); },
   anchor(x, y){ bridge && bridge.anchor && bridge.anchor(+x, +y || 0); },
   canAnchor: !!(bridge && bridge.anchor),
   _deliver(json){ const d = JSON.parse(json); listeners.forEach(f => { try { f(d) } catch(e){ console.error(e) } }); },
@@ -249,6 +250,7 @@ addEventListener('resize', size); size(); if (!still) requestAnimationFrame(step
 // Taps reach Lua as {type="tap", data={x, y}} when the overlay takes touches.
 addEventListener('click', e => { if (e.target.id !== 'close' && !handled) autom8.send('tap', {x:e.clientX, y:e.clientY}); });
 const cfg = JSON.parse(bridge ? bridge.config() : '{}');
+autom8.canBlur = !!cfg.blur;       // autom8.blur(x, y, w, h, radius) works here
 autom8.canRegion = !!cfg.region;   // autom8.region(x, y, w, h) works here: only that part of the window takes touches
 autom8.hole = cfg.hole || null;
 // In a page: the app's light or dark look, so its text and controls match (autom8.dark; html[data-theme]).

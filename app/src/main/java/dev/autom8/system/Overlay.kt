@@ -29,6 +29,8 @@ object Overlay {
         /** The last thing sent to the page, to bring it back as it was if it has to be drawn again. */
         @Volatile var last: Any? = null
         var display: android.hardware.display.DisplayManager.DisplayListener? = null
+        /** A window under this one that blurs what is behind it, for a page that asked for blur. */
+        var pane: android.app.Dialog? = null
         var sensors: android.hardware.SensorEventListener? = null
         /** The page asked for motion; kept while the screen is off so it comes back on with the screen. */
         @Volatile var wantsSensors = false
@@ -149,6 +151,7 @@ object Overlay {
         var boxW = (args["width"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxH = (args["height"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxShift = 0
         // A point on the screen (pixels) the box hangs from in place of the camera, when the page asks: for when the phone is on its side.
         var anchor: android.graphics.Point? = null
+        var pane: android.app.Dialog? = null
         fun place(c: Context): android.graphics.Rect {
             val w = boxW; val h = boxH
             if (w == null || h == null) return cameraArea(c, padding, dx, dy, size, withPhone = true)
@@ -195,6 +198,14 @@ object Overlay {
                         val r = place(host); val p = view.layoutParams as WindowManager.LayoutParams
                         p.x = r.left; p.y = r.top; p.width = r.width(); p.height = r.height(); wm.updateViewLayout(view, p)
                     } } }
+                    /** blur = true: blurs what is behind this part of the window (CSS pixels, with rounded corners), like frosted glass. Zero width takes the blur away. Android 12+, where the phone allows blur. */
+                    @JavascriptInterface fun blur(x: Double, y: Double, w: Double, h: Double, radius: Double) { main.post { runCatching {
+                        val win = pane?.window ?: return@post; if (entry.closed || Build.VERSION.SDK_INT < 31) return@post
+                        val d = host.resources.displayMetrics.density; val p = view.layoutParams as WindowManager.LayoutParams; val on = w > 0 && h > 0
+                        win.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply { setColor(0x01000000); cornerRadius = (radius * d).toFloat() })
+                        win.attributes = win.attributes.apply { this.x = if (on) p.x + (x * d).toInt() else 0; this.y = if (on) p.y + (y * d).toInt() else 0; width = if (on) (w * d).toInt() else 1; height = if (on) (h * d).toInt() else 1 }
+                        win.setBackgroundBlurRadius(if (on) (26 * d).toInt() else 0)
+                    }.onFailure { android.util.Log.w("Autom8Overlay", "$id: blur failed: ${it.message}") } } }
                     /** area = "camera" with width and height: the box hangs from this point of the screen (CSS pixels: its middle across, its top) in place of the camera. A negative x goes back to the camera. */
                     @JavascriptInterface fun anchor(x: Double, y: Double) { main.post { runCatching {
                         if (area == null || boxW == null || entry.closed) return@post
@@ -260,10 +271,23 @@ object Overlay {
                         runCatching { val h = cameraArea(host, 0, dx, dy, null); val d = host.resources.displayMetrics.density.toDouble(); config.put("hole", JSONObject().put("x", (h.exactCenterX() - r.left) / d).put("y", (h.exactCenterY() - r.top) / d).put("r", h.width() / 2.0 / d).put("left", r.left / d).put("top", r.top / d)) }
                         gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = r.left; y = r.top; width = r.width(); height = r.height() }
                 }
+                // The blurring window goes up first, so it sits under the page and never blurs the page itself.
+                if (args["blur"] == true && Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled) runCatching {
+                    val dlg = android.app.Dialog(host, android.R.style.Theme_Translucent_NoTitleBar)
+                    dlg.window?.apply {
+                        setType(type)
+                        addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+                        clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); setWindowAnimations(0)
+                        setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply { setColor(0x01000000) })
+                        attributes = attributes.apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = 0; y = 0; width = 1; height = 1
+                            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+                    }
+                    dlg.setContentView(android.view.View(host)); dlg.show(); pane = dlg; config.put("blur", true)
+                }.onFailure { android.util.Log.w("Autom8Overlay", "$id: no blur: ${it.message}") }
                 wm.addView(view, lp)
                 view.loadUrl(Renderer.ORIGIN + "/render/overlay.html")
                 entry = Shown(id, run, view, wm, events, args["keep"] == true || seconds != null, owner, args, type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-                shown[id] = entry
+                shown[id] = entry; entry.pane = pane
                 watchScreen(host); if (dark) rest(host, entry, true) else entry.litSince = android.os.SystemClock.elapsedRealtime()
                 if (area != null) {
                     // The hole moves when the phone turns: follow it.
@@ -338,7 +362,7 @@ object Overlay {
         s.sensors?.let { l -> runCatching { s.view.context.getSystemService(android.hardware.SensorManager::class.java).unregisterListener(l) } }; s.sensors = null
         s.display?.let { l -> runCatching { s.view.context.getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(l) } }; s.display = null
         s.events.offer(mapOf("type" to "closed"))
-        main.post { runCatching { s.wm.removeView(s.view) }; runCatching { s.view.destroy() } }
+        main.post { runCatching { s.pane?.dismiss() }; s.pane = null; runCatching { s.wm.removeView(s.view) }; runCatching { s.view.destroy() } }
     }
 
     fun closeAll() = shown.keys.toList().forEach { close(it) }
