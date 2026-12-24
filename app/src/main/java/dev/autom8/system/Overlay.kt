@@ -206,6 +206,28 @@ object Overlay {
                         win.attributes = win.attributes.apply { this.x = if (on) p.x + (x * d).toInt() else 0; this.y = if (on) p.y + (y * d).toInt() else 0; width = if (on) (w * d).toInt() else 1; height = if (on) (h * d).toInt() else 1 }
                         win.setBackgroundBlurRadius(if (on) (26 * d).toInt() else 0)
                     }.onFailure { android.util.Log.w("Autom8Overlay", "$id: blur failed: ${it.message}") } } }
+                    /** blur = true, drawn by the accessibility service: a picture of this part of the screen as it is now (CSS pixels of the screen), for a page that bends what is behind it like glass. It arrives at autom8.backdrop's promise as a data: address, or null. */
+                    @JavascriptInterface fun backdrop(x: Double, y: Double, w: Double, h: Double) { main.post {
+                        fun back(v: String?) = main.post { if (!entry.closed) view.evaluateJavascript("autom8._backdrop && autom8._backdrop(${if (v == null) "null" else JSONObject.quote(v)})", null) }
+                        runCatching {
+                            val svc = ScreenAdapter.current; if (pane == null || svc == null || Build.VERSION.SDK_INT < 30 || entry.closed) { back(null); return@post }
+                            val d = host.resources.displayMetrics.density
+                            svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.mainExecutor, object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
+                                override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) { Thread { runCatching {
+                                    val hw = android.graphics.Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace) ?: error("no picture")
+                                    val all = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false); result.hardwareBuffer.close()
+                                    val l = (x * d).toInt().coerceIn(0, all.width - 1); val t = (y * d).toInt().coerceIn(0, all.height - 1)
+                                    val cw = (w * d).toInt().coerceIn(1, all.width - l); val ch = (h * d).toInt().coerceIn(1, all.height - t)
+                                    val part = android.graphics.Bitmap.createBitmap(all, l, t, cw, ch)
+                                    // Two picture pixels for each CSS pixel is plenty for an edge.
+                                    val k = (2f / d).coerceAtMost(1f); val small = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(part, (cw * k).toInt().coerceAtLeast(1), (ch * k).toInt().coerceAtLeast(1), true) else part
+                                    val out = java.io.ByteArrayOutputStream(); small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                                    back("data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
+                                }.onFailure { back(null) } }.start() }
+                                override fun onFailure(errorCode: Int) { back(null) }
+                            })
+                        }.onFailure { back(null) }
+                    } }
                     /** area = "camera" with width and height: the box hangs from this point of the screen (CSS pixels: its middle across, its top) in place of the camera. A negative x goes back to the camera. */
                     @JavascriptInterface fun anchor(x: Double, y: Double) { main.post { runCatching {
                         if (area == null || boxW == null || entry.closed) return@post
@@ -283,6 +305,7 @@ object Overlay {
                             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
                     }
                     dlg.setContentView(android.view.View(host)); dlg.show(); pane = dlg; config.put("blur", true)
+                    if (ScreenAdapter.current != null && Build.VERSION.SDK_INT >= 30) config.put("backdrop", true)
                 }.onFailure { android.util.Log.w("Autom8Overlay", "$id: no blur: ${it.message}") }
                 wm.addView(view, lp)
                 view.loadUrl(Renderer.ORIGIN + "/render/overlay.html")

@@ -28,7 +28,7 @@ object MediaWatch {
     private val pending = Runnable { report() }
 
     private data class MediaSession(val token: android.media.session.MediaSession.Token)
-    private data class Snapshot(val app: String?, val title: String?, val artist: String?, val playing: Boolean, val duration: Long, val art: Boolean, val expected: Long)
+    private data class Snapshot(val app: String?, val title: String?, val artist: String?, val playing: Boolean, val duration: Long, val art: Boolean, val expected: Long, val stopped: Boolean = false)
 
     fun start(context: Context) = main.post {
         if (manager != null) return@post
@@ -47,23 +47,23 @@ object MediaWatch {
     }
 
     private val controllers = mutableMapOf<MediaController.Callback, MediaController>()
-    private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { list -> follow(list.orEmpty()); soon() }
+    private val sessionsChanged = MediaSessionManager.OnActiveSessionsChangedListener { list -> follow(list.orEmpty()); soon(50) }
 
     private fun follow(list: List<MediaController>) {
         val now = list.map { MediaSession(it.sessionToken) }.toSet()
         watched.keys.filter { it !in now }.forEach { k -> watched.remove(k)?.let { cb -> controllers.remove(cb)?.let { runCatching { it.unregisterCallback(cb) } } } }
         list.filter { MediaSession(it.sessionToken) !in watched }.forEach { c ->
             val cb = object : MediaController.Callback() {
-                override fun onMetadataChanged(metadata: MediaMetadata?) = soon()
-                override fun onPlaybackStateChanged(state: PlaybackState?) = soon()
-                override fun onSessionDestroyed() = soon()
+                override fun onMetadataChanged(metadata: MediaMetadata?) = soon(160)
+                override fun onPlaybackStateChanged(state: PlaybackState?) = soon(50)
+                override fun onSessionDestroyed() = soon(30)
             }
             runCatching { c.registerCallback(cb, main) }.onSuccess { watched[MediaSession(c.sessionToken)] = cb; controllers[cb] = c }
         }
     }
 
-    /** Players send several changes at once (title, then cover, then state): wait for them to settle. */
-    private fun soon() { main.removeCallbacks(pending); main.postDelayed(pending, 350) }
+    /** Players send several changes at once (title, then cover, then state). Play, pause and a player closing are told almost at once; a new title waits a moment for the rest to arrive (a cover that comes later is told as "art"). */
+    private fun soon(ms: Long) { main.removeCallbacks(pending); main.postDelayed(pending, ms) }
 
     private fun report() {
         val c = app ?: return
@@ -73,10 +73,11 @@ object MediaWatch {
         val md = s?.metadata
         val ps = s?.playbackState
         val playing = ps?.state == PlaybackState.STATE_PLAYING
+        val ended = ps?.state == PlaybackState.STATE_STOPPED || ps?.state == PlaybackState.STATE_NONE || ps?.state == PlaybackState.STATE_ERROR
         val position = PhoneFeatures.positionMs(ps)
         val duration = md?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0 } ?: 0L
         val art = md != null && (md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) != null || md.getBitmap(MediaMetadata.METADATA_KEY_ART) != null || md.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI) != null || md.getString(MediaMetadata.METADATA_KEY_ART_URI) != null)
-        val snap = Snapshot(s?.packageName, md?.getString(MediaMetadata.METADATA_KEY_TITLE), md?.getString(MediaMetadata.METADATA_KEY_ARTIST), playing, duration, art, position)
+        val snap = Snapshot(s?.packageName, md?.getString(MediaMetadata.METADATA_KEY_TITLE), md?.getString(MediaMetadata.METADATA_KEY_ARTIST), playing, duration, art, position, s != null && ended)
         val before = last
         // Unchanged except for time passing (or a few hundred ms of drift): not news.
         if (before != null && before.copy(expected = 0) == snap.copy(expected = 0) && kotlin.math.abs(drift(before) - position) < 2500) return
@@ -84,7 +85,7 @@ object MediaWatch {
         lastAt = SystemClock.elapsedRealtime()
         if (s == null && before == null) return
         val what = when {
-            s == null || snap.title == null -> "stopped"
+            s == null || snap.title == null || ended -> "stopped"
             before == null || before.app != snap.app || before.title != snap.title || before.artist != snap.artist -> "track"
             before.playing != snap.playing -> if (playing) "playing" else "paused"
             before.art != snap.art || before.duration != snap.duration -> "art"

@@ -7,9 +7,33 @@ import dev.autom8.core.Registry
 import dev.autom8.core.Symbol
 
 class AppCatalog(private val context: Context) {
+    companion object {
+        @Volatile private var cached: List<Pair<String,String>>?=null
+        @Volatile private var cachedAt=0L
+        private var watching=false
+        /** The apps with a launcher icon and their names. Asking Android takes a few hundred ms, so the answer is kept until an app is added, removed or changed (or half an hour passes). */
+        fun installed(context: Context): List<Pair<String,String>> {
+            val c=context.applicationContext
+            synchronized(this) {
+                if(!watching) runCatching {
+                    val forget=object: android.content.BroadcastReceiver() {override fun onReceive(x: Context?,i: Intent?) {cached=null}}
+                    val changes=android.content.IntentFilter().apply {addAction(Intent.ACTION_PACKAGE_ADDED);addAction(Intent.ACTION_PACKAGE_REMOVED);addAction(Intent.ACTION_PACKAGE_CHANGED);addAction(Intent.ACTION_PACKAGE_REPLACED);addDataScheme("package")}
+                    val locale=android.content.IntentFilter(Intent.ACTION_LOCALE_CHANGED)
+                    if(android.os.Build.VERSION.SDK_INT>=33) {c.registerReceiver(forget,changes,Context.RECEIVER_NOT_EXPORTED);c.registerReceiver(forget,locale,Context.RECEIVER_NOT_EXPORTED)}
+                    else {c.registerReceiver(forget,changes);c.registerReceiver(forget,locale)}
+                    watching=true
+                }
+            }
+            val now=android.os.SystemClock.elapsedRealtime()
+            cached?.takeIf {watching && now-cachedAt<30*60_000L}?.let {return it}
+            val pm=c.packageManager
+            return pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }.distinctBy { it.first }.sortedBy {it.first}
+                .also {cached=it;cachedAt=now}
+        }
+    }
     fun populate(registry: Registry) {
         val pm=context.packageManager
-        val apps=pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }.distinctBy { it.first }.sortedBy {it.first}
+        val apps=installed(context)
         val known=mapOf("com.discord" to "Discord", "com.whatsapp" to "WhatsApp", "com.google.android.youtube" to "YouTube", "org.telegram.messenger" to "Telegram", "com.android.chrome" to "Chrome")
         val used=mutableSetOf<String>()
         (known.keys + apps.map {it.first}).distinct().forEach { pkg ->

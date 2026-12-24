@@ -195,13 +195,21 @@ object UserAddons {
     }
 
     /** Every add-on's functions as `id.name`, for completion, the reference and the script checker. */
+    /** What reading an add-on's code found, kept while the code stays the same: reading it again for every run took most of a run's time. */
+    private class Read(val stamp: String, val needs: Set<String>, val functions: List<Function>)
+    private val read = java.util.concurrent.ConcurrentHashMap<String, Read>()
     fun populate(db: Database, r: Registry) {
+        val gated = r.capabilities().filter { it.permission != null }
         all(db).forEach { a ->
             val lib = library(db, a) ?: return@forEach
-            // The access the add-on's code uses: whoever calls its functions needs it too.
-            val needs = r.capabilities().filter { c -> c.permission != null && Regex("(^|[^\\w.])" + Regex.escape(c.path) + "\\s*\\(").containsMatchIn(lib.source) }.mapNotNull { it.permission }.toSet()
-            functions(lib.source).forEach { f ->
-                runCatching { r.register(Capability("${a.id}.${f.name}", f.doc.ifBlank { "From the ${a.name} add-on." }, f.params.map { Parameter(it, "any", "", false) }, "any", positional = true, addon = a.id, needs = needs)) }
+            val stamp = "${lib.source.length}:${lib.source.hashCode()}:${gated.size}"
+            val known = read[a.id]?.takeIf { it.stamp == stamp } ?: run {
+                // The access the add-on's code uses: whoever calls its functions needs it too.
+                val needs = gated.filter { c -> lib.source.contains(c.path) && Regex("(^|[^\\w.])" + Regex.escape(c.path) + "\\s*\\(").containsMatchIn(lib.source) }.mapNotNull { it.permission }.toSet()
+                Read(stamp, needs, functions(lib.source)).also { read[a.id] = it }
+            }
+            known.functions.forEach { f ->
+                runCatching { r.register(Capability("${a.id}.${f.name}", f.doc.ifBlank { "From the ${a.name} add-on." }, f.params.map { Parameter(it, "any", "", false) }, "any", positional = true, addon = a.id, needs = known.needs)) }
             }
         }
     }
