@@ -100,7 +100,8 @@ internal fun settingsPage(id: String) = (ConnectionPages + FeaturePages + OtherP
     val inUse by produceState<Set<String>?>(null) { value = withContext(Dispatchers.IO) { extrasInUse(app) } }
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 32.dp)) {
         val used = inUse ?: return@Column
-        val rest = ExtraPages.filter { it.id !in used }
+        // The home screen page shows only while Autom8 is the home screen, so it can be switched off.
+        val rest = ExtraPages.filter { it.id !in used && it.id != "home" }
         Text("Optional. Each one appears on the main Settings page once you set it up or an automation uses it.", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
         if (rest.isNotEmpty()) { SectionHeader("Not set up"); RowGroup { rest.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { go("more/${c.id}") }) } } }

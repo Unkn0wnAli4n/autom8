@@ -140,9 +140,11 @@ object Looks {
     class Splash(val image: String?, val fit: String, val colour: Long?, val text: String, val ms: Int, val enter: String, val exit: String, val bar: Boolean)
     /** A picture: a file in images/ or, for the overlay, a drawn [pattern] (scanlines, grid). [fit] is cover, fit or tile. */
     class Picture(val image: String?, val pattern: String?, val fit: String, val opacity: Float)
-    class Art(val background: Picture? = null, val header: Picture? = null, val overlay: Picture? = null) {
-        val set get() = background != null || header != null || overlay != null
+    class Art(val background: Picture? = null, val header: Picture? = null, val overlay: Picture? = null, val live: Live? = null) {
+        val set get() = background != null || header != null || overlay != null || live != null
     }
+    /** A background that moves, drawn by the app: [kind] is rain, streams, particles or lines, in the colour of the role [colour]. [density] is 0 to 1, [speed] 0 to 3. */
+    class Live(val kind: String, val colour: String?, val density: Float, val speed: Float, val opacity: Float)
 
     fun colour(s: String): Long? {
         if (!COLOUR.matches(s)) return null
@@ -240,7 +242,10 @@ object Looks {
             require(image != null || pattern != null) { "theme.json: the $key needs an \"image\"${if (patterns.isEmpty()) "" else " or a \"pattern\""}" }
             Picture(image, pattern, one(o, "fit", "cover", "fit", "tile") ?: "cover", num(o, "opacity", 0.0, 1.0) ?: opacity.toFloat())
         }
-        val art = Art(picture("background", emptyArray(), 1.0), picture("header", emptyArray(), 1.0), picture("overlay", arrayOf("scanlines", "grid"), 0.12))
+        val live = a.optJSONObject("live")?.let { o -> Live(one(o, "kind", "rain", "streams", "particles", "lines") ?: error("theme.json: the live background needs a \"kind\": rain, streams, particles or lines"),
+            if (o.has("color")) o.optString("color").takeIf { it in ROLES } ?: error("theme.json: the live background's \"color\" must be the name of a colour, like primary") else null,
+            num(o, "density", 0.0, 1.0) ?: .5f, num(o, "speed", 0.0, 3.0) ?: 1f, num(o, "opacity", 0.0, 1.0) ?: .5f) }
+        val art = Art(picture("background", emptyArray(), 1.0), picture("header", emptyArray(), 1.0), picture("overlay", arrayOf("scanlines", "grid"), 0.12), live)
         val sounds = linkedMapOf<String, String>(); val so = m.optJSONObject("sounds") ?: JSONObject()
         for (k in so.keys()) { if (k == "volume") continue
             require(k in SOUND_EVENTS) { "theme.json: \"sounds\" can hold ${SOUND_EVENTS.joinToString()} and volume" }
@@ -273,7 +278,7 @@ object Looks {
         if (k == THEME) runCatching { theme(m) }.getOrNull()?.let { t ->
             bits += when { t.full && t.styled -> "Changes the colours and the style."; t.full -> "Changes the colours."; else -> "Changes the style and keeps the colours of the theme you pick." } +
                 (if (t.layout.set || t.screens.isNotEmpty()) " Moves parts of the screens." else "") + (if (t.motion.set) " Changes how things move." else "") + (if (t.splash != null) " Adds an opening screen." else "") + (if (t.sounds.isNotEmpty()) " Adds sounds." else "") +
-                (if (fonts > 0) " Carries ${if (fonts == 1) "a font" else "$fonts fonts"}." else "") + (if (images > 0) " Carries ${if (images == 1) "a picture" else "$images pictures"}." else "")
+                (if (fonts > 0) " Carries ${if (fonts == 1) "a font" else "$fonts fonts"}." else "") + (if (images > 0) " Carries ${if (images == 1) "a picture" else "$images pictures"}." else "") + (if (ui + apps > 0) " Brings ${ui + apps} icons of its own." else "")
         } else bits += listOfNotNull(if (ui > 0) "$ui of Autom8's icons" else null, if (apps > 0) "$apps app icons" else null).joinToString(" and ").ifBlank { "No icons" } + "."
         val id = m.optString("id")
         val have = context?.let { c -> get(c, k, id)?.version }
@@ -340,7 +345,7 @@ object Looks {
             t.images.forEach { f -> require(f in files) { "The theme names $f, which isn't in it" } }
             t.sounds.values.forEach { f -> require(f in files) { "The theme names $f, which isn't in it" } }
             require(t.sounds.values.toSet().size <= MAX_SOUNDS) { "A theme can carry at most $MAX_SOUNDS sounds" }
-            files.filterKeys { (!it.startsWith("fonts/") || it in t.fonts.values) && (!it.startsWith("images/") || it in t.images) && (!it.startsWith("sounds/") || it in t.sounds.values) && !it.startsWith("ui/") && !it.startsWith("apps/") }.also { kept ->
+            files.filterKeys { (!it.startsWith("fonts/") || it in t.fonts.values) && (!it.startsWith("images/") || it in t.images) && (!it.startsWith("sounds/") || it in t.sounds.values) }.also { kept ->
                 require(kept.keys.count { it.startsWith("fonts/") } <= MAX_FONTS) { "A theme can carry at most $MAX_FONTS fonts" }
                 require(kept.keys.count { it.startsWith("images/") } <= MAX_IMAGES) { "A theme can carry at most $MAX_IMAGES pictures" } }
         } else files.filterKeys { !it.startsWith("fonts/") && !it.startsWith("images/") && !it.startsWith("sounds/") }.also { kept -> require(kept.keys.any { it.startsWith("ui/") || it.startsWith("apps/") }) { "The icon pack has no icons in ui/ or apps/" } }
@@ -378,10 +383,12 @@ object Looks {
         val now = changes.intValue
         index?.takeIf { it.at == now }?.let { return it }
         val db = context.autom8.db
-        fun files(id: String?, folder: String) = id?.let { get(context, ICONS, it) }?.files(folder)?.associateBy { it.name.substringBeforeLast('.') }.orEmpty()
-        val ui = picked(db, PICK_UI_ICONS); val apps = picked(db, PICK_APP_ICONS)
-        val tint = ui?.let { get(context, ICONS, it) }?.manifest?.optBoolean("tint", true) ?: true
-        return Index(now, ui, apps, files(ui, "ui"), files(apps, "apps"), tint).also { index = it }
+        fun files(p: Pack?, folder: String) = p?.files(folder)?.associateBy { it.name.substringBeforeLast('.') }.orEmpty()
+        // One icon pack for everything. The theme in use can bring icons too; the pack's come first where both have one.
+        val id = pickedIcons(db); val pack = id?.let { get(context, ICONS, it) }
+        val theme = picked(db, PICK_THEME)?.let { get(context, THEME, it) }
+        val tint = (pack?.takeIf { it.files("ui").isNotEmpty() } ?: theme)?.manifest?.let { it.optBoolean("tint", it.optBoolean("iconTint", true)) } ?: true
+        return Index(now, "$id+${theme?.id}", "$id+${theme?.id}", files(theme, "ui") + files(pack, "ui"), files(theme, "apps") + files(pack, "apps"), tint).also { index = it }
     }
     /** The picked pack's picture for one of Autom8's icons ([name] like "Settings", [style] like "filled"), or null. */
     fun uiIcon(context: Context, name: String, style: String): File? = index(context).uiFiles.let { it["$name.$style"] ?: it[name] }
@@ -397,6 +404,9 @@ object Looks {
     /** Ids of the packs in use for Autom8's icons and for app icons, to key caches on. */
     fun iconKey(context: Context): String = index(context).let { "${it.ui}|${it.apps}|${it.at}" }
 
+    /** The icon pack in use, or null for none. */
+    fun pickedIcons(db: Database): String? = picked(db, PICK_UI_ICONS) ?: picked(db, PICK_APP_ICONS)
+    fun pickIcons(db: Database, id: String?) { if (id == null) { db.removeValue("settings", PICK_UI_ICONS); db.removeValue("settings", PICK_APP_ICONS) } else { db.set("settings", PICK_UI_ICONS, id); db.set("settings", PICK_APP_ICONS, id) }; changes.intValue++ }
     fun picked(db: Database, key: String): String? = (db.get("settings", key) as? String)?.takeIf { it.isNotBlank() }
     fun pick(db: Database, key: String, id: String?) { if (id == null) db.removeValue("settings", key) else db.set("settings", key, id); changes.intValue++ }
 }

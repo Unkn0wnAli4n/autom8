@@ -136,4 +136,10 @@ class LooksTest {
         bad("""{"sounds":{"tap":"../a.wav"}}""")
         bad("""{"sounds":{"volume":4,"tap":"sounds/a.wav"}}""")
     }
+    @Test fun liveBackground() {
+        val t = Looks.theme(org.json.JSONObject("""{"art":{"live":{"kind":"streams","color":"secondary","density":0.3,"speed":2}}}"""))
+        assertTrue(t.styled); assertEquals("streams", t.art.live!!.kind); assertEquals("secondary", t.art.live!!.colour); assertEquals(2f, t.art.live!!.speed)
+        assertTrue(runCatching { Looks.theme(org.json.JSONObject("""{"art":{"live":{"kind":"lava"}}}""")) }.isFailure)
+        assertTrue(runCatching { Looks.theme(org.json.JSONObject("""{"art":{"live":{"kind":"rain","color":"pink"}}}""")) }.isFailure)
+    }
 }

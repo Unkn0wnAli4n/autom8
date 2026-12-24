@@ -76,7 +76,8 @@ internal val SettingsKeywords = mapOf(
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }, shape = Rounded)
             if (query.isNotBlank()) {
                 val words = query.trim().lowercase().split(Regex("\\s+"))
-                val found = (FeaturePages + ConnectionPages + BatteryPageInfo + ThemesPageInfo + IconsPageInfo + SettingsPage("permissions", "Permissions", "What Autom8 is allowed to do, and what keeps it running", Icons.Outlined.Shield, Accent.Device))
+                val found = (FeaturePages + ConnectionPages + BatteryPageInfo + ThemesPageInfo + SettingsPage("permissions", "Permissions", "What Autom8 is allowed to do, and what keeps it running", Icons.Outlined.Shield, Accent.Device))
+                    .filter { it.id != "home" || inUse.orEmpty().contains("home") }
                     .filter { pg -> val hay = (pg.title + " " + pg.subtitle + " " + (SettingsKeywords[pg.id] ?: "")).lowercase(); words.all { it in hay } }
                 if (found.isEmpty()) Text("Nothing called that. Try a simpler word, like “voice”, “backup” or “models”.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else { SectionHeader("${found.size} found"); RowGroup { found.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, c.subtitle, c.icon, c.color, onClick = { page = c.id }) } } }
@@ -124,7 +125,7 @@ internal val SettingsKeywords = mapOf(
                 RowGroup { shownExtras.forEachIndexed { i, c -> if (i > 0) RowDivider(); ListRow(c.title, standing[c.id] ?: c.subtitle, c.icon, c.color, onClick = { page = c.id }) } }
             }
             if (inUse != null) {
-                val rest = ExtraPages.filter { it.id !in used }
+                val rest = ExtraPages.filter { it.id !in used && it.id != "home" }
                 Spacer(Modifier.height(if (shownExtras.isEmpty()) 24.dp else 10.dp))
                 RowGroup { ListRow(MorePage.title, if (rest.isEmpty()) "Everything is set up" else rest.take(4).joinToString { it.title } + if (rest.size > 4) " and more" else "", MorePage.icon, MorePage.color, onClick = { page = "more" }) }
             }
@@ -151,10 +152,6 @@ internal val SettingsKeywords = mapOf(
                     // Picking a built-in theme while a downloaded one brings its own colours switches that one off, so the pick shows.
                     ThemePicker(if (look?.spec?.full == true) "" else theme) { setTheme(it); if (look?.spec?.full == true) dev.autom8.data.Looks.pick(app.db, dev.autom8.data.Looks.PICK_THEME, null) }
                 }
-                RowDivider()
-                val packs = remember(looks) { listOfNotNull(dev.autom8.data.Looks.picked(app.db, dev.autom8.data.Looks.PICK_UI_ICONS), dev.autom8.data.Looks.picked(app.db, dev.autom8.data.Looks.PICK_APP_ICONS))
-                    .distinct().mapNotNull { dev.autom8.data.Looks.get(app, dev.autom8.data.Looks.ICONS, it)?.name } }
-                ListRow("Icons", if (packs.isEmpty()) "Built-in. Icon packs change Autom8's icons and your apps' icons" else packs.joinToString() + " in use", Icons.Outlined.Category, Accent.Logic, onClick = { page = "icons" })
                 if (Build.VERSION.SDK_INT >= 31 && Themes.firstOrNull { it.id == theme }?.wallpaper != false && look?.spec?.full != true) {
                     RowDivider()
                     ListRow("Wallpaper colours", "Use Material You colours from your wallpaper", Icons.Outlined.Palette, Accent.Logic, trailing = { Switch(dynamic, setDynamic) })

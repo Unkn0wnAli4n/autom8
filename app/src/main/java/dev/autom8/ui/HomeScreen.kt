@@ -301,7 +301,7 @@ private fun isLive(app: Autom8App, launcher: Home.Launcher) = Home.isDefault(app
                 ListRow(l.name, "Launcher add-on", icon(UserAddons.get(app.db, l.addon)?.icon?.ifBlank { null } ?: "home"), Accent.Lua, onClick = { Home.choose(app, l); tick++ }, trailing = { RadioButton(picked, { Home.choose(app, l); tick++ }) })
             }
         }
-        if (launchers.isEmpty()) Text("Launcher add-ons from the Library, or your own, appear here once they're installed and switched on.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (launchers.isEmpty()) Text("Launchers you install from the Library, or your own, appear here once they're switched on.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("With any home screen other than your phone's own, swiping home and the recent apps view can look simpler. Switch this off to go back at any time.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
     }

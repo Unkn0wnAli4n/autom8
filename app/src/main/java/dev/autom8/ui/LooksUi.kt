@@ -194,12 +194,7 @@ internal fun ColorScheme.role(name: String?): Color? = when (name) {
         if (up && (last - down.position).getDistance() < slop) LookSounds.play("tap")
     } }
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(backdrop).then(heard)) {
-        if (l != null) art.background?.image?.let { name ->
-            // Drifting: the picture a little larger than the screen, sliding slowly from side to side.
-            val drift = if (LookState.effect("drift")) androidx.compose.animation.core.rememberInfiniteTransition(label = "drift").animateFloat(-1f, 1f,
-                androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(26000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "drift") else null
-            LookPicture(l.file(name), Modifier.matchParentSize().lookAnim("background").then(if (drift == null) Modifier else Modifier.graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; translationX = drift.value * size.width * .05f; translationY = -drift.value * size.height * .02f }), art.background.fit, art.background.opacity)
-        }
+        if (l != null) LookBackdrop(l)
         androidx.compose.runtime.CompositionLocalProvider(LocalBackdrop provides if (l != null) backdrop else null) { content() }
         if (l != null) art.overlay?.let { o ->
             if (o.image != null) LookPicture(l.file(o.image), Modifier.matchParentSize(), o.fit, o.opacity)
@@ -557,7 +552,7 @@ object Motion {
     val scheme = androidx.compose.material3.MaterialTheme.colorScheme
     androidx.compose.material3.Surface(modifier, color = LocalBackdrop.current ?: scheme.background, contentColor = scheme.onBackground) {
         androidx.compose.foundation.layout.Box {
-            LookState.current?.let { l -> l.spec.art.background?.let { b -> b.image?.let { LookPicture(l.file(it), Modifier.matchParentSize(), b.fit, b.opacity) } } }
+            LookState.current?.let { l -> androidx.compose.foundation.layout.Box(Modifier.matchParentSize()) { LookBackdrop(l) } }
             content()
         }
     }
@@ -595,5 +590,51 @@ internal object LookSounds {
         if (event != "tap" && tapStream != 0) p.stop(tapStream)
         val stream = p.play(id, volume, volume, if (event == "tap") 0 else 1, 0, 1f)
         if (event == "tap") tapStream = stream
+    }
+}
+
+/** What a theme puts behind a page: its picture, drifting if it says so, and its moving background. Fills the box it is in. */
+@Composable internal fun LookBackdrop(l: LookState.Loaded) {
+    val art = l.spec.art
+    art.background?.image?.let { name ->
+        // Drifting: the picture a little larger than the screen, sliding slowly from side to side.
+        val drift = if (LookState.effect("drift")) androidx.compose.animation.core.rememberInfiniteTransition(label = "drift").animateFloat(-1f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(26000, easing = androidx.compose.animation.core.LinearEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "drift") else null
+        LookPicture(l.file(name), Modifier.fillMaxSize().lookAnim("background").then(if (drift == null) Modifier else Modifier.graphicsLayer { scaleX = 1.12f; scaleY = 1.12f; translationX = drift.value * size.width * .05f; translationY = -drift.value * size.height * .02f }), art.background.fit, art.background.opacity)
+    }
+    art.live?.let { LookLive(it, Modifier.fillMaxSize()) }
+}
+
+/** A moving background drawn by the app: falling rain or streams of light, drifting particles, or lines passing down the page. */
+@Composable internal fun LookLive(live: Looks.Live, modifier: Modifier) {
+    val scheme = androidx.compose.material3.MaterialTheme.colorScheme
+    val ink = (scheme.role(live.colour) ?: scheme.primary)
+    var time by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // Still when the phone or the theme has movement off.
+    if (LookMotion.scaleFactor > 0f && live.speed > 0f) androidx.compose.runtime.LaunchedEffect(live) {
+        val start = androidx.compose.runtime.withFrameNanos { it }
+        while (true) androidx.compose.runtime.withFrameNanos { time = (it - start) / 1e9f * live.speed }
+    }
+    androidx.compose.foundation.Canvas(modifier.then(Modifier.clipToBounds())) {
+        val t = time; val w = size.width; val h = size.height; val d = density
+        val n = (live.density * when (live.kind) { "rain" -> 90; "particles" -> 70; "lines" -> 10; else -> 34 }).toInt().coerceAtLeast(1)
+        // The same made-up numbers for each one every frame, so each keeps its place, speed and size.
+        fun r(i: Int, k: Int): Float { var x = (i * 374761393 + k * 668265263) xor 0x5bd1e995; x = (x xor (x ushr 13)) * 1274126177; return ((x xor (x ushr 16)) and 0xFFFF) / 65535f }
+        for (i in 0 until n) when (live.kind) {
+            "rain" -> { val len = (14 + r(i, 1) * 26) * d; val v = (520 + r(i, 2) * 420) * d; val x = r(i, 0) * (w + 80 * d) - 40 * d
+                val y = (r(i, 3) * h + t * v) % (h + len) - len
+                drawLine(ink.copy(alpha = live.opacity * (.25f + r(i, 4) * .5f)), androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Offset(x + len * .18f, y + len), 1f * d) }
+            "particles" -> { val x = r(i, 0) * w + kotlin.math.sin(t * .35f + i) * 18 * d; val v = (6 + r(i, 2) * 18) * d
+                val y = h - ((r(i, 3) * h + t * v) % (h + 8 * d))
+                drawCircle(ink.copy(alpha = live.opacity * (.35f + .65f * kotlin.math.abs(kotlin.math.sin(t * (.4f + r(i, 5)) + i)))), (1f + r(i, 1) * 1.6f) * d, androidx.compose.ui.geometry.Offset(x, y)) }
+            "lines" -> { val v = (14 + r(i, 2) * 34) * d; val y = (r(i, 3) * h + t * v) % h
+                drawLine(ink.copy(alpha = live.opacity * .22f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(w, y), 1f * d)
+                val seg = (40 + r(i, 1) * 120) * d; val x = (r(i, 0) * w + t * (60 + r(i, 4) * 160) * d) % (w + seg) - seg
+                drawLine(ink.copy(alpha = live.opacity), androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Offset(x + seg, y), 1.5f * d) }
+            else -> { val len = (60 + r(i, 1) * 170) * d; val v = (70 + r(i, 2) * 190) * d; val x = r(i, 0) * w
+                val y = (r(i, 3) * h + t * v) % (h + len) - len; val a = live.opacity * (.35f + r(i, 4) * .65f)
+                drawLine(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Transparent, ink.copy(alpha = a)), y, y + len), androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Offset(x, y + len), 1.2f * d)
+                drawCircle(ink.copy(alpha = (a * 1.6f).coerceAtMost(1f)), 1.6f * d, androidx.compose.ui.geometry.Offset(x, y + len)) }
+        }
     }
 }

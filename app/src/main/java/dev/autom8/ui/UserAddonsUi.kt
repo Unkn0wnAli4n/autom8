@@ -324,10 +324,10 @@ internal class BuiltInRow(val id: String, val title: String, val subtitle: Strin
         val r = withContext(Dispatchers.IO) { runCatching { app.contentResolver.openInputStream(uri)!!.use { dev.autom8.data.Looks.install(app, it) }.also { p ->
             if (use) { val L = dev.autom8.data.Looks
                 if (theme) L.pick(app.db, L.PICK_THEME, p.id)
-                else { if (p.files("ui").isNotEmpty()) L.pick(app.db, L.PICK_UI_ICONS, p.id); if (p.files("apps").isNotEmpty()) L.pick(app.db, L.PICK_APP_ICONS, p.id) } }
+                else L.pickIcons(app.db, p.id) }
         } } }
         dev.autom8.system.Library.arrived(app, uri, r.isSuccess)
-        r.onSuccess { p -> dev.autom8.MainActivity.settingsPage.value = if (theme) "themes" else "icons"
+        r.onSuccess { p -> dev.autom8.MainActivity.settingsPage.value = "themes"
             onDone(if (use) "${p.name} is on" else "Added ${p.name}. Switch it on here when you like.", false, null) }
             .onFailure { e -> onDone(e.message ?: "That file couldn't be read", false, null) }
     } }

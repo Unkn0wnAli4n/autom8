@@ -103,7 +103,7 @@ internal val DocTopics: List<DocTopic> = listOf(
     ), related = listOf("blocks", "access", "engine")),
 
     DocTopic("looks", "Features", "Themes and icon packs", "Change how Autom8 looks, and share your own looks in the Library", Icons.Outlined.Palette, Accent.Logic, listOf(
-        p("Themes and icon packs come from the Library, or from a file you open with Autom8. Once added, they're in **Settings → Appearance**: tap **Theme** for downloaded themes, or **Icons** for icon packs. They hold no code, only colours, fonts, settings and pictures."),
+        p("Themes and icon packs come from the Library, or from a file you open with Autom8. Once added, they're in **Settings → Appearance**: tap **Theme**. An icon pack in use is listed there too, where it can be removed. They hold no code, only colours, fonts, settings and pictures."),
         h("Themes"),
         p("A theme is a zip with **theme.json** at the top, fonts in **fonts/** and pictures in **images/** if it carries any. A **full theme** sets colours. A **style theme** sets only the style and keeps the colours of the theme picked in Appearance. Either can also move parts of the main screen and put pictures behind it. Everything is optional: what a theme leaves out stays as the theme picked in Appearance has it."),
         code("""
@@ -193,10 +193,12 @@ internal val DocTopics: List<DocTopic> = listOf(
             "With animations switched off in the phone's settings, nothing moves whatever the theme says.",
             "**splash** shows while Autom8 opens, after the phone's own brief start screen: a picture (a GIF or animated WebP plays), an optional **color** behind it, up to 40 characters of **text**, and a progress line with **bar**. **ms** is how long it stays, 300 to 6000; a tap skips it. **enter** is fade, zoom, rise or none; **exit** is fade, zoom, slide or none.",
             "Inside the editors, dialogs and the pages of add-ons, things stay where they are; a theme restyles them but doesn't move them.",
+            "**live** in **art** is a background that moves, drawn by Autom8 so it costs no file: `\"art\": {\"live\": {\"kind\": \"streams\", \"color\": \"primary\", \"density\": 0.5, \"speed\": 1, \"opacity\": 0.4}}`. **kind** is rain, streams (lines of light falling), particles or lines; **color** is a colour role; **density** is 0 to 1 and **speed** 0 to 3. It goes over the background picture and under the page. Like any moving background it keeps the screen redrawing while Autom8 is open.",
+            "A theme can bring icons: put them in ui/ and apps/ the way an icon pack does, and they are used while the theme is on. An icon pack picked in Settings comes first where both have an icon. \"iconTint\": false keeps the theme's icons in their own colours.",
             "**sounds** gives moments a short sound: `\"sounds\": {\"volume\": 0.6, \"tap\": \"sounds/tap.wav\", \"tab\": \"sounds/tab.wav\"}`. The moments are tap, tab (a change of tab), open and back (a screen opening and closing), message (the note at the bottom of the screen) and splash (the opening screen). Files are OGG or WAV in sounds/, up to 12, each under 400 KB. They follow the phone's own sound setting, and anyone can switch them off in Settings, under Themes. Taps inside dialogs and sheets make no sound."
         ),
         h("Icon packs"),
-        p("An icon pack is a zip with **icons.json** at the top and the icons in two folders. A pack can fill either or both, and in Settings you choose a pack for each separately."),
+        p("An icon pack is a zip with **icons.json** at the top and the icons in two folders. A pack can fill either or both. Open the file with Autom8 and choose Add and use; one pack is in use at a time."),
         code("""
             icons.json        {"format": "autom8-icons", "schema": 1, "id": "line_icons", "name": "Line Icons", "version": "1.0"}
             ui/Settings.svg            Autom8's own icons, by name

@@ -227,7 +227,7 @@ private fun squared(app: Autom8App, uri: Uri): ByteArray? = runCatching {
                 trailingIcon = if (query.isNotEmpty()) ({ IconButton(onClick = { query = ""; page = 1 }) { Icon(Icons.Outlined.Close, "Clear search") } }) else null)
             // One row: what, which device, in what order.
             Row(Modifier.padding(top = 8.dp).sideScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DropFilter(listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons", "theme" to "Themes", "icons" to "Icon packs", "collections" to "Collections"), kind, { kind = it; page = 1 }, title = "Show")
+                DropFilter(listOf("" to "Everything", "automation" to "Automations", "addon" to "Add-ons", "theme" to "Themes", "collections" to "Collections"), kind, { kind = it; page = 1 }, title = "Show")
                 if (kind != "collections") DropFilter(listOf("" to "Any device", "phone" to "Phone", "watch" to "Watch", "earbuds" to "Earbuds"), device, { device = it; page = 1 }, title = "Device")
                 if (kind != "collections") DropFilter(listOf("new" to "Newest", "updated" to "Recently updated", "top" to "Top rated", "downloads" to "Most installed"), sort, { sort = it; page = 1 }, title = "Order")
             }

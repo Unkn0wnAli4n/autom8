@@ -108,6 +108,12 @@ private fun findInLibrary(kind: String) {
             RowGroup(Modifier.padding(top = 10.dp)) { ListRow("Theme sounds", "Short sounds at taps and when screens change. They follow your phone's own sound setting.", Icons.Outlined.VolumeUp, Accent.Logic,
                 trailing = { Switch(on, { on = it; if (it) app.db.removeValue("settings", Looks.SOUNDS_OFF) else app.db.set("settings", Looks.SOUNDS_OFF, true); Looks.changes.intValue++; if (it) LookSounds.play("tap") }) }) }
         }
+        // An icon pack added from a file: named here so it can be taken off again.
+        val at2 = Looks.changes.intValue
+        remember(at2) { Looks.pickedIcons(app.db)?.let { Looks.get(app, Looks.ICONS, it) } }?.let { pack ->
+            RowGroup(Modifier.padding(top = 10.dp)) { ListRow("${pack.name} icons", "An icon pack in use. It comes before any icons a theme brings.", Icons.Outlined.Category, Accent.Logic,
+                trailing = { TextButton(onClick = { Looks.remove(app, Looks.ICONS, pack.id); onMessage("Removed ${pack.name}") }) { Text("Remove") } }) }
+        }
         if (list.isNotEmpty()) Text("Touch and hold a theme to remove it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
         OutlinedButton(onClick = { findInLibrary(Looks.THEME) }, modifier = Modifier.padding(top = 16.dp)) { Icon(Icons.Outlined.LocalLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Find themes in the Library") }
     }
@@ -132,8 +138,8 @@ private val SampleIcons = listOf("Settings", "Home", "AccountTree", "Extension",
             val appSample = apps.sortedBy { it.name.substringBeforeLast('.') !in installed }.take(6).mapNotNull { f -> runCatching { android.graphics.BitmapFactory.decodeFile(f.path)?.let { android.graphics.Bitmap.createScaledBitmap(it, 64, 64, true).asImageBitmap() } }.getOrNull() }
             Shown(p, sample, appSample, ui.size, apps.size)
         } } }
-    val pickedUi = remember(at) { Looks.picked(app.db, Looks.PICK_UI_ICONS) }
-    val pickedApps = remember(at) { Looks.picked(app.db, Looks.PICK_APP_ICONS) }
+    val picked = remember(at) { Looks.pickedIcons(app.db) }
+    val themed = remember(at) { LookState.load(app)?.pack?.takeIf { it.files("ui").isNotEmpty() || it.files("apps").isNotEmpty() } }
     var removing by remember { mutableStateOf<Looks.Pack?>(null) }
 
     @Composable fun Grid(items: List<@Composable () -> Unit>) = Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(9.dp)) {
@@ -146,29 +152,20 @@ private val SampleIcons = listOf("Settings", "Home", "AccountTree", "Extension",
     val defaults = listOf(Icons.Outlined.Settings, Icons.Outlined.Home, Icons.Outlined.AccountTree, Icons.Outlined.Extension, Icons.Outlined.History, Icons.Outlined.Bolt)
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 0.dp, 16.dp, 32.dp)) {
-        Text("An icon pack can change Autom8's own icons, the icons of your apps where Autom8 shows them, or both. Icons a pack doesn't have stay as they are.",
+        Text("An icon pack changes Autom8's own icons and the icons of your apps where Autom8 shows them. Icons a pack doesn't have stay as they are. A theme can bring icons too; a pack you pick here comes first.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         val list = packs ?: run { Busy(); return@Column }
-        SectionHeader("Autom8's icons")
-        val forUi = list.filter { it.uiCount > 0 }
-        if (forUi.isEmpty()) Callout("No icon packs for Autom8's icons yet. Packs you install from the Library appear here.", icon = Icons.Outlined.Category)
-        else RowGroup { FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            LookCard("Built-in", null, pickedUi == null, { Looks.pick(app.db, Looks.PICK_UI_ICONS, null) }) { Grid(defaults.map { v -> { androidx.compose.material3.Icon(v, null, Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.onSurface) } }) }
-            forUi.forEach { s -> LookCard(s.pack.name, "${s.uiCount} icons", s.pack.id == pickedUi, { Looks.pick(app.db, Looks.PICK_UI_ICONS, s.pack.id); onMessage("${s.pack.name} icons are on") }, { removing = s.pack }) {
-                Grid(s.ui.map { sw -> { Swatch(sw) } }) } }
+        SectionHeader("Icon pack")
+        RowGroup { FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LookCard(if (themed != null) "Theme's own" else "Built-in", themed?.name, picked == null, { Looks.pickIcons(app.db, null) }) { Grid(defaults.map { v -> { Icon(v, null, Modifier.fillMaxSize(), tint = MaterialTheme.colorScheme.onSurface) } }) }
+            list.forEach { s -> LookCard(s.pack.name, "${s.uiCount + s.appCount} icons", s.pack.id == picked, { Looks.pickIcons(app.db, s.pack.id); onMessage("${s.pack.name} is on") }, { removing = s.pack }) {
+                val cells = mutableListOf<@Composable () -> Unit>()
+                s.ui.take(if (s.apps.isEmpty()) 6 else 3).forEach { sw -> cells += { Swatch(sw) } }
+                s.apps.take(if (s.ui.isEmpty()) 6 else 3).forEach { b -> cells += { androidx.compose.foundation.Image(b, null, Modifier.fillMaxSize()) } }
+                Grid(cells) } }
         } }
-
-        SectionHeader("App icons")
-        val forApps = list.filter { it.appCount > 0 }
-        if (forApps.isEmpty()) Callout("No icon packs for apps yet. They change app icons on Autom8's home screen and wherever Autom8 lists your apps.", icon = Icons.Outlined.Apps)
-        else RowGroup { FlowRow(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            LookCard("The apps' own", null, pickedApps == null, { Looks.pick(app.db, Looks.PICK_APP_ICONS, null) }) { Grid(List(6) { { Box(Modifier.fillMaxSize().clip(CircleShape).background(MaterialTheme.colorScheme.outlineVariant)) } }) }
-            forApps.forEach { s -> LookCard(s.pack.name, "${s.appCount} apps", s.pack.id == pickedApps, { Looks.pick(app.db, Looks.PICK_APP_ICONS, s.pack.id); onMessage("${s.pack.name} app icons are on") }, { removing = s.pack }) {
-                Grid(s.apps.map { b -> { androidx.compose.foundation.Image(b, null, Modifier.fillMaxSize()) } }) } }
-        } }
-
-        val inUse = list.filter { it.pack.id == pickedUi || it.pack.id == pickedApps }.distinctBy { it.pack.id }
-        inUse.forEach { s -> PackDetails(s.pack, listOfNotNull(if (s.uiCount > 0) "${s.uiCount} Autom8 icons" else null, if (s.appCount > 0) "${s.appCount} app icons" else null).joinToString(", ")) { removing = s.pack } }
+        if (list.isEmpty()) Text("Icon packs you install from the Library appear here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
+        list.firstOrNull { it.pack.id == picked }?.let { s -> PackDetails(s.pack, listOfNotNull(if (s.uiCount > 0) "${s.uiCount} Autom8 icons" else null, if (s.appCount > 0) "${s.appCount} app icons" else null).joinToString(", ")) { removing = s.pack } }
         if (list.isNotEmpty()) Text("Touch and hold a pack to remove it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp))
         OutlinedButton(onClick = { findInLibrary(Looks.ICONS) }, modifier = Modifier.padding(top = 16.dp)) { Icon(Icons.Outlined.LocalLibrary, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Find icon packs in the Library") }
     }
