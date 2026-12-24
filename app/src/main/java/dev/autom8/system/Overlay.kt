@@ -206,26 +206,43 @@ object Overlay {
                         win.attributes = win.attributes.apply { this.x = if (on) p.x + (x * d).toInt() else 0; this.y = if (on) p.y + (y * d).toInt() else 0; width = if (on) (w * d).toInt() else 1; height = if (on) (h * d).toInt() else 1 }
                         win.setBackgroundBlurRadius(if (on) (26 * d).toInt() else 0)
                     }.onFailure { android.util.Log.w("Autom8Overlay", "$id: blur failed: ${it.message}") } } }
-                    /** blur = true, drawn by the accessibility service: a picture of this part of the screen as it is now (CSS pixels of the screen), for a page that bends or blurs what is behind it like glass. It arrives at autom8.backdrop's promise as a data: address, or null. */
-                    @JavascriptInterface fun backdrop(x: Double, y: Double, w: Double, h: Double) { main.post {
+                    /**
+                     * blur = true, drawn by the accessibility service: a picture of this part of the screen as it is now (CSS pixels of the screen), for a page that bends or blurs what is behind it like glass.
+                     * It arrives at autom8.backdrop's promise as a data: address, or null. [res] is picture pixels for each CSS pixel (0.5 to 2). With [behind] (Android 14+) the picture is of the
+                     * app under the overlay alone, so it can be asked for again while the page covers that part of the screen; null where that app doesn't fill the area itself (a home screen over its wallpaper).
+                     */
+                    @JavascriptInterface fun backdrop(x: Double, y: Double, w: Double, h: Double) = backdropAt(x, y, w, h, 2.0, false)
+                    @JavascriptInterface fun backdropAt(x: Double, y: Double, w: Double, h: Double, res: Double, behind: Boolean) { main.post {
                         fun back(v: String?) = main.post { if (!entry.closed) view.evaluateJavascript("autom8._backdrop && autom8._backdrop(${if (v == null) "null" else JSONObject.quote(v)})", null) }
                         runCatching {
                             val svc = ScreenAdapter.current; if (args["blur"] != true || svc == null || Build.VERSION.SDK_INT < 30 || entry.closed) { back(null); return@post }
                             val d = host.resources.displayMetrics.density
-                            svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.mainExecutor, object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
+                            // Where the picture's own corner is on the screen (a window's picture starts at the window).
+                            var ox = 0; var oy = 0
+                            val got = object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
                                 override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) { Thread { runCatching {
                                     val hw = android.graphics.Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace) ?: error("no picture")
                                     val all = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false); result.hardwareBuffer.close()
-                                    val l = (x * d).toInt().coerceIn(0, all.width - 1); val t = (y * d).toInt().coerceIn(0, all.height - 1)
+                                    val l = ((x * d).toInt() - ox).coerceIn(0, all.width - 1); val t = ((y * d).toInt() - oy).coerceIn(0, all.height - 1)
                                     val cw = (w * d).toInt().coerceIn(1, all.width - l); val ch = (h * d).toInt().coerceIn(1, all.height - t)
                                     val part = android.graphics.Bitmap.createBitmap(all, l, t, cw, ch)
-                                    // Two picture pixels for each CSS pixel is plenty for an edge.
-                                    val k = (2f / d).coerceAtMost(1f); val small = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(part, (cw * k).toInt().coerceAtLeast(1), (ch * k).toInt().coerceAtLeast(1), true) else part
-                                    val out = java.io.ByteArrayOutputStream(); small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                                    val k = (res.coerceIn(0.5, 2.0).toFloat() / d).coerceAtMost(1f); val small = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(part, (cw * k).toInt().coerceAtLeast(1), (ch * k).toInt().coerceAtLeast(1), true) else part
+                                    // A window that is see-through here shows something this picture doesn't have.
+                                    if (behind) for (i in 0 until 9) if (android.graphics.Color.alpha(small.getPixel((small.width - 1) * (i % 3) / 2, (small.height - 1) * (i / 3) / 2)) < 250) error("see-through")
+                                    val out = java.io.ByteArrayOutputStream(); small.compress(android.graphics.Bitmap.CompressFormat.JPEG, if (behind) 70 else 82, out)
                                     back("data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
                                 }.onFailure { back(null) } }.start() }
                                 override fun onFailure(errorCode: Int) { back(null) }
-                            })
+                            }
+                            if (behind) {
+                                if (Build.VERSION.SDK_INT < 34) { back(null); return@post }
+                                val area = android.graphics.Rect((x * d).toInt(), (y * d).toInt(), ((x + w) * d).toInt(), ((y + h) * d).toInt()); val b = android.graphics.Rect()
+                                // Front to back: the first app window that covers the area.
+                                val win = svc.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && run { it.getBoundsInScreen(b); b.left <= area.left + 2 && b.right >= area.right - 2 && b.top <= maxOf(0, area.top) + 2 && b.bottom >= area.bottom - 2 } }
+                                if (win == null) { back(null); return@post }
+                                win.getBoundsInScreen(b); ox = b.left; oy = b.top
+                                svc.takeScreenshotOfWindow(win.id, svc.mainExecutor, got)
+                            } else svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.mainExecutor, got)
                         }.onFailure { back(null) }
                     } }
                     /** area = "camera" with width and height: the box hangs from this point of the screen (CSS pixels: its middle across, its top) in place of the camera. A negative x goes back to the camera. */
@@ -307,7 +324,7 @@ object Overlay {
                     dlg.setContentView(android.view.View(host)); dlg.show(); pane = dlg; config.put("blur", true)
                 }.onFailure { android.util.Log.w("Autom8Overlay", "$id: no blur: ${it.message}") }
                 // The picture of what is behind works without the blurring window too: on phones that don't allow blur across windows the page blurs the picture itself.
-                if (args["blur"] == true && ScreenAdapter.current != null && Build.VERSION.SDK_INT >= 30) config.put("backdrop", true)
+                if (args["blur"] == true && ScreenAdapter.current != null && Build.VERSION.SDK_INT >= 30) { config.put("backdrop", true); if (Build.VERSION.SDK_INT >= 34) config.put("backdropBehind", true) }
                 runCatching {
                     val am = host.getSystemService(android.app.ActivityManager::class.java); val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
                     if (am.isLowRamDevice || mem.totalMem < 4_500_000_000L || Runtime.getRuntime().availableProcessors() <= 4) config.put("slow", true)
