@@ -251,6 +251,7 @@ addEventListener('resize', size); size(); if (!still) requestAnimationFrame(step
 // Taps reach Lua as {type="tap", data={x, y}} when the overlay takes touches.
 addEventListener('click', e => { if (e.target.id !== 'close' && !handled) autom8.send('tap', {x:e.clientX, y:e.clientY}); });
 const cfg = JSON.parse(bridge ? bridge.config() : '{}');
+autom8.slow = !!cfg.slow;          // a phone with little memory or few processor cores: a page may want lighter effects
 autom8.canBlur = !!cfg.blur;       // autom8.blur(x, y, w, h, radius) works here
 autom8.canBackdrop = !!cfg.backdrop;   // autom8.backdrop(x, y, w, h) gives a picture of that part of the screen
 autom8.canRegion = !!cfg.region;   // autom8.region(x, y, w, h) works here: only that part of the window takes touches

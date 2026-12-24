@@ -206,11 +206,11 @@ object Overlay {
                         win.attributes = win.attributes.apply { this.x = if (on) p.x + (x * d).toInt() else 0; this.y = if (on) p.y + (y * d).toInt() else 0; width = if (on) (w * d).toInt() else 1; height = if (on) (h * d).toInt() else 1 }
                         win.setBackgroundBlurRadius(if (on) (26 * d).toInt() else 0)
                     }.onFailure { android.util.Log.w("Autom8Overlay", "$id: blur failed: ${it.message}") } } }
-                    /** blur = true, drawn by the accessibility service: a picture of this part of the screen as it is now (CSS pixels of the screen), for a page that bends what is behind it like glass. It arrives at autom8.backdrop's promise as a data: address, or null. */
+                    /** blur = true, drawn by the accessibility service: a picture of this part of the screen as it is now (CSS pixels of the screen), for a page that bends or blurs what is behind it like glass. It arrives at autom8.backdrop's promise as a data: address, or null. */
                     @JavascriptInterface fun backdrop(x: Double, y: Double, w: Double, h: Double) { main.post {
                         fun back(v: String?) = main.post { if (!entry.closed) view.evaluateJavascript("autom8._backdrop && autom8._backdrop(${if (v == null) "null" else JSONObject.quote(v)})", null) }
                         runCatching {
-                            val svc = ScreenAdapter.current; if (pane == null || svc == null || Build.VERSION.SDK_INT < 30 || entry.closed) { back(null); return@post }
+                            val svc = ScreenAdapter.current; if (args["blur"] != true || svc == null || Build.VERSION.SDK_INT < 30 || entry.closed) { back(null); return@post }
                             val d = host.resources.displayMetrics.density
                             svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.mainExecutor, object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
                                 override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) { Thread { runCatching {
@@ -305,8 +305,13 @@ object Overlay {
                             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
                     }
                     dlg.setContentView(android.view.View(host)); dlg.show(); pane = dlg; config.put("blur", true)
-                    if (ScreenAdapter.current != null && Build.VERSION.SDK_INT >= 30) config.put("backdrop", true)
                 }.onFailure { android.util.Log.w("Autom8Overlay", "$id: no blur: ${it.message}") }
+                // The picture of what is behind works without the blurring window too: on phones that don't allow blur across windows the page blurs the picture itself.
+                if (args["blur"] == true && ScreenAdapter.current != null && Build.VERSION.SDK_INT >= 30) config.put("backdrop", true)
+                runCatching {
+                    val am = host.getSystemService(android.app.ActivityManager::class.java); val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+                    if (am.isLowRamDevice || mem.totalMem < 4_500_000_000L || Runtime.getRuntime().availableProcessors() <= 4) config.put("slow", true)
+                }
                 wm.addView(view, lp)
                 view.loadUrl(Renderer.ORIGIN + "/render/overlay.html")
                 entry = Shown(id, run, view, wm, events, args["keep"] == true || seconds != null, owner, args, type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
