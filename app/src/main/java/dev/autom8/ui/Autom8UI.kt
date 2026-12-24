@@ -87,7 +87,15 @@ internal sealed interface Overlay {
         dev.autom8.MainActivity.settingsPage.value?.let { s -> LaunchedEffect(s) { docs = null; editing = null; settings = s; dev.autom8.MainActivity.settingsPage.value = null } }
         dev.autom8.MainActivity.tab.value?.let { t -> LaunchedEffect(t) { settings = null; docs = null; editing = null; page = t; dev.autom8.MainActivity.tab.value = null } }
         if (dev.autom8.system.Library.open.value == "") LaunchedEffect(Unit) { settings = null; docs = null; editing = null; page = LIBRARY_TAB; dev.autom8.system.Library.open.value = null }
-        LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.system.Library.check(app) }; runCatching { dev.autom8.system.Library.checkInbox(app) } } }
+        // Each time the app comes to the front: what's new for the bell (updates, things sent to this phone, notes), without it having to be opened.
+        var fronts by remember { mutableIntStateOf(0) }
+        val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        DisposableEffect(owner) {
+            val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) fronts++ }
+            owner.lifecycle.addObserver(o); onDispose { owner.lifecycle.removeObserver(o) }
+        }
+        LaunchedEffect(fronts) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.autom8.system.Library.check(app) }; runCatching { dev.autom8.system.Library.checkInbox(app) }
+            runCatching { if (dev.autom8.system.Updater.available && System.currentTimeMillis() - dev.autom8.system.Updater.state(app).checkedAt > 6 * 3_600_000L) dev.autom8.system.Updater.check(app) } }; dev.autom8.system.Inbox.changed.value++ }
         LaunchedEffect(message) { message?.let { LookSounds.play("message"); snack.showSnackbar(it); message = null } }
         // Reloaded when the database says something changed (or a screen asks), off the main thread; never on a timer.
         val dbVersion by rememberDbVersion(app)

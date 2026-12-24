@@ -238,11 +238,17 @@ object Library {
             id.isNotBlank() && if (kind == dev.autom8.data.Looks.THEME || kind == dev.autom8.data.Looks.ICONS) dev.autom8.data.Looks.get(c, kind, id) == null else dev.autom8.data.UserAddons.get(c.autom8.db, id) == null }.keys.takeIf { it.isNotEmpty() }?.let { mine = mine - it; c.autom8.db.set("settings", INSTALLED, mine) }
         if (mine.isEmpty()) { updates.value = emptyList(); return }
         val last = (c.autom8.db.get("settings", "library.checked") as? Number)?.toLong() ?: 0
-        if (!now && System.currentTimeMillis() - last < 12 * 3_600_000L) return
+        if (!now && System.currentTimeMillis() - last < 3_600_000L) {
+            // Looked not long ago: what was found then still counts (the bell shows it without being opened), less anything updated since.
+            if (updates.value.isEmpty()) runCatching { updates.value = list(JSONArray(c.autom8.db.get("settings", "library.updates") as? String ?: "[]")) { u -> Update(u.optString("id"), u.optString("name"), u.optString("kind"), u.optString("version"), u.optString("notes"), u.optInt("n")) }
+                .filter { u -> mine[u.id]?.let { r -> ((r["n"] as? Number)?.toInt() ?: 0) < u.n } == true } }
+            return
+        }
         val o = runCatching { obj(c, "POST", "/updates", JSONObject().put("items", JSONArray(mine.map { (id, r) -> JSONObject().put("id", id).put("n", (r["n"] as? Number)?.toInt() ?: 0) }))) }.getOrNull() ?: return
         c.autom8.db.set("settings", "library.checked", System.currentTimeMillis())
         strings(o.optJSONArray("gone")).takeIf { it.isNotEmpty() }?.let { c.autom8.db.set("settings", INSTALLED, mine - it.toSet()) }
         updates.value = list(o.optJSONArray("updates")) { u -> Update(u.optString("id"), u.optString("name"), u.optString("kind"), u.optString("version"), u.optString("notes"), u.optInt("n")) }
+        c.autom8.db.set("settings", "library.updates", (o.optJSONArray("updates") ?: JSONArray()).toString())
     }
     fun share(c: Context, s: Share, title: String, description: String, private: Boolean): Item =
         item(obj(c, "POST", "/items?title=${enc(title.take(100))}&description=${enc(description.take(400))}&visibility=${if (private) "private" else "public"}", body = s.bytes))
