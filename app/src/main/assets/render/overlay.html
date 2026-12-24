@@ -41,6 +41,8 @@ window.autom8 = {
   haptic(kind){ if (bridge && bridge.haptic) bridge.haptic(String(kind || 'tick')); else if (navigator.vibrate) navigator.vibrate(8); },
   region(x, y, w, h){ bridge && bridge.region && bridge.region(+x, +y, +w, +h); },
   touchable(on){ bridge && bridge.touchable && bridge.touchable(!!on); },
+  anchor(x, y){ bridge && bridge.anchor && bridge.anchor(+x, +y || 0); },
+  canAnchor: !!(bridge && bridge.anchor),
   _deliver(json){ const d = JSON.parse(json); listeners.forEach(f => { try { f(d) } catch(e){ console.error(e) } }); },
 };
 const rnd = (a,b) => a + Math.random()*(b-a);

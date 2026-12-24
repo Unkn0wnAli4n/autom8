@@ -147,10 +147,12 @@ object Overlay {
         val padding = (args["padding"] as? Number)?.toInt()?.coerceIn(-300, 400) ?: 12; val size = (args["size"] as? Number)?.toInt()?.coerceIn(8, 1200); val dx = (args["dx"] as? Number)?.toInt()?.coerceIn(-500, 500) ?: 0; val dy = (args["dy"] as? Number)?.toInt()?.coerceIn(-500, 500) ?: 0
         // area = "camera" with width and height: a box that wide and tall, centred on the hole and starting just above it (for a pill that grows out of the hole).
         var boxW = (args["width"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxH = (args["height"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxShift = 0
+        // A point on the screen (pixels) the box hangs from in place of the camera, when the page asks: for when the phone is on its side.
+        var anchor: android.graphics.Point? = null
         fun place(c: Context): android.graphics.Rect {
             val w = boxW; val h = boxH
             if (w == null || h == null) return cameraArea(c, padding, dx, dy, size, withPhone = true)
-            val hole = cameraArea(c, padding, dx, dy, null)
+            val hole = anchor?.let { android.graphics.Rect(it.x, it.y, it.x, it.y) } ?: cameraArea(c, padding, dx, dy, null)
             return android.graphics.Rect(hole.centerX() - w / 2 + boxShift, hole.top, hole.centerX() + w / 2 + boxShift, hole.top + h)
         }
         // handler = "function": what the page sends (autom8.send) calls that function of the add-on that drew it, with {type, data};
@@ -190,6 +192,14 @@ object Overlay {
                         if (area == null || boxW == null || entry.closed) return@post
                         val d = host.resources.displayMetrics.density
                         boxW = (w * d).toInt().coerceIn(8, 2400); boxH = (h * d).toInt().coerceIn(8, 2400); boxShift = (shift * d).toInt().coerceIn(-1200, 1200)
+                        val r = place(host); val p = view.layoutParams as WindowManager.LayoutParams
+                        p.x = r.left; p.y = r.top; p.width = r.width(); p.height = r.height(); wm.updateViewLayout(view, p)
+                    } } }
+                    /** area = "camera" with width and height: the box hangs from this point of the screen (CSS pixels: its middle across, its top) in place of the camera. A negative x goes back to the camera. */
+                    @JavascriptInterface fun anchor(x: Double, y: Double) { main.post { runCatching {
+                        if (area == null || boxW == null || entry.closed) return@post
+                        val d = host.resources.displayMetrics.density
+                        anchor = if (x < 0) null else android.graphics.Point((x * d).toInt(), (y * d).toInt().coerceAtLeast(0))
                         val r = place(host); val p = view.layoutParams as WindowManager.LayoutParams
                         p.x = r.left; p.y = r.top; p.width = r.width(); p.height = r.height(); wm.updateViewLayout(view, p)
                     } } }
