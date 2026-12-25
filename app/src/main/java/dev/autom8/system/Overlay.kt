@@ -29,8 +29,6 @@ object Overlay {
         /** The last thing sent to the page, to bring it back as it was if it has to be drawn again. */
         @Volatile var last: Any? = null
         var display: android.hardware.display.DisplayManager.DisplayListener? = null
-        /** A window under this one that blurs what is behind it, for a page that asked for blur. */
-        var pane: android.app.Dialog? = null
         var sensors: android.hardware.SensorEventListener? = null
         /** The page asked for motion; kept while the screen is off so it comes back on with the screen. */
         @Volatile var wantsSensors = false
@@ -151,7 +149,6 @@ object Overlay {
         var boxW = (args["width"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxH = (args["height"] as? Number)?.toInt()?.coerceIn(8, 2000); var boxShift = 0
         // A point on the screen (pixels) the box hangs from in place of the camera, when the page asks: for when the phone is on its side.
         var anchor: android.graphics.Point? = null
-        var pane: android.app.Dialog? = null
         fun place(c: Context): android.graphics.Rect {
             val w = boxW; val h = boxH
             if (w == null || h == null) return cameraArea(c, padding, dx, dy, size, withPhone = true)
@@ -198,53 +195,6 @@ object Overlay {
                         val r = place(host); val p = view.layoutParams as WindowManager.LayoutParams
                         p.x = r.left; p.y = r.top; p.width = r.width(); p.height = r.height(); wm.updateViewLayout(view, p)
                     } } }
-                    /** blur = true: blurs what is behind this part of the window (CSS pixels, with rounded corners), like frosted glass. Zero width takes the blur away. Android 12+, where the phone allows blur. */
-                    @JavascriptInterface fun blur(x: Double, y: Double, w: Double, h: Double, radius: Double) { main.post { runCatching {
-                        val win = pane?.window ?: return@post; if (entry.closed || Build.VERSION.SDK_INT < 31) return@post
-                        val d = host.resources.displayMetrics.density; val p = view.layoutParams as WindowManager.LayoutParams; val on = w > 0 && h > 0
-                        win.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply { setColor(0x01000000); cornerRadius = (radius * d).toFloat() })
-                        win.attributes = win.attributes.apply { this.x = if (on) p.x + (x * d).toInt() else 0; this.y = if (on) p.y + (y * d).toInt() else 0; width = if (on) (w * d).toInt() else 1; height = if (on) (h * d).toInt() else 1 }
-                        win.setBackgroundBlurRadius(if (on) (26 * d).toInt() else 0)
-                    }.onFailure { android.util.Log.w("Autom8Overlay", "$id: blur failed: ${it.message}") } } }
-                    /**
-                     * blur = true, drawn by the accessibility service: a picture of this part of the screen as it is now (CSS pixels of the screen), for a page that bends or blurs what is behind it like glass.
-                     * It arrives at autom8.backdrop's promise as a data: address, or null. [res] is picture pixels for each CSS pixel (0.5 to 2). With [behind] (Android 14+) the picture is of the
-                     * app under the overlay alone, so it can be asked for again while the page covers that part of the screen; null where that app doesn't fill the area itself (a home screen over its wallpaper).
-                     */
-                    @JavascriptInterface fun backdrop(x: Double, y: Double, w: Double, h: Double) = backdropAt(x, y, w, h, 2.0, false)
-                    @JavascriptInterface fun backdropAt(x: Double, y: Double, w: Double, h: Double, res: Double, behind: Boolean) { main.post {
-                        fun back(v: String?) = main.post { if (!entry.closed) view.evaluateJavascript("autom8._backdrop && autom8._backdrop(${if (v == null) "null" else JSONObject.quote(v)})", null) }
-                        runCatching {
-                            val svc = ScreenAdapter.current; if (args["blur"] != true || svc == null || Build.VERSION.SDK_INT < 30 || entry.closed) { back(null); return@post }
-                            val d = host.resources.displayMetrics.density
-                            // Where the picture's own corner is on the screen (a window's picture starts at the window).
-                            var ox = 0; var oy = 0
-                            val got = object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
-                                override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) { Thread { runCatching {
-                                    val hw = android.graphics.Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace) ?: error("no picture")
-                                    val all = hw.copy(android.graphics.Bitmap.Config.ARGB_8888, false); result.hardwareBuffer.close()
-                                    val l = ((x * d).toInt() - ox).coerceIn(0, all.width - 1); val t = ((y * d).toInt() - oy).coerceIn(0, all.height - 1)
-                                    val cw = (w * d).toInt().coerceIn(1, all.width - l); val ch = (h * d).toInt().coerceIn(1, all.height - t)
-                                    val part = android.graphics.Bitmap.createBitmap(all, l, t, cw, ch)
-                                    val k = (res.coerceIn(0.5, 2.0).toFloat() / d).coerceAtMost(1f); val small = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(part, (cw * k).toInt().coerceAtLeast(1), (ch * k).toInt().coerceAtLeast(1), true) else part
-                                    // A window that is see-through here shows something this picture doesn't have.
-                                    if (behind) for (i in 0 until 9) if (android.graphics.Color.alpha(small.getPixel((small.width - 1) * (i % 3) / 2, (small.height - 1) * (i / 3) / 2)) < 250) error("see-through")
-                                    val out = java.io.ByteArrayOutputStream(); small.compress(android.graphics.Bitmap.CompressFormat.JPEG, if (behind) 70 else 82, out)
-                                    back("data:image/jpeg;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
-                                }.onFailure { back(null) } }.start() }
-                                override fun onFailure(errorCode: Int) { back(null) }
-                            }
-                            if (behind) {
-                                if (Build.VERSION.SDK_INT < 34) { back(null); return@post }
-                                val area = android.graphics.Rect((x * d).toInt(), (y * d).toInt(), ((x + w) * d).toInt(), ((y + h) * d).toInt()); val b = android.graphics.Rect()
-                                // Front to back: the first app window that covers the area.
-                                val win = svc.windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && run { it.getBoundsInScreen(b); b.left <= area.left + 2 && b.right >= area.right - 2 && b.top <= maxOf(0, area.top) + 2 && b.bottom >= area.bottom - 2 } }
-                                if (win == null) { back(null); return@post }
-                                win.getBoundsInScreen(b); ox = b.left; oy = b.top
-                                svc.takeScreenshotOfWindow(win.id, svc.mainExecutor, got)
-                            } else svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, svc.mainExecutor, got)
-                        }.onFailure { back(null) }
-                    } }
                     /** area = "camera" with width and height: the box hangs from this point of the screen (CSS pixels: its middle across, its top) in place of the camera. A negative x goes back to the camera. */
                     @JavascriptInterface fun anchor(x: Double, y: Double) { main.post { runCatching {
                         if (area == null || boxW == null || entry.closed) return@post
@@ -310,21 +260,6 @@ object Overlay {
                         runCatching { val h = cameraArea(host, 0, dx, dy, null); val d = host.resources.displayMetrics.density.toDouble(); config.put("hole", JSONObject().put("x", (h.exactCenterX() - r.left) / d).put("y", (h.exactCenterY() - r.top) / d).put("r", h.width() / 2.0 / d).put("left", r.left / d).put("top", r.top / d)) }
                         gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = r.left; y = r.top; width = r.width(); height = r.height() }
                 }
-                // The blurring window goes up first, so it sits under the page and never blurs the page itself.
-                if (args["blur"] == true && Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled) runCatching {
-                    val dlg = android.app.Dialog(host, android.R.style.Theme_Translucent_NoTitleBar)
-                    dlg.window?.apply {
-                        setType(type)
-                        addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-                        clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); setWindowAnimations(0)
-                        setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply { setColor(0x01000000) })
-                        attributes = attributes.apply { gravity = android.view.Gravity.TOP or android.view.Gravity.START; x = 0; y = 0; width = 1; height = 1
-                            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
-                    }
-                    dlg.setContentView(android.view.View(host)); dlg.show(); pane = dlg; config.put("blur", true)
-                }.onFailure { android.util.Log.w("Autom8Overlay", "$id: no blur: ${it.message}") }
-                // The picture of what is behind works without the blurring window too: on phones that don't allow blur across windows the page blurs the picture itself.
-                if (args["blur"] == true && ScreenAdapter.current != null && Build.VERSION.SDK_INT >= 30) { config.put("backdrop", true); if (Build.VERSION.SDK_INT >= 34) config.put("backdropBehind", true) }
                 runCatching {
                     val am = host.getSystemService(android.app.ActivityManager::class.java); val mem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
                     if (am.isLowRamDevice || mem.totalMem < 4_500_000_000L || Runtime.getRuntime().availableProcessors() <= 4) config.put("slow", true)
@@ -332,7 +267,7 @@ object Overlay {
                 wm.addView(view, lp)
                 view.loadUrl(Renderer.ORIGIN + "/render/overlay.html")
                 entry = Shown(id, run, view, wm, events, args["keep"] == true || seconds != null, owner, args, type == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
-                shown[id] = entry; entry.pane = pane
+                shown[id] = entry
                 watchScreen(host); if (dark) rest(host, entry, true) else entry.litSince = android.os.SystemClock.elapsedRealtime()
                 if (area != null) {
                     // The hole moves when the phone turns: follow it.
@@ -407,7 +342,7 @@ object Overlay {
         s.sensors?.let { l -> runCatching { s.view.context.getSystemService(android.hardware.SensorManager::class.java).unregisterListener(l) } }; s.sensors = null
         s.display?.let { l -> runCatching { s.view.context.getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(l) } }; s.display = null
         s.events.offer(mapOf("type" to "closed"))
-        main.post { runCatching { s.pane?.dismiss() }; s.pane = null; runCatching { s.wm.removeView(s.view) }; runCatching { s.view.destroy() } }
+        main.post { runCatching { s.wm.removeView(s.view) }; runCatching { s.view.destroy() } }
     }
 
     fun closeAll() = shown.keys.toList().forEach { close(it) }
